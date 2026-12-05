@@ -3,9 +3,22 @@ import { env } from '@/server/env';
 import { listInvites } from '@/server/repo/invites';
 import { leftMembers } from '@/server/repo/members';
 import { deletionInfo, getTrip } from '@/server/repo/trips';
+import { qrSvgPath, type QrSvg } from '@/lib/qr';
 import { MembersBoard } from './members-board';
 
 export const dynamic = 'force-dynamic';
+
+/**
+ * QR 생성 실패를 **이 화면 전체의 실패로 만들지 않는다.**
+ * QR 은 공유 방법 중 하나이고, 안 되면 링크 복사·공유 시트가 그대로 남아 있다.
+ */
+function safeQr(text: string): QrSvg | null {
+  try {
+    return qrSvgPath(text);
+  } catch {
+    return null;
+  }
+}
 
 export default async function MembersPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -33,14 +46,26 @@ export default async function MembersPage({ params }: { params: Promise<{ id: st
    */
   const canInvite = ctx.role === 'owner' || ctx.role === 'editor';
   const invites = canInvite
-      ? (await listInvites(ctx)).map((i) => ({
-          token: i.token,
-          url: `${env.appOrigin}/i/${i.token}`,
-          role: i.role,
-          usedCount: i.usedCount,
-          maxUses: i.maxUses,
-          expiresAt: i.expiresAt?.toISOString() ?? null,
-        }))
+      ? (await listInvites(ctx)).map((i) => {
+          const url = `${env.appOrigin}/i/${i.token}`;
+          return {
+            token: i.token,
+            url,
+            role: i.role,
+            usedCount: i.usedCount,
+            maxUses: i.maxUses,
+            expiresAt: i.expiresAt?.toISOString() ?? null,
+            /**
+             * QR 을 **서버에서** 만들어 내려보낸다. 클라이언트에서 만들면 QR 라이브러리가
+             * 번들에 들어가는데, 이 기능은 초대 링크가 있을 때만 쓰고 보통 1~2개다.
+             * 서버 렌더 HTML 에 경로 하나로 실리므로 클라이언트 JS 가 늘지 않는다.
+             *
+             * 링크가 너무 길어 QR 로 못 만드는 경우(40형 초과)에는 `null` 을 내려보내
+             * 화면이 그 사실을 적게 한다 — 전체가 500 이 되면 멤버 관리가 통째로 막힌다.
+             */
+            qr: safeQr(url),
+          };
+        })
       : [];
 
   return (

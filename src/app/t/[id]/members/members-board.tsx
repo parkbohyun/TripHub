@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { KakaoShareButton } from '@/components/kakao-share';
+import { QrCode } from '@/components/qr-code';
+import { Sheet } from '@/components/sheet';
 import {
   Avatar,
   Button,
@@ -14,6 +16,7 @@ import {
   Money,
   SectionTitle,
 } from '@/components/ui';
+import type { QrSvg } from '@/lib/qr';
 import { RESULT_TEXT, shareOrCopy } from '@/lib/share';
 import { enabledTabs, normalizeTabs, OPTIONAL_TABS, type OptionalTab } from '@/lib/trip-tabs';
 
@@ -33,6 +36,11 @@ interface Invite {
   usedCount: number;
   maxUses: number | null;
   expiresAt: string | null;
+  /**
+   * 서버에서 만든 QR. 링크가 너무 길어 못 만든 경우 `null` 이다 —
+   * 그때는 QR 버튼을 아예 숨긴다(눌러도 아무것도 없는 버튼을 두지 않는다).
+   */
+  qr: QrSvg | null;
 }
 
 const ROLE_LABEL: Record<string, string> = {
@@ -105,8 +113,20 @@ export function MembersBoard({
   const [copied, setCopied] = useState<string | null>(null);
   /** 공유 결과 안내 — 공유 시트로 보냈는지 클립보드로 복사됐는지 알려줘야 한다 */
   const [notice, setNotice] = useState<string | null>(null);
+  /** QR 을 띄운 초대 토큰. 한 번에 하나만 띄운다. */
+  const [qrFor, setQrFor] = useState<string | null>(null);
 
   const active = members.filter((m) => !m.left);
+  /**
+   * 띄울 QR. 초대 링크가 중지되면 목록에서 사라지는데, 그때 시트가 떠 있으면
+   * 지워진 링크의 QR 을 계속 보여주게 된다 → **목록에서 다시 찾는다.**
+   */
+  const qrSheet = (() => {
+    if (!qrFor) return null;
+    const found = invites.find((i) => i.token === qrFor);
+    // `qr` 이 있는 것만 돌려준다 — 타입에서 null 이 사라져 화면에서 `!` 를 쓰지 않는다
+    return found?.qr ? { ...found, qr: found.qr } : null;
+  })();
 
   /** 나간 멤버 행을 목록에서 완전히 제거 (기록이 없는 사람만 가능 — 서버가 다시 검증한다) */
   async function purge(target: LeftMember) {
@@ -450,6 +470,20 @@ export function MembersBoard({
                       >
                         {copied === invite.token ? '완료 ✓' : '다른 앱으로 공유'}
                       </Button>
+                      {/*
+                        QR — **지금 눈앞에 있는 사람**에게 주는 방법이다. 공유 시트와
+                        카카오톡은 상대 연락처가 있어야 하는데, 처음 만난 자리에서는
+                        그게 없다. 화면을 보여주고 찍게 하는 게 가장 빠르다.
+                      */}
+                      {invite.qr && (
+                        <Button
+                          onClick={() => setQrFor(invite.token)}
+                          className="py-2.5 text-[13px]"
+                          aria-label="QR 코드로 초대"
+                        >
+                          QR
+                        </Button>
+                      )}
                       <Button
                         variant="danger"
                         onClick={() => revoke(invite.token)}
@@ -515,6 +549,42 @@ export function MembersBoard({
           archived={archived}
           info={deletion}
         />
+      )}
+
+      {/*
+        QR 시트. 링크를 **글자로도 같이** 보여준다 — 상대 카메라가 안 되거나 QR 을 못
+        읽는 경우가 있고, 그때 아무것도 할 수 없으면 QR 이 오히려 길을 막는다.
+        (토스 딥링크 옆에 계좌번호를 항상 두는 것과 같은 판단이다 — README 8번)
+      */}
+      {qrSheet && (
+        <Sheet title="QR 코드로 초대" onClose={() => setQrFor(null)}>
+          <div className="space-y-4">
+            <div className="flex justify-center">
+              <QrCode svg={qrSheet.qr} label={`${tripName} 초대 링크 QR 코드`} />
+            </div>
+            <p className="text-center text-[13px] leading-relaxed text-(--color-ink-soft)">
+              상대방 카메라로 찍으면 초대 화면이 열립니다.
+            </p>
+            <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-[12px] break-all">
+              {qrSheet.url}
+            </p>
+            <Button
+              block
+              onClick={() => share(qrSheet)}
+              state={copied === qrSheet.token ? 'success' : 'idle'}
+            >
+              {copied === qrSheet.token ? '완료 ✓' : '링크 복사 / 공유'}
+            </Button>
+            {/*
+              QR 은 화면 밝기가 낮으면 잘 안 읽힌다. 기기 밝기를 우리가 바꿀 수는 없으니
+              **무엇을 해야 하는지만** 알려준다.
+            */}
+            <p className="text-center text-[11px] leading-relaxed text-(--color-ink-soft)">
+              잘 안 읽히면 화면 밝기를 올려 보세요. 이 링크를 아는 사람은 참여할 수 있으니
+              다 모이면 <strong>중지</strong>를 눌러 주세요.
+            </p>
+          </div>
+        </Sheet>
       )}
 
       {notice && (

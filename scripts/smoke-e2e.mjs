@@ -253,6 +253,32 @@ try {
   const trip = await api(A, 'GET', `/api/trips/${tripId}`);
   check('멤버 3명', trip.body.members?.length === 3);
 
+  console.log('\n── 2-0. QR 초대 (관리 화면에 서버 렌더로 실린다)');
+  {
+    /**
+     * QR 은 **서버에서** 만들어 HTML 에 경로로 실린다 (클라이언트 JS 를 늘리지 않으려고).
+     * 그래서 렌더된 HTML 만 봐도 검증할 수 있다 — 단위 테스트(`lib/qr.test.ts` 13개)는
+     * 모듈 격자가 맞는지 보고, 여기서는 **실제 화면에 실렸는지**를 본다.
+     */
+    const page1 = await page(A, `/t/${tripId}/members`);
+    check('관리 화면이 렌더된다', !page1.crashed && page1.status === 200, `status=${page1.status}`);
+    check('QR 버튼이 있다', page1.html.includes('QR 코드로 초대'));
+    /**
+     * QR 시트는 **눌러야 열린다**(초대가 여러 개일 때 큰 QR 을 다 깔지 않으려고).
+     * 그래서 `<svg>` 는 초기 HTML 에 없다 — 대신 서버가 만든 **경로 데이터**가
+     * 클라이언트 페이로드에 실려 있어야 한다. 그게 없으면 눌렀을 때 빈 시트가 뜬다.
+     * (QR 자체가 맞는지는 `lib/qr.test.ts` 13개가 모듈 격자로 검증한다)
+     */
+    const qrPath = page1.html.match(/M\d+ \d+h\d+v1h-\d+z/);
+    check(
+      'QR 경로 데이터가 클라이언트 페이로드에 실려 있다',
+      qrPath !== null,
+      qrPath ? qrPath[0] : '없음',
+    );
+    /** QR 을 못 읽는 경우가 있다 → 링크를 글자로도 같이 보여준다 */
+    check('QR 시트에 링크 글자도 함께 있다', page1.html.includes(`/i/${invite.body.token}`));
+  }
+
   console.log('\n── 2-1. 초대 링크 권한 (편집자도 만들고 끌 수 있다)');
   {
     // B 는 editor 로 참여했다
