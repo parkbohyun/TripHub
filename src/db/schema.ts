@@ -1,0 +1,511 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  bigserial,
+  boolean,
+  char,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  time,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+/**
+ * 금액 컬럼은 전부 **최소 화폐 단위 정수**(bigint)다. numeric(14,2)를 쓰지 않는다.
+ * 이유: 정산 엔진(src/lib/settlement.ts)이 정수만 다루는데 DB가 소수를 허용하면
+ * 경계에서 반드시 어긋난다. KRW=원, JPY=엔, USD=센트.
+ */
+const money = (name: string) => bigint(name, { mode: 'number' });
+
+/* ────────────────────────────── enum ───────────────────────────── */
+
+export const memberRole = pgEnum('member_role', ['owner', 'editor', 'viewer']);
+export const itemKind = pgEnum('item_kind', ['move', 'stay', 'eat', 'see', 'play', 'etc']);
+export const expenseCategory = pgEnum('expense_category', [
+  'food',
+  'drink',
+  'stay',
+  'move',
+  'ticket',
+  'shop',
+  'etc',
+]);
+export const splitMethod = pgEnum('split_method', ['equal', 'weight', 'exact', 'percent']);
+export const settleStatus = pgEnum('settle_status', ['pending', 'sent', 'confirmed', 'canceled']);
+export const bookingKind = pgEnum('booking_kind', [
+  'stay',
+  'flight',
+  'train',
+  'bus',
+  'car',
+  'ticket',
+  'etc',
+]);
+
+/* ────────────────────────────── 사용자 / 여행 ───────────────────────────── */
+
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  /**
+   * **탈퇴하면 NULL 이 된다.** 로그인은 `WHERE kakao_id = $1` 로 찾으므로 NULL 은 영원히
+   * 매칭되지 않고, UNIQUE 는 NULL 을 여러 개 허용한다. 같은 카카오로 다시 로그인하면
+   * 새 계정이 만들어진다 — 지운 계정이 되살아나지 않는다 (마이그레이션 `0010` 주석 참고).
+   */
+  kakaoId: bigint('kakao_id', { mode: 'number' }).unique(),
+  nickname: text('nickname').notNull(),
+  avatarUrl: text('avatar_url'),
+  /** 세션 일괄 무효화용. 로그아웃-전체 / 키 유출 시 증가시킨다. */
+  tokenVersion: integer('token_version').notNull().default(1),
+
+  /* ── 송금받을 계좌 ── 정산 화면의 [토스로 보내기] · 계좌 복사에 쓴다 ── */
+  /** 토스 딥링크의 `bank` 값으로 그대로 들어간다 (예: 카카오뱅크) */
+  bankName: text('bank_name'),
+  /** **숫자만** 저장한다. 하이픈은 저장 시점에 제거하고 DB CHECK 가 한 번 더 막는다. */
+  accountNo: text('account_no'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+  /**
+   * 탈퇴 시각. 행 자체는 남는다 — 19개 컬럼이 `users.id` 를 참조하고, 그중 지출·분담·정산은
+   * **다른 사람의 정산 근거**다. 내 계정을 지웠다고 남의 정산표가 깨져서는 안 된다.
+   */
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+});
+
+export const trips = pgTable('trips', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  /**
+   * `trip` = 여행, `drink` = 모임.
+   *
+   * 모임도 멤버·지출·정산이 전부 필요해서 **같은 테이블을 쓴다** — 테이블을 나누면
+   * 정산 엔진이 두 벌이 되고 그 둘이 어긋나는 게 이 프로젝트에서 가장 위험하다.
+   * 다른 것은 화면뿐이다(생성 폼·탭 구성).
+   */
+  kind: text('kind').notNull().default('trip'),
+  name: text('name').notNull(),
+  destination: text('destination'),
+  startDate: date('start_date'),
+  endDate: date('end_date'),
+  coverEmoji: text('cover_emoji').notNull().default('🧳'),
+  baseCurrency: char('base_currency', { length: 3 }).notNull().default('KRW'),
+  /** 정산 반올림 단위 (1 / 100 / 1000) — 최소 화폐 단위 기준 */
+  roundingUnit: integer('rounding_unit').notNull().default(1),
+  /**
+   * 이 여행의 기본 이동수단 (`walk` | `bike` | `transit` | `car`).
+   * 지도 탭의 구간 예상 시간을 이걸로 계산한다. 일정마다 두지 않는 이유는 `0009` 주석 참고.
+   */
+  transportMode: text('transport_mode').notNull().default('transit'),
+  /**
+   * 이 여행에서 **켜둔 계획 탭**들 (`plan` | `map` | `pack` | `booking`).
+   *
+   * **NULL = 전부 켜짐.** 배열 리터럴을 기본값으로 두지 않은 이유(마이그레이션 `0012`):
+   *  - 기존 여행을 백필할 필요가 없다
+   *  - 나중에 탭을 새로 만들면 기존 여행에 **자동으로 나타난다.** 당시 목록을 박아뒀으면
+   *    새 탭이 아무에게도 안 보이고 그 이유를 찾는 데 한참 걸린다.
+   *
+   * 홈·지출·정산은 여기에 없다 — 끌 수 없다. 지출과 정산은 이 앱의 존재 이유다.
+   */
+  enabledTabs: text('enabled_tabs').array(),
+  createdBy: uuid('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+
+  /* ── 여행지 좌표 캐시 (날씨) ── destination 이 바뀌면 앱이 NULL 로 되돌린다 ── */
+  lat: doublePrecision('lat'),
+  lng: doublePrecision('lng'),
+  /** IANA 타임존 (예: Asia/Tokyo) — 예보 날짜를 현지 기준으로 맞춘다 */
+  geoTimezone: text('geo_timezone'),
+  /** 지오코딩이 실제로 찾은 지명 — 엉뚱한 곳이면 사용자가 알아차려야 한다 */
+  geoName: text('geo_name'),
+  /** 조회 시각. 실패해도 채워서 매 요청마다 재시도하지 않게 한다 */
+  geocodedAt: timestamp('geocoded_at', { withTimezone: true }),
+});
+
+export const tripMembers = pgTable(
+  'trip_members',
+  {
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    role: memberRole('role').notNull().default('editor'),
+    /** 여행 안에서 쓰는 표시명 (동명이인 대응) */
+    displayName: text('display_name').notNull(),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+    /** 탈퇴해도 과거 정산 이력이 깨지지 않도록 행은 남긴다 */
+    leftAt: timestamp('left_at', { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.tripId, t.userId] }), index('trip_members_user_idx').on(t.userId)],
+);
+
+export const invites = pgTable('invites', {
+  token: text('token').primaryKey(),
+  tripId: uuid('trip_id')
+    .notNull()
+    .references(() => trips.id, { onDelete: 'cascade' }),
+  createdBy: uuid('created_by')
+    .notNull()
+    .references(() => users.id),
+  role: memberRole('role').notNull().default('editor'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  maxUses: integer('max_uses'),
+  usedCount: integer('used_count').notNull().default(0),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ────────────────────────────── 일정 ───────────────────────────── */
+
+export const itineraryItems = pgTable(
+  'itinerary_items',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    /** NULL = '날짜 미정' 보관함 */
+    dayDate: date('day_date'),
+    /** fractional index — 재배열 시 인접 두 값의 중간값만 쓰면 다른 행 UPDATE가 없다 */
+    sortKey: doublePrecision('sort_key').notNull(),
+    startTime: time('start_time'),
+    endTime: time('end_time'),
+    title: text('title').notNull(),
+    kind: itemKind('kind').notNull().default('etc'),
+    placeName: text('place_name'),
+    placeUrl: text('place_url'),
+    lat: doublePrecision('lat'),
+    lng: doublePrecision('lng'),
+    memo: text('memo'),
+    costEstimate: money('cost_estimate'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    updatedBy: uuid('updated_by').references(() => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    /** 도래 알림을 이미 보냈다는 표시. 시각이 바뀌면 NULL 로 되돌려 다시 알린다. */
+    remindedAt: timestamp('reminded_at', { withTimezone: true }),
+  },
+  (t) => [index('itinerary_trip_day_idx').on(t.tripId, t.dayDate, t.sortKey)],
+);
+
+/* ────────────────────────────── 지출 / 정산 ───────────────────────────── */
+
+export const expenses = pgTable(
+  'expenses',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+    title: text('title').notNull(),
+    category: expenseCategory('category').notNull().default('etc'),
+    /** 입력 통화 기준 금액 (최소 단위 정수) */
+    amount: money('amount').notNull(),
+    currency: char('currency', { length: 3 }).notNull().default('KRW'),
+    /** 외화 1단위 = 기준통화 몇 단위. 지출 시점 값으로 고정한다. */
+    fxRate: doublePrecision('fx_rate').notNull().default(1),
+    /** 기준 통화로 환산된 금액 — 정산은 항상 이 값으로 한다 */
+    amountBase: money('amount_base').notNull(),
+    payerUserId: uuid('payer_user_id')
+      .notNull()
+      .references(() => users.id),
+    splitMethod: splitMethod('split_method').notNull().default('equal'),
+    memo: text('memo'),
+    receiptPath: text('receipt_path'),
+    /** 모임 차수에서 자동 생성된 지출이면 해당 차수 */
+    roundId: uuid('round_id'),
+    /**
+     * 오프라인 입력 큐의 멱등키. 클라이언트가 만든 UUID.
+     * (trip_id, client_request_id) 부분 유니크 인덱스로 이중 저장을 막는다.
+     */
+    clientRequestId: text('client_request_id'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid('updated_by').references(() => users.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [index('expenses_trip_time_idx').on(t.tripId, t.occurredAt)],
+);
+
+export const expenseShares = pgTable(
+  'expense_shares',
+  {
+    expenseId: uuid('expense_id')
+      .notNull()
+      .references(() => expenses.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    /** weight / percent 방식의 입력값 보존 (재계산·표시용) */
+    weight: doublePrecision('weight').notNull().default(1),
+    /** 확정 분담액 (기준 통화, 최소 단위 정수). 합계 = expenses.amount_base */
+    shareAmount: money('share_amount').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.expenseId, t.userId] })],
+);
+
+/**
+ * 지출 1건을 **여러 사람이 나눠 결제한** 경우의 내역.
+ *
+ * `expenses.payer_user_id` 는 남아 있고 뜻이 바뀌었다 — **대표 결제자**(가장 많이 낸 사람,
+ * 동액이면 userId 사전순)다. 잔여 1원 배분의 기준점이고 목록·알림에 들어가는 이름이다.
+ * 두 곳이 어긋나지 않게 마이그레이션 `0011` 의 트리거가 두 가지를 검증한다:
+ *   sum(paid_amount) = expenses.amount_base  ·  payer_user_id ∈ expense_payers
+ *
+ * 결제자가 한 명인 지출도 **반드시 한 줄이 있다.** "없으면 단일 결제자" 로 두면
+ * 어떤 지출은 행이 있고 어떤 지출은 없는 두 가지 상태가 생기고, 트리거가 그걸 구분할 수 없다.
+ */
+export const expensePayers = pgTable(
+  'expense_payers',
+  {
+    expenseId: uuid('expense_id')
+      .notNull()
+      .references(() => expenses.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    /** 이 사람이 낸 금액 (기준 통화, 최소 단위 정수, 0 초과) */
+    paidAmount: money('paid_amount').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.expenseId, t.userId] })],
+);
+
+/**
+ * 이미 주고받은 돈 — 회비 선입금, 개별 송금.
+ *
+ * **정산 규칙을 추가하지 않는다.** 회비는 "미리 보낸 돈" 이고 엔진은 확정된 송금을 이미
+ * 순잔액에 반영한다(`netBalances` 의 `confirmedTransfers`). 그래서 이 테이블 하나로
+ * "모자란 돈만 정산 · 남은 돈 환급" 이 계산 변경 없이 따라 나온다.
+ *
+ * `settlements` 를 재사용하지 않는 이유: 그쪽은 **확정된 정산 스냅샷**("합의된 결과")이다.
+ * 선입금을 섞으면 `finalizeSettlement` 의 "진행 중인 정산이 있다" 판정과
+ * `addedAfterFinalize` 가 둘 다 뜻을 잃는다.
+ */
+export const contributions = pgTable(
+  'contributions',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    fromUser: uuid('from_user')
+      .notNull()
+      .references(() => users.id),
+    toUser: uuid('to_user')
+      .notNull()
+      .references(() => users.id),
+    amount: money('amount').notNull(),
+    /** "8/1 회비" 처럼 **왜 보냈는지**. 금액만 남으면 나중에 그 줄을 아무도 설명할 수 없다. */
+    memo: text('memo'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  // 살아있는 행만 조회한다 — 부분 인덱스 이름·조건을 마이그레이션 `0011` 과 똑같이 둔다
+  (t) => [
+    index('contributions_alive_idx')
+      .on(t.tripId, t.createdAt.desc())
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
+);
+
+export const settlements = pgTable(
+  'settlements',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    fromUser: uuid('from_user')
+      .notNull()
+      .references(() => users.id),
+    toUser: uuid('to_user')
+      .notNull()
+      .references(() => users.id),
+    amount: money('amount').notNull(),
+    status: settleStatus('status').notNull().default('pending'),
+    memo: text('memo'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  },
+  (t) => [index('settlements_trip_status_idx').on(t.tripId, t.status)],
+);
+
+/* ────────────────────────────── 준비물 (2차) ───────────────────────────── */
+
+export const packingItems = pgTable('packing_items', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  tripId: uuid('trip_id')
+    .notNull()
+    .references(() => trips.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  qty: integer('qty').notNull().default(1),
+  category: text('category'),
+  isShared: boolean('is_shared').notNull().default(false),
+  assignee: uuid('assignee').references(() => users.id),
+  sortKey: doublePrecision('sort_key').notNull(),
+  checkedAt: timestamp('checked_at', { withTimezone: true }),
+  checkedBy: uuid('checked_by').references(() => users.id),
+  createdBy: uuid('created_by')
+    .notNull()
+    .references(() => users.id),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+});
+
+/* ────────────────────────────── 예약 / 링크 (2차) ───────────────────────────── */
+
+export const bookings = pgTable('bookings', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  tripId: uuid('trip_id')
+    .notNull()
+    .references(() => trips.id, { onDelete: 'cascade' }),
+  kind: bookingKind('kind').notNull(),
+  name: text('name').notNull(),
+  checkIn: timestamp('check_in', { withTimezone: true }),
+  checkOut: timestamp('check_out', { withTimezone: true }),
+  address: text('address'),
+  confirmNo: text('confirm_no'),
+  url: text('url'),
+  amount: money('amount'),
+  currency: char('currency', { length: 3 }),
+  payerUserId: uuid('payer_user_id').references(() => users.id),
+  expenseId: uuid('expense_id').references(() => expenses.id),
+  filePath: text('file_path'),
+  memo: text('memo'),
+  createdBy: uuid('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+});
+
+export const links = pgTable('links', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  tripId: uuid('trip_id')
+    .notNull()
+    .references(() => trips.id, { onDelete: 'cascade' }),
+  url: text('url').notNull(),
+  title: text('title'),
+  thumbUrl: text('thumb_url'),
+  kind: text('kind'),
+  itemId: uuid('item_id').references(() => itineraryItems.id, { onDelete: 'set null' }),
+  addedBy: uuid('added_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ────────────────────────────── 모임 차수 (2차) ───────────────────────────── */
+
+export const drinkSessions = pgTable('drink_sessions', {
+  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+  tripId: uuid('trip_id')
+    .notNull()
+    .references(() => trips.id, { onDelete: 'cascade' }),
+  label: text('label').notNull(),
+  sessionDate: date('session_date').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  createdBy: uuid('created_by')
+    .notNull()
+    .references(() => users.id),
+});
+
+export const drinkRounds = pgTable(
+  'drink_rounds',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => drinkSessions.id, { onDelete: 'cascade' }),
+    roundNo: integer('round_no').notNull(),
+    placeName: text('place_name'),
+    drinkKind: text('drink_kind'),
+    amount: money('amount'),
+    payerUserId: uuid('payer_user_id').references(() => users.id),
+    /** 이 차수 참석자 = 정산 대상. 항상 통째로 읽고 통째로 쓴다. */
+    attendees: uuid('attendees').array().notNull().default(sql`'{}'::uuid[]`),
+    expenseId: uuid('expense_id').references(() => expenses.id),
+    memo: text('memo'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('drink_rounds_session_no_uq').on(t.sessionId, t.roundNo)],
+);
+
+/* ────────────────────────────── 웹 푸시 구독 ───────────────────────────── */
+
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** 푸시 서비스가 발급한 URL — 기기·브라우저마다 유일하다 */
+    endpoint: text('endpoint').notNull().unique(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    userAgent: text('user_agent'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+    /** 연속 실패 횟수 — 일시적 오류와 만료된 구독을 구분한다 */
+    failCount: integer('fail_count').notNull().default(0),
+  },
+  (t) => [index('push_subscriptions_user_idx').on(t.userId)],
+);
+
+/**
+ * 알림 종류 선택. **행이 없으면 전부 켜진 것으로 본다** —
+ * 새 카테고리를 추가해도 기존 사용자가 조용히 알림을 놓치지 않는다.
+ */
+export const notificationPrefs = pgTable('notification_prefs', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  settle: boolean('settle').notNull().default(true),
+  expense: boolean('expense').notNull().default(true),
+  plan: boolean('plan').notNull().default(true),
+  member: boolean('member').notNull().default(true),
+  packing: boolean('packing').notNull().default(true),
+  booking: boolean('booking').notNull().default(true),
+  /** 일정 시작 몇 분 전에 알릴지 (0 = 시작 시각에) */
+  planLeadMinutes: integer('plan_lead_minutes').notNull().default(30),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ────────────────────────────── 변경 이력 ───────────────────────────── */
+
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    tripId: uuid('trip_id').notNull(),
+    actor: uuid('actor').notNull(),
+    action: text('action').notNull(),
+    targetType: text('target_type').notNull(),
+    targetId: uuid('target_id'),
+    diff: jsonb('diff'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('audit_trip_time_idx').on(t.tripId, t.createdAt)],
+);

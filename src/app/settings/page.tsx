@@ -1,0 +1,182 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { InstallButton } from '@/components/install';
+import { DeleteAccount } from '@/components/delete-account';
+import { NotifyPrefs } from '@/components/notify-prefs';
+import { PayoutAccount } from '@/components/payout-account';
+import { PushToggle } from '@/components/push-toggle';
+import { ThemeChoicePicker } from '@/components/theme';
+import { TopBar } from '@/components/top-bar';
+import { Button, Card, SectionTitle } from '@/components/ui';
+import { getCurrentUser } from '@/server/auth';
+import { listMyTrips } from '@/server/repo/trips';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * 전역 설정 — 여행을 고르기 전에도 들어올 수 있어야 한다.
+ *
+ * 여기에 두는 것: 계정 · 화면 테마 · **알림(기기 단위)** · 송금받을 계좌 · 홈 화면 추가 · 로그아웃
+ * 여행 설정에 두는 것: 여행 정보 · 멤버 · 초대 링크 · 보관/삭제
+ *
+ * 계좌도 같은 이유로 여기다. 사람에게 딸린 값이라 여행마다 다시 입력하게 하면 아무도 안 채운다.
+ *
+ * 알림 구독은 여행별이 아니라 **계정과 기기**에 붙는 값이라 여행 안에 있으면 오해를 부른다
+ * ("이 여행만 알림 끄기"로 보인다).
+ */
+export default async function SettingsPage() {
+  const user = await getCurrentUser();
+  if (!user) redirect('/login?next=/settings');
+
+  const trips = await listMyTrips(user.id);
+  const active = trips.filter((t) => !t.archivedAt);
+
+  return (
+    <>
+      <TopBar loggedIn />
+      <main className="mx-auto max-w-md px-5 pt-6 pb-16">
+        <header className="pb-6">
+          <Link href="/" className="text-[13px] text-(--color-ink-soft)">
+            ← 내 여행
+          </Link>
+          <h1 className="pt-1 text-xl font-bold tracking-tight">설정</h1>
+        </header>
+
+        <section className="pb-6">
+          <SectionTitle>계정</SectionTitle>
+          <Card>
+            <div className="flex items-center gap-3">
+              {/* 카카오 프로필 이미지 — next/image 최적화를 끄고 있어 img 를 그대로 쓴다 */}
+              {user.avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={user.avatarUrl}
+                  alt=""
+                  width={44}
+                  height={44}
+                  className="size-11 shrink-0 rounded-full object-cover"
+                />
+              ) : (
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-(--color-muted) text-lg">
+                  🙂
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[15px] font-medium">{user.nickname}</p>
+                <p className="text-[12px] text-(--color-ink-soft)">
+                  카카오 계정 · 참여 중인 여행 {active.length}개
+                </p>
+              </div>
+            </div>
+            <p className="pt-3 text-[11px] leading-relaxed text-(--color-ink-soft)">
+              이름과 프로필 사진은 카카오에서 가져옵니다. 여행 안에서 쓰는 표시명은 여행별로
+              따로 정할 수 있습니다(여행 → 설정 → 멤버).
+            </p>
+          </Card>
+        </section>
+
+        <section className="pb-6">
+          <SectionTitle>화면</SectionTitle>
+          <Card className="space-y-2">
+            <ThemeChoicePicker />
+            <p className="text-[11px] text-(--color-ink-soft)">
+              “시스템”은 기기의 다크 모드 설정을 따라갑니다.
+            </p>
+          </Card>
+        </section>
+
+        <section className="pb-6">
+          <SectionTitle>송금받을 계좌</SectionTitle>
+          <Card>
+            <PayoutAccount />
+          </Card>
+        </section>
+
+        <section className="pb-6">
+          <SectionTitle>알림</SectionTitle>
+          <Card>
+            <PushToggle />
+          </Card>
+        </section>
+
+        <section className="pb-6">
+          <SectionTitle>받을 알림 종류</SectionTitle>
+          <Card>
+            <NotifyPrefs />
+          </Card>
+        </section>
+
+        <section className="pb-6">
+          <SectionTitle>앱으로 쓰기</SectionTitle>
+          <Card className="space-y-2">
+            <InstallButton />
+            <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+              홈 화면에 추가하면 주소창 없이 앱처럼 열리고, 오프라인에서도 마지막 화면을 볼 수
+              있습니다. iPhone 은 알림을 받으려면 반드시 추가해야 합니다.
+            </p>
+          </Card>
+        </section>
+
+        {/* 스토어 배포 요건이기도 하지만, 남의 계좌번호를 다루는 앱이라 어차피 있어야 한다 */}
+        <section className="pb-6">
+          <SectionTitle>개인정보</SectionTitle>
+          <Link
+            href="/privacy"
+            className="flex items-center gap-3 rounded-2xl border border-(--color-line) bg-(--color-card) px-4 py-3.5"
+          >
+            <span aria-hidden className="text-lg">
+              🔒
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-medium">개인정보처리방침</span>
+              <span className="block text-[12px] leading-relaxed text-(--color-ink-soft)">
+                무엇을 저장하고 누구에게 보이는지 · 삭제 요청
+              </span>
+            </span>
+            <span aria-hidden className="shrink-0 text-[15px] text-(--color-ink-soft)">
+              ›
+            </span>
+          </Link>
+        </section>
+
+        <section className="pb-6">
+          <SectionTitle>로그아웃</SectionTitle>
+          <Card className="space-y-3">
+            <form action="/api/auth/logout" method="post">
+              <Button type="submit" block>
+                이 기기에서 로그아웃
+              </Button>
+            </form>
+
+            <div>
+              <form action="/api/auth/logout-all" method="post">
+                <Button type="submit" variant="danger" block>
+                  모든 기기에서 로그아웃
+                </Button>
+              </form>
+              <p className="pt-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
+                기기를 잃어버렸을 때 쓰세요. 다른 기기의 로그인이 모두 끊기고 알림 등록도
+                해제됩니다. 여행 기록은 그대로 남습니다.
+              </p>
+            </div>
+          </Card>
+        </section>
+
+        {/* 계정 삭제는 로그아웃과 분명히 떨어뜨려 둔다 — 되돌릴 수 없는 동작이다 */}
+        <section className="pb-6">
+          <SectionTitle>계정 삭제</SectionTitle>
+          <Card className="border-(--color-minus)/30">
+            <DeleteAccount nickname={user.nickname} />
+          </Card>
+          <p className="px-1 pt-2 text-[11px] leading-relaxed text-(--color-ink-soft)">
+            앱을 지운 뒤에도{' '}
+            <Link href="/privacy" className="underline">
+              개인정보처리방침
+            </Link>{' '}
+            의 연락처로 삭제를 요청할 수 있습니다.
+          </p>
+        </section>
+      </main>
+    </>
+  );
+}

@@ -1,0 +1,22 @@
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+# 시크릿 — 절대 커밋하지 않는다
+.env
+.env.*
+!.env.example
+
+# 로컬 업로드/릴리스 산출물
+.uploads/
+_out/
+*.tar.gz
+
+# 에디터/OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,501 @@
+#!/usr/bin/env node
+/**
+ * DB 계약 검증. 마이그레이션이 "적용됐다"가 아니라 **실제로 막는가**를 확인한다.
+ *
+ * 모든 검사는 트랜잭션 안에서 하고 마지막에 롤백한다 → 운영 DB에 잔여물이 없다.
+ * 지연 제약 트리거는 COMMIT 시점에 발동하므로, 롤백만 하면 트리거가 아예 안 돈다.
+ * 그래서 `SET CONSTRAINTS ALL IMMEDIATE` 로 그 자리에서 발동시킨 뒤 결과를 본다.
+ *
+ *   node scripts/verify-db.mjs
+ */
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import postgres from 'postgres';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+for (const file of ['.env.local', '.env']) {
+  const path = join(root, file);
+  if (!existsSync(path)) continue;
+  for (const raw of readFileSync(path, 'utf8').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    if (process.env[key] !== undefined) continue;
+    let v = line.slice(eq + 1).trim();
+    if (v.length > 1 && /^(".*"|'.*')$/.test(v)) v = v.slice(1, -1);
+    process.env[key] = v;
+  }
+}
+
+const sql = postgres(process.env.DATABASE_URL, {
+  max: 1,
+  connect_timeout: 15,
+  prepare: false,
+  onnotice: () => {},
+});
+
+let pass = 0;
+let fail = 0;
+
+function ok(name, detail = '') {
+  pass += 1;
+  console.log(`  ✓ ${name}${detail ? ` — ${detail}` : ''}`);
+}
+function bad(name, detail) {
+  fail += 1;
+  console.log(`  ✗ ${name} — ${detail}`);
+}
+
+/** fn 이 예외를 던져야 통과 */
+async function expectReject(name, fn) {
+  try {
+    await fn();
+    bad(name, '거부되지 않았다 (통과되면 안 되는 작업)');
+  } catch (err) {
+    ok(name, firstLine(err.message));
+  }
+}
+
+async function expectPass(name, fn) {
+  try {
+    await fn();
+    ok(name);
+  } catch (err) {
+    bad(name, firstLine(err.message));
+  }
+}
+
+const firstLine = (s = '') => String(s).split('\n')[0].slice(0, 90);
+
+/** 검사용 여행 하나를 만들고 콜백 실행 후 반드시 롤백 */
+async function scenario(fn) {
+  try {
+    await sql.begin(async (tx) => {
+      const [u1] = await tx`
+        INSERT INTO users (kakao_id, nickname) VALUES (-1001, '검증A')
+        RETURNING id`;
+      const [u2] = await tx`
+        INSERT INTO users (kakao_id, nickname) VALUES (-1002, '검증B')
+        RETURNING id`;
+      const [u3] = await tx`
+        INSERT INTO users (kakao_id, nickname) VALUES (-1003, '검증C')
+        RETURNING id`;
+      const [trip] = await tx`
+        INSERT INTO trips (name, created_by) VALUES ('검증용 여행', ${u1.id})
+        RETURNING id`;
+      await tx`
+        INSERT INTO trip_members (trip_id, user_id, role, display_name) VALUES
+          (${trip.id}, ${u1.id}, 'owner',  '검증A'),
+          (${trip.id}, ${u2.id}, 'editor', '검증B'),
+          (${trip.id}, ${u3.id}, 'editor', '검증C')`;
+
+      await fn(tx, { tripId: trip.id, a: u1.id, b: u2.id, c: u3.id });
+
+      throw new RollbackSignal();
+    });
+  } catch (err) {
+    if (!(err instanceof RollbackSignal)) throw err;
+  }
+}
+
+class RollbackSignal extends Error {}
+
+/**
+ * 지출 1건 + **결제자 1줄**.
+ *
+ * 0011 부터 `sum(expense_payers.paid_amount) = amount_base` 가 불변식이라, 결제자 행 없이
+ * 지출만 넣으면 커밋 시점에 거부된다. 분담액 시나리오를 검증하려면 결제자 쪽은
+ * 항상 맞춰둬야 한다 — 그래서 헬퍼가 둘을 함께 넣는다.
+ */
+const insertExpense = async (tx, tripId, payer, amount) => {
+  const [e] = await tx`
+    INSERT INTO expenses (trip_id, title, amount, amount_base, payer_user_id, created_by)
+    VALUES (${tripId}, '검증 지출', ${amount}, ${amount}, ${payer}, ${payer})
+    RETURNING id`;
+  await tx`
+    INSERT INTO expense_payers (expense_id, user_id, paid_amount)
+    VALUES (${e.id}, ${payer}, ${amount})`;
+  return [e];
+};
+
+console.log('\n── 1. 스키마 존재 확인');
+{
+  const tables = await sql`
+    SELECT table_name FROM information_schema.tables
+     WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+     ORDER BY table_name`;
+  const names = tables.map((t) => t.table_name);
+  const expected = [
+    'audit_log', 'bookings', 'contributions', 'drink_rounds', 'drink_sessions',
+    'expense_payers', 'expense_shares',
+    'expenses', 'invites', 'itinerary_items', 'links', 'packing_items',
+    'settlements', 'trip_members', 'trips', 'users',
+  ];
+  const missing = expected.filter((t) => !names.includes(t));
+  if (missing.length === 0) ok(`${expected.length}개 테이블`, `${names.length}개 확인 (__migrations 포함)`);
+  else bad('테이블 누락', missing.join(', '));
+
+  const triggers = await sql`
+    SELECT tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY tgname`;
+  const tg = triggers.map((t) => t.tgname);
+  for (const name of [
+    'trg_expense_shares_sum', 'trg_expenses_share_sum',
+    'trg_expense_payers_sum', 'trg_expenses_payer_sum',
+    'trg_expenses_touch', 'trg_itinerary_touch',
+  ]) {
+    tg.includes(name) ? ok(`트리거 ${name}`) : bad(`트리거 ${name}`, '없음');
+  }
+
+  const [view] = await sql`SELECT count(*)::int n FROM pg_views WHERE viewname = 'drink_stats'`;
+  view.n === 1 ? ok('뷰 drink_stats') : bad('뷰 drink_stats', '없음');
+
+  const idx = await sql`
+    SELECT indexname FROM pg_indexes
+     WHERE schemaname = 'public' AND indexdef LIKE '%WHERE%'`;
+  const partial = idx.map((i) => i.indexname);
+  for (const name of [
+    'expenses_alive_idx', 'itinerary_alive_idx', 'trip_members_active_idx',
+    'contributions_alive_idx',
+  ]) {
+    partial.includes(name) ? ok(`부분 인덱스 ${name}`) : bad(`부분 인덱스 ${name}`, '없음');
+  }
+}
+
+console.log('\n── 2. 핵심 불변식: sum(share_amount) = amount_base');
+await scenario(async (tx, ids) => {
+  const [e] = await insertExpense(tx, ids.tripId, ids.a, 10_000);
+  await tx`
+    INSERT INTO expense_shares (expense_id, user_id, share_amount) VALUES
+      (${e.id}, ${ids.a}, 3334), (${e.id}, ${ids.b}, 3333), (${e.id}, ${ids.c}, 3333)`;
+  await expectPass('합계 일치 (3334+3333+3333 = 10000)', () => tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+await scenario(async (tx, ids) => {
+  const [e] = await insertExpense(tx, ids.tripId, ids.a, 10_000);
+  await tx`
+    INSERT INTO expense_shares (expense_id, user_id, share_amount) VALUES
+      (${e.id}, ${ids.a}, 3333), (${e.id}, ${ids.b}, 3333), (${e.id}, ${ids.c}, 3333)`;
+  await expectReject('합계 1원 부족 (9999 ≠ 10000) → 거부', () =>
+    tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+// 주의: SET CONSTRAINTS ALL IMMEDIATE 는 트랜잭션 전체를 즉시 검사 모드로 바꾼다.
+// 따라서 각 시나리오는 **모든 DML 을 먼저 끝낸 뒤 마지막에 한 번만** 검사한다
+// (= 실제 COMMIT 시점과 같은 조건).
+await scenario(async (tx, ids) => {
+  const [e] = await insertExpense(tx, ids.tripId, ids.a, 10_000);
+  await tx`
+    INSERT INTO expense_shares (expense_id, user_id, share_amount) VALUES
+      (${e.id}, ${ids.a}, 5000), (${e.id}, ${ids.b}, 5000)`;
+  // 분담은 그대로 두고 지출 금액만 올리는 경우 (반대편 트리거)
+  await tx`UPDATE expenses SET amount_base = 20000 WHERE id = ${e.id}`;
+  await expectReject('지출 금액만 변경 → 거부', () => tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+await scenario(async (tx, ids) => {
+  const [e] = await insertExpense(tx, ids.tripId, ids.a, 10_000);
+  await tx`
+    INSERT INTO expense_shares (expense_id, user_id, share_amount) VALUES
+      (${e.id}, ${ids.a}, 5000), (${e.id}, ${ids.b}, 5000)`;
+  await tx`UPDATE expenses SET deleted_at = now() WHERE id = ${e.id}`;
+  await tx`DELETE FROM expense_shares WHERE expense_id = ${e.id} AND user_id = ${ids.b}`;
+  await expectPass('soft delete 된 지출은 검증 대상 제외', () =>
+    tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+await scenario(async (tx, ids) => {
+  // 살아있는 지출의 분담을 전부 지우면 순잔액 총합이 0이 되지 않는다 → 막아야 한다
+  const [e] = await insertExpense(tx, ids.tripId, ids.a, 10_000);
+  await tx`
+    INSERT INTO expense_shares (expense_id, user_id, share_amount) VALUES
+      (${e.id}, ${ids.a}, 5000), (${e.id}, ${ids.b}, 5000)`;
+  await tx`DELETE FROM expense_shares WHERE expense_id = ${e.id}`;
+  await expectReject('살아있는 지출의 분담 전체 삭제 → 거부', () =>
+    tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+await scenario(async (tx, ids) => {
+  // 분담 대상 교체(전부 지우고 다시 넣기)는 정상 동작이어야 한다 — updateExpense 가 이렇게 한다
+  const [e] = await insertExpense(tx, ids.tripId, ids.a, 9_000);
+  await tx`
+    INSERT INTO expense_shares (expense_id, user_id, share_amount) VALUES
+      (${e.id}, ${ids.a}, 4500), (${e.id}, ${ids.b}, 4500)`;
+  await tx`DELETE FROM expense_shares WHERE expense_id = ${e.id}`;
+  await tx`
+    INSERT INTO expense_shares (expense_id, user_id, share_amount) VALUES
+      (${e.id}, ${ids.a}, 3000), (${e.id}, ${ids.b}, 3000), (${e.id}, ${ids.c}, 3000)`;
+  await expectPass('분담 대상 교체(삭제 후 재삽입)는 통과', () =>
+    tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+console.log('\n── 2-2. 결제자 불변식: sum(paid_amount) = amount_base (0011)');
+
+/** 결제자 행을 직접 통제해야 하므로 헬퍼를 쓰지 않는다 */
+const rawExpense = (tx, tripId, payer, amount) => tx`
+  INSERT INTO expenses (trip_id, title, amount, amount_base, payer_user_id, created_by)
+  VALUES (${tripId}, '결제자 검증 지출', ${amount}, ${amount}, ${payer}, ${payer})
+  RETURNING id`;
+
+const addShares = (tx, expenseId, pairs) => Promise.all(
+  pairs.map(([userId, share]) => tx`
+    INSERT INTO expense_shares (expense_id, user_id, share_amount)
+    VALUES (${expenseId}, ${userId}, ${share})`),
+);
+
+await scenario(async (tx, ids) => {
+  const [e] = await rawExpense(tx, ids.tripId, ids.a, 30_000);
+  await tx`
+    INSERT INTO expense_payers (expense_id, user_id, paid_amount) VALUES
+      (${e.id}, ${ids.a}, 20000), (${e.id}, ${ids.b}, 10000)`;
+  await addShares(tx, e.id, [[ids.a, 10_000], [ids.b, 10_000], [ids.c, 10_000]]);
+  await expectPass('두 명이 나눠 결제 (20000+10000 = 30000)', () =>
+    tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+await scenario(async (tx, ids) => {
+  const [e] = await rawExpense(tx, ids.tripId, ids.a, 30_000);
+  await tx`
+    INSERT INTO expense_payers (expense_id, user_id, paid_amount) VALUES
+      (${e.id}, ${ids.a}, 20000), (${e.id}, ${ids.b}, 9000)`;
+  await addShares(tx, e.id, [[ids.a, 15_000], [ids.b, 15_000]]);
+  await expectReject('결제 합계 1000원 부족 → 거부', () => tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+await scenario(async (tx, ids) => {
+  // 결제자 행을 아예 안 넣는 경우 — 정산에서 돈이 사라지는 것과 같다
+  const [e] = await rawExpense(tx, ids.tripId, ids.a, 10_000);
+  await addShares(tx, e.id, [[ids.a, 5_000], [ids.b, 5_000]]);
+  await expectReject('결제자 행 없음 → 거부', () => tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+await scenario(async (tx, ids) => {
+  // 대표 결제자(payer_user_id)가 실제 결제자 목록에 없으면 두 곳이 어긋난 것이다
+  const [e] = await rawExpense(tx, ids.tripId, ids.a, 10_000);
+  await tx`
+    INSERT INTO expense_payers (expense_id, user_id, paid_amount)
+    VALUES (${e.id}, ${ids.b}, 10000)`;
+  await addShares(tx, e.id, [[ids.a, 5_000], [ids.b, 5_000]]);
+  await expectReject('대표 결제자가 결제자 목록에 없음 → 거부', () =>
+    tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+await scenario(async (tx, ids) => {
+  const [e] = await rawExpense(tx, ids.tripId, ids.a, 10_000);
+  await tx`
+    INSERT INTO expense_payers (expense_id, user_id, paid_amount)
+    VALUES (${e.id}, ${ids.a}, 10000)`;
+  await addShares(tx, e.id, [[ids.a, 5_000], [ids.b, 5_000]]);
+  await tx`UPDATE expenses SET deleted_at = now() WHERE id = ${e.id}`;
+  await tx`DELETE FROM expense_payers WHERE expense_id = ${e.id}`;
+  await expectPass('soft delete 된 지출은 결제자 검증도 제외', () =>
+    tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+await scenario(async (tx, ids) => {
+  // updateExpense 가 하는 일 — 결제자를 전부 지우고 다시 넣는다
+  const [e] = await rawExpense(tx, ids.tripId, ids.a, 10_000);
+  await tx`
+    INSERT INTO expense_payers (expense_id, user_id, paid_amount)
+    VALUES (${e.id}, ${ids.a}, 10000)`;
+  await addShares(tx, e.id, [[ids.a, 5_000], [ids.b, 5_000]]);
+  await tx`DELETE FROM expense_payers WHERE expense_id = ${e.id}`;
+  await tx`
+    INSERT INTO expense_payers (expense_id, user_id, paid_amount) VALUES
+      (${e.id}, ${ids.a}, 4000), (${e.id}, ${ids.b}, 6000)`;
+  // 대표 결제자도 함께 바뀌어야 한다 (가장 많이 낸 사람 = b)
+  await tx`UPDATE expenses SET payer_user_id = ${ids.b} WHERE id = ${e.id}`;
+  await expectPass('결제자 교체(삭제 후 재삽입)는 통과', () =>
+    tx`SET CONSTRAINTS ALL IMMEDIATE`);
+});
+
+await scenario(async (tx, ids) => {
+  await expectReject('결제 금액 0 거부', async () => {
+    const [e] = await rawExpense(tx, ids.tripId, ids.a, 10_000);
+    await tx`
+      INSERT INTO expense_payers (expense_id, user_id, paid_amount)
+      VALUES (${e.id}, ${ids.a}, 0)`;
+  });
+});
+
+console.log('\n── 2-3. 보낸 돈 (contributions, 0011)');
+await scenario(async (tx, ids) => {
+  await expectPass('정상 기록', () => tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, created_by)
+    VALUES (${ids.tripId}, ${ids.b}, ${ids.a}, 30000, ${ids.b})`);
+});
+await scenario(async (tx, ids) => {
+  await expectReject('자기 자신에게 보낸 기록 거부', () => tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, created_by)
+    VALUES (${ids.tripId}, ${ids.a}, ${ids.a}, 30000, ${ids.a})`);
+});
+await scenario(async (tx, ids) => {
+  await expectReject('금액 0 이하 거부', () => tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, created_by)
+    VALUES (${ids.tripId}, ${ids.b}, ${ids.a}, 0, ${ids.b})`);
+});
+
+console.log('\n── 2-4. 여행 탭 선택 (enabled_tabs, 0012)');
+await scenario(async (tx, ids) => {
+  /**
+   * NULL 과 빈 배열은 **다른 뜻**이다. NULL = 전부 켜짐(기본), `{}` = 계획 기능 전부 끔.
+   * 둘을 같게 다루면 탭을 전부 끈 여행이 다음 조회에서 전부 켜져서 돌아온다.
+   */
+  const [row] = await tx`SELECT enabled_tabs FROM trips WHERE id = ${ids.tripId}`;
+  row.enabled_tabs === null
+    ? ok('새 여행은 NULL 이다 (= 전부 켜짐, 백필 없음)')
+    : bad('새 여행이 NULL 이 아니다', JSON.stringify(row.enabled_tabs));
+});
+
+await scenario(async (tx, ids) => {
+  await expectPass(
+    '일부만 켜기',
+    () => tx`UPDATE trips SET enabled_tabs = ARRAY['plan','pack'] WHERE id = ${ids.tripId}`,
+  );
+});
+await scenario(async (tx, ids) => {
+  await expectPass(
+    '전부 끄기 (빈 배열)',
+    () => tx`UPDATE trips SET enabled_tabs = ARRAY[]::text[] WHERE id = ${ids.tripId}`,
+  );
+});
+await scenario(async (tx, ids) => {
+  // 오타가 들어가면 그 탭이 조용히 사라지고 화면에는 단서가 남지 않는다
+  await expectReject(
+    "모르는 탭 키('plans') 거부",
+    () => tx`UPDATE trips SET enabled_tabs = ARRAY['plans'] WHERE id = ${ids.tripId}`,
+  );
+});
+await scenario(async (tx, ids) => {
+  // 지출·정산은 끌 수 없다 — 이 앱의 존재 이유다
+  await expectReject(
+    "끌 수 없는 탭('settle') 거부",
+    () => tx`UPDATE trips SET enabled_tabs = ARRAY['settle'] WHERE id = ${ids.tripId}`,
+  );
+});
+await scenario(async (tx, ids) => {
+  await expectPass(
+    'NULL 로 되돌리기 (전부 켜짐)',
+    () => tx`UPDATE trips SET enabled_tabs = NULL WHERE id = ${ids.tripId}`,
+  );
+});
+
+console.log('\n── 3. CHECK 제약');
+await scenario(async (tx, ids) => {
+  await expectReject('금액 0 이하 거부', () => insertExpense(tx, ids.tripId, ids.a, 0));
+});
+await scenario(async (tx, ids) => {
+  await expectReject('자기 자신에게 송금 거부', () => tx`
+    INSERT INTO settlements (trip_id, from_user, to_user, amount)
+    VALUES (${ids.tripId}, ${ids.a}, ${ids.a}, 1000)`);
+});
+await scenario(async (tx, ids) => {
+  await expectReject('송금액 0 이하 거부', () => tx`
+    INSERT INTO settlements (trip_id, from_user, to_user, amount)
+    VALUES (${ids.tripId}, ${ids.a}, ${ids.b}, 0)`);
+});
+await scenario(async (tx, ids) => {
+  await expectReject('반올림 단위 이상값(7) 거부', () => tx`
+    UPDATE trips SET rounding_unit = 7 WHERE id = ${ids.tripId}`);
+});
+await scenario(async (tx, ids) => {
+  await expectReject('종료일이 시작일보다 앞 → 거부', () => tx`
+    UPDATE trips SET start_date = '2026-10-20', end_date = '2026-10-17'
+     WHERE id = ${ids.tripId}`);
+});
+await scenario(async (tx, ids) => {
+  await expectReject('같은 차수 번호 중복 거부', async () => {
+    const [s] = await tx`
+      INSERT INTO drink_sessions (trip_id, label, session_date, created_by)
+      VALUES (${ids.tripId}, '검증 회식', '2026-10-18', ${ids.a}) RETURNING id`;
+    await tx`INSERT INTO drink_rounds (session_id, round_no) VALUES (${s.id}, 1)`;
+    await tx`INSERT INTO drink_rounds (session_id, round_no) VALUES (${s.id}, 1)`;
+  });
+});
+
+console.log('\n── 4. updated_at 자동 갱신');
+await scenario(async (tx, ids) => {
+  const [e] = await insertExpense(tx, ids.tripId, ids.a, 5_000);
+  await tx`INSERT INTO expense_shares (expense_id, user_id, share_amount)
+           VALUES (${e.id}, ${ids.a}, 5000)`;
+  // touch 트리거는 BEFORE UPDATE 라 지연 제약과 무관하게 즉시 동작한다
+  const [before] = await tx`SELECT updated_at FROM expenses WHERE id = ${e.id}`;
+  await tx`UPDATE expenses SET title = '제목 변경' WHERE id = ${e.id}`;
+  const [after] = await tx`SELECT updated_at FROM expenses WHERE id = ${e.id}`;
+  after.updated_at > before.updated_at
+    ? ok('expenses.updated_at 자동 갱신')
+    : bad('expenses.updated_at', '갱신되지 않음');
+});
+
+console.log('\n── 4-1. 송금받을 계좌 제약 (users)');
+// 계좌번호는 앱이 저장 전에 숫자만으로 정규화한다(lib/toss.ts). DB 는 그게 실제로
+// 지켜지는지 막아준다 — 정규화를 한 군데서 빠뜨리면 하이픈이 섞인 값이 들어오고
+// 그러면 딥링크가 조용히 안 열린다.
+// 한 시나리오에 거부 검사를 두 개 넣지 않는다: 실패한 문장이 트랜잭션을 abort 시킨다.
+
+await scenario(async (tx, ids) => {
+  await expectPass('정상 등록 (은행명 + 숫자 계좌번호)', () =>
+    tx`UPDATE users SET bank_name = '카카오뱅크', account_no = '3333011234567'
+        WHERE id = ${ids.a}`);
+});
+
+await scenario(async (tx, ids) => {
+  await expectReject('하이픈 섞인 계좌번호 → 거부', () =>
+    tx`UPDATE users SET bank_name = '국민', account_no = '3333-01-1234567'
+        WHERE id = ${ids.a}`);
+});
+
+await scenario(async (tx, ids) => {
+  await expectReject('계좌번호 5자리 → 거부', () =>
+    tx`UPDATE users SET bank_name = '국민', account_no = '12345' WHERE id = ${ids.a}`);
+});
+
+await scenario(async (tx, ids) => {
+  await expectReject('은행명만 채움 (반쪽 등록) → 거부', () =>
+    tx`UPDATE users SET bank_name = '국민' WHERE id = ${ids.a}`);
+});
+
+await scenario(async (tx, ids) => {
+  await expectReject('계좌번호만 채움 (반쪽 등록) → 거부', () =>
+    tx`UPDATE users SET account_no = '3333011234567' WHERE id = ${ids.a}`);
+});
+
+await scenario(async (tx, ids) => {
+  await expectReject('은행명이 공백뿐 → 거부', () =>
+    tx`UPDATE users SET bank_name = '   ', account_no = '3333011234567'
+        WHERE id = ${ids.a}`);
+});
+
+await scenario(async (tx, ids) => {
+  await expectPass('둘 다 NULL (미등록 상태) 은 허용', () =>
+    tx`UPDATE users SET bank_name = NULL, account_no = NULL WHERE id = ${ids.a}`);
+});
+
+console.log('\n── 5. drink_stats 뷰 조회');
+await expectPass('뷰 조회 가능', () => sql`SELECT * FROM drink_stats LIMIT 1`);
+
+console.log('\n── 6. 잔여물 확인 (모든 시나리오 롤백됨)');
+{
+  /**
+   * **이 스크립트가 만든 것만** 센다.
+   *
+   * 전에는 `kakao_id < 0` 전체를 잔여물로 봤는데, 음수 kakao_id 는 데모 계정(-7001~)과
+   * 심사용 계정(-5001)도 쓴다(마이그레이션 `0010` 주석 참고). 그래서 운영 DB 에서는
+   * **항상 실패**했고, 늘 빨간 줄이 하나 있는 검사는 아무도 읽지 않게 된다.
+   * 여기서 쓰는 픽스처는 -1001~-1003 과 '검증용 여행' 뿐이므로 그 범위만 본다.
+   */
+  const [row] = await sql`
+    SELECT
+      (SELECT count(*) FROM users WHERE kakao_id IN (-1001, -1002, -1003))::int AS test_users,
+      (SELECT count(*) FROM trips WHERE name = '검증용 여행')::int AS test_trips`;
+  row.test_users === 0 && row.test_trips === 0
+    ? ok('운영 DB에 잔여 데이터 없음')
+    : bad('잔여 데이터', `users=${row.test_users} trips=${row.test_trips}`);
+}
+
+console.log(`\n결과: ${pass} 통과 / ${fail} 실패\n`);
+await sql.end({ timeout: 5 });
+process.exit(fail === 0 ? 0 : 1);

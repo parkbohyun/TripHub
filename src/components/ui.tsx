@@ -1,0 +1,450 @@
+/** 화면 전반에서 재사용하는 최소 단위들. 서버·클라이언트 양쪽에서 쓸 수 있게 순수하게 둔다. */
+
+export function Card({
+  children,
+  className = '',
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`rounded-(--radius-card) border border-(--color-line) bg-(--color-card) p-4 shadow-(--shadow-card) ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+/* ────────────────────────────── 버튼 ───────────────────────────── */
+
+/**
+ * 포커스 링. `Button` 이 쓰고, 버튼으로 바꾸면 어색한 것들도 가져다 쓴다 —
+ * 체크박스, 수량 ±, 카드 전체를 덮는 탭 영역. 생김새는 달라도 **키보드로 도달한다는 점은
+ * 같다.** 색·여백은 각자 가져가고 포커스 표시만 공유한다. 포커스가 없는 조작 지점이
+ * 하나라도 남으면 키보드·스위치 사용자는 거기서 막힌다.
+ *
+ * `ring` 이 아니라 `outline` 인 이유: ring 은 box-shadow 라서 그림자 토큰과 충돌하고,
+ * outline 은 레이아웃을 밀지 않는다. `focus-visible` 이므로 마우스 클릭에는 나타나지 않는다.
+ */
+export const FOCUS_RING =
+  'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-focus)';
+
+export type ButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'tonal'
+  | 'ghost'
+  | 'link'
+  | 'danger'
+  | 'danger-solid';
+export type ButtonSize = 'sm' | 'md' | 'lg';
+/** 일시적 피드백 상태. `error`·`success` 는 누른 결과를 **버튼 자리에서** 알려준다. */
+export type ButtonState = 'idle' | 'loading' | 'error' | 'success';
+
+/**
+ * 모든 화면이 쓰는 단 하나의 버튼.
+ *
+ * **왜 컴포넌트로 묶는가**: 전에는 버튼마다 클래스를 손으로 적었다. 그 결과
+ * `focus-visible` 이 **한 곳도 없었고**(키보드·스위치 접근성 전무), 눌림 상태도 없었고,
+ * 비활성은 `disabled:opacity-50` 을 기억한 곳만 적용돼 있었다. 상태를 눈으로 맞추는 건
+ * 처음엔 되지만 화면이 늘면 반드시 어긋난다 — 그래서 **상태를 타입으로** 만든다.
+ *
+ * 9개 상태를 전부 여기서 책임진다:
+ *  기본 / 호버 / 눌림 / 포커스 / 비활성 / 로딩 / 오류 / 성공 / 선택됨
+ *
+ * 눌림은 **모든 변형이 같은 방식**(살짝 눌리는 축소)이다. 변형마다 다른 색으로 표현하면
+ * 네 종류 × 아홉 상태를 따로 기억해야 하고, 그게 지금의 어긋남을 만든 원인이다.
+ */
+export function Button({
+  children,
+  variant = 'secondary',
+  size = 'md',
+  state = 'idle',
+  selected = false,
+  block = false,
+  loadingLabel,
+  className = '',
+  disabled,
+  type = 'button',
+  ...rest
+}: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
+  children: React.ReactNode;
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  state?: ButtonState;
+  /** 토글·필터처럼 "지금 고른 것" 을 표시해야 하는 버튼 */
+  selected?: boolean;
+  /** 폭을 꽉 채운다 (`w-full`) */
+  block?: boolean;
+  /** 로딩 중 글자를 바꾼다. 없으면 글자를 두고 스피너만 앞에 붙인다. */
+  loadingLabel?: string;
+}) {
+  const loading = state === 'loading';
+  return (
+    <button
+      // 네이티브 기본값은 `submit` 이다. 폼 안의 보조 버튼이 폼을 제출해 버리는 사고가
+      // 실제로 잦아서 기본을 `button` 으로 둔다 — 제출 버튼은 명시적으로 적는다.
+      type={type}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      // 선택 상태는 색만으로 표현하면 스크린리더에 전달되지 않는다
+      aria-pressed={selected || undefined}
+      className={[
+        BUTTON_BASE,
+        BUTTON_SIZE[size],
+        buttonTone({ variant, state, selected }),
+        block ? 'w-full' : '',
+        className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      {...rest}
+    >
+      {loading && <Spinner />}
+      {loading && loadingLabel ? loadingLabel : children}
+    </button>
+  );
+}
+
+/**
+ * 색 계열을 **딱 하나만** 고른다.
+ *
+ * 전에는 variant 클래스에 오류/성공 클래스를 덧붙였다. 그러면 `text-white`(primary)와
+ * `text-(--color-minus)`(오류)가 한 요소에 같이 붙고, 어느 쪽이 이기는지는 클래스 속성의
+ * 순서가 아니라 **생성된 CSS 파일 안의 순서**가 정한다 — 즉 Tailwind 가 클래스를 어떤 순서로
+ * 내보내느냐에 따라 결과가 바뀐다. 상태를 배타적으로 고르면 그 불확실성이 사라진다.
+ *
+ * 우선순위: 오류·성공(방금 벌어진 일) > 선택됨(지속 상태) > 기본
+ */
+function buttonTone(a: {
+  variant: ButtonVariant;
+  state: ButtonState;
+  selected: boolean;
+}): string {
+  if (a.state === 'error') {
+    return 'border border-(--color-minus) bg-(--color-minus)/10 text-(--color-minus)';
+  }
+  if (a.state === 'success') {
+    return 'border border-(--color-plus) bg-(--color-plus)/10 text-(--color-plus)';
+  }
+  return a.selected ? BUTTON_SELECTED[a.variant] : BUTTON_VARIANT[a.variant];
+}
+
+const BUTTON_BASE = [
+  'inline-flex shrink-0 items-center justify-center gap-1.5 font-semibold',
+  // 색 전환만 준다. 모든 속성을 전환하면 폭이 변할 때 글자가 출렁인다.
+  'transition-[color,background-color,border-color,filter,transform] duration-100',
+  // 눌림 — 터치에서 "받았다" 는 신호가 색보다 확실하다
+  'active:scale-[0.97]',
+  FOCUS_RING,
+  'disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100',
+].join(' ');
+
+const BUTTON_SIZE: Record<ButtonSize, string> = {
+  sm: 'rounded-(--radius-chip) px-3 py-2 text-[12px]',
+  md: 'rounded-(--radius-control) px-4 py-3 text-[14px]',
+  lg: 'rounded-(--radius-control) px-5 py-3.5 text-[15px]',
+};
+
+const BUTTON_VARIANT: Record<ButtonVariant, string> = {
+  primary: 'bg-(--color-brand) text-white hover:brightness-110',
+  secondary:
+    'border border-(--color-line) bg-(--color-card) hover:bg-(--color-muted) shadow-(--shadow-card)',
+  /**
+   * 칩·세그먼트 — 테두리 없이 연한 바탕. 여러 개가 나란히 붙는 자리(테마 선택, 이모지,
+   * 필터)에 쓴다. 테두리를 주면 선이 두 겹으로 겹쳐 보여 지저분하다.
+   */
+  tonal: 'bg-(--color-muted) font-medium text-(--color-ink-soft) hover:brightness-95',
+  // 보조 동작 — 테두리가 없어 무게가 가볍다 (취소·닫기)
+  ghost: 'font-medium text-(--color-ink-soft) hover:bg-(--color-muted)',
+  /**
+   * 글자만 있는 동작 — "전체 선택", "자세히" 처럼 문단·헤더 옆에 붙는 것들.
+   * `ghost` 와 다른 점은 **브랜드색** 이라 눌릴 것으로 읽힌다는 것이다.
+   */
+  link: 'font-medium text-(--color-brand) hover:underline',
+  /**
+   * 위험 동작 — **테두리가 없는 게 기본**이다. 목록 카드마다 붙는 작은 `삭제` 가 압도적으로
+   * 많고, 거기에 빨간 테두리를 두르면 화면이 경고판이 된다. 무게가 필요한 자리
+   * (전체 폭 `계정 삭제` 같은 것)에서만 `className` 으로 테두리를 더한다.
+   *
+   * `ghost` 에 빨간 글자를 얹는 식으로 만들지 않는 이유: `text-…` 가 두 개 붙으면 어느 쪽이
+   * 이기는지는 생성된 CSS 순서가 정한다 — `buttonTone` 주석과 같은 문제다.
+   */
+  danger: 'font-medium text-(--color-minus) hover:bg-(--color-minus)/10',
+  /**
+   * **되돌릴 수 없는** 동작 하나에만 쓴다 (여행 영구 삭제, 계정 삭제).
+   * 빨간 글자 버튼이 화면에 여럿 있는데 그중 진짜 끝인 것을 같은 무게로 두면 구분되지 않는다.
+   * 여기도 `className` 으로 색을 덮지 않고 변형을 따로 둔다 — 색을 두 번 적으면
+   * 어느 쪽이 이기는지가 생성된 CSS 순서에 달린다.
+   */
+  'danger-solid': 'bg-(--color-minus) text-white hover:brightness-110',
+};
+
+/**
+ * 선택됨 — 테두리까지 브랜드색으로 바꾼다. 배경만 연하게 바꾸면 다크 모드에서
+ * 선택/미선택 차이가 거의 보이지 않는다(둘 다 어두운 회색이다).
+ */
+const BUTTON_SELECTED: Record<ButtonVariant, string> = {
+  primary: 'bg-(--color-brand) text-white brightness-110',
+  secondary: 'border border-(--color-brand) bg-(--color-brand-soft) text-(--color-brand)',
+  tonal: 'bg-(--color-brand-soft) font-semibold text-(--color-brand)',
+  ghost: 'bg-(--color-brand-soft) text-(--color-brand)',
+  link: 'font-semibold text-(--color-brand) underline',
+  danger: 'border border-(--color-minus) bg-(--color-minus)/10 text-(--color-minus)',
+  'danger-solid': 'bg-(--color-minus) text-white brightness-110',
+};
+
+/** 로딩 표시. `aria-hidden` — 상태는 `aria-busy` 가 이미 전달한다. */
+function Spinner() {
+  return (
+    <svg
+      className="animate-spin"
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2" />
+      <path
+        d="M8 1.5A6.5 6.5 0 0 1 14.5 8"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+/**
+ * 입력칸 공통 클래스.
+ *
+ * 포커스를 버튼과 **다르게** 테두리 색으로 표현한다. 입력칸은 포커스가 글자를 치는 동안
+ * 계속 유지되는데, 그 내내 바깥 링이 떠 있으면 읽기를 방해한다. 반대로 버튼의 포커스는
+ * 순간적이라 링이 적합하다 — 같은 상태라도 쓰임이 다르면 표현이 달라야 한다.
+ */
+export const INPUT_CLASS =
+  'w-full rounded-(--radius-control) border border-(--color-line) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-brand)';
+
+/** 값이 잘못된 입력칸 — 테두리로 알린다(문구는 입력칸 바로 아래에 따로 적는다) */
+export const INPUT_CLASS_ERROR =
+  'w-full rounded-(--radius-control) border border-(--color-minus) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-minus)';
+
+/* ────────────────────────────── 아바타 ───────────────────────────── */
+
+/**
+ * 프로필 사진. 없으면 **이름의 첫 글자**로 대체한다.
+ *
+ * 왜 공통 이모지(🙂)가 아니라 글자인가: 멤버 목록은 여러 명이 세로로 쌓이는 자리다.
+ * 사진 없는 사람이 둘 이상이면 똑같은 얼굴이 반복돼 누가 누구인지 구분에 도움이 되지 않는다.
+ * 글자는 최소한 다르다. (설정 화면처럼 **한 명만** 보이는 자리는 이모지로도 충분하다)
+ *
+ * 색은 userId 해시로 고정한다 — 다시 열어도, 다른 멤버가 봐도 같은 색이어야 사람을
+ * 색으로 기억할 수 있다. 무작위로 고르면 그 기억이 매번 깨진다.
+ */
+export function Avatar({
+  src,
+  name,
+  userId,
+  size = 32,
+  className = '',
+}: {
+  src?: string | null;
+  /** 사진이 없을 때 첫 글자를 따올 이름 */
+  name: string;
+  /** 색을 고정하는 키. 없으면 이름으로 대신한다. */
+  userId?: string;
+  size?: number;
+  className?: string;
+}) {
+  const box = { width: size, height: size };
+
+  if (src) {
+    return (
+      // next/image 최적화를 끄고 있어 img 를 그대로 쓴다 (설정 화면과 같은 이유)
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={src}
+        // 이름은 옆에 글자로 이미 있다 — 읽어주면 같은 이름을 두 번 듣는다
+        alt=""
+        width={size}
+        height={size}
+        style={box}
+        className={`shrink-0 rounded-full object-cover ${className}`}
+      />
+    );
+  }
+
+  const initial = [...name.trim()][0] ?? '?';
+  return (
+    <span
+      aria-hidden="true"
+      style={{ ...box, backgroundColor: avatarColor(userId ?? name) }}
+      className={`flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${className}`}
+    >
+      <span style={{ fontSize: Math.round(size * 0.42) }}>{initial}</span>
+    </span>
+  );
+}
+
+/**
+ * 키 → 색. 명도·채도를 고정하고 **색상(hue)만** 돌린다.
+ * 그래야 어떤 색이 나와도 흰 글자가 읽히고, 라이트·다크 양쪽에서 같은 무게로 보인다.
+ */
+function avatarColor(key: string): string {
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) % 360;
+  }
+  return `oklch(0.58 0.12 ${hash})`;
+}
+
+/* ────────────────────────────── 스켈레톤 ───────────────────────────── */
+
+/**
+ * 로딩 자리 표시. **실제 콘텐츠와 같은 높이**로 두는 것이 핵심이다 —
+ * 작게 깔아두면 데이터가 들어온 순간 화면이 밀려 눌리던 버튼이 도망간다.
+ *
+ * `aria-hidden` 인 이유: 스크린리더에 "빈 상자 여섯 개" 를 읽어줄 이유가 없다.
+ * 로딩 사실은 감싸는 쪽이 `aria-busy` 로 알린다.
+ */
+export function Skeleton({ className = '' }: { className?: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`animate-pulse rounded-(--radius-chip) bg-(--color-muted) ${className}`}
+    />
+  );
+}
+
+/** 카드 한 장 분량의 스켈레톤 — 목록 화면이 공통으로 쓴다 */
+export function SkeletonCard() {
+  return (
+    <div className="rounded-(--radius-card) border border-(--color-line) bg-(--color-card) p-4">
+      <div className="flex items-center gap-3">
+        <Skeleton className="h-9 w-9 rounded-full" />
+        <div className="flex-1 space-y-2">
+          <Skeleton className="h-3.5 w-2/5" />
+          <Skeleton className="h-3 w-3/5" />
+        </div>
+        <Skeleton className="h-4 w-16" />
+      </div>
+    </div>
+  );
+}
+
+/** 목록 화면용 — `aria-busy` 로 "지금 불러오는 중" 을 한 번만 알린다 */
+export function SkeletonList({ rows = 3 }: { rows?: number }) {
+  return (
+    <div role="status" aria-busy="true" aria-label="불러오는 중" className="space-y-2.5">
+      {Array.from({ length: rows }, (_, i) => (
+        <SkeletonCard key={i} />
+      ))}
+    </div>
+  );
+}
+
+export function SectionTitle({
+  children,
+  action,
+}: {
+  children: React.ReactNode;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-end justify-between px-1 pb-2">
+      <h2 className="text-[13px] font-semibold tracking-tight text-(--color-ink-soft)">
+        {children}
+      </h2>
+      {action}
+    </div>
+  );
+}
+
+export function Empty({ icon, children }: { icon: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-2 py-10 text-center">
+      <span className="text-3xl">{icon}</span>
+      <p className="text-[14px] leading-relaxed text-(--color-ink-soft)">{children}</p>
+    </div>
+  );
+}
+
+/** 금액 — 부호에 따라 색을 준다. 받을 돈/보낼 돈을 색으로 먼저 읽게 한다. */
+export function Money({
+  minor,
+  currency,
+  signed = false,
+  className = '',
+}: {
+  minor: number;
+  currency: string;
+  signed?: boolean;
+  className?: string;
+}) {
+  const color =
+    !signed || minor === 0
+      ? ''
+      : minor > 0
+        ? 'text-(--color-plus)'
+        : 'text-(--color-minus)';
+  const prefix = signed && minor > 0 ? '+' : '';
+  return (
+    <span className={`tnum ${color} ${className}`}>
+      {prefix}
+      {formatMinor(minor, currency)}
+    </span>
+  );
+}
+
+const DECIMALS: Record<string, number> = { KRW: 0, JPY: 0, VND: 0 };
+
+/** money.ts 의 formatAmount 와 같은 규칙 — 클라이언트 번들을 얇게 유지하려고 따로 둔다 */
+export function formatMinor(minor: number, currency: string): string {
+  const d = DECIMALS[currency.toUpperCase()] ?? 2;
+  const sign = minor < 0 ? '-' : '';
+  const abs = Math.abs(minor);
+  const scale = 10 ** d;
+  const int = Math.floor(abs / scale).toLocaleString('ko-KR');
+  if (d === 0) return `${sign}${int}`;
+  return `${sign}${int}.${String(abs % scale).padStart(d, '0')}`;
+}
+
+export const CATEGORY_LABEL: Record<string, string> = {
+  food: '식사',
+  drink: '음료',
+  stay: '숙박',
+  move: '이동',
+  ticket: '입장·티켓',
+  shop: '쇼핑',
+  etc: '기타',
+};
+
+export const CATEGORY_ICON: Record<string, string> = {
+  food: '🍽️',
+  drink: '☕',
+  stay: '🏨',
+  move: '🚌',
+  ticket: '🎫',
+  shop: '🛍️',
+  etc: '•',
+};
+
+export const KIND_LABEL: Record<string, string> = {
+  move: '이동',
+  stay: '숙박',
+  eat: '식사',
+  see: '관광',
+  play: '놀기',
+  etc: '기타',
+};
+
+export const KIND_ICON: Record<string, string> = {
+  move: '🚌',
+  stay: '🏨',
+  eat: '🍽️',
+  see: '📸',
+  play: '🎡',
+  etc: '•',
+};

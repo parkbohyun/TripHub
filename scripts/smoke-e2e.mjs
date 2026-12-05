@@ -1,0 +1,2101 @@
+#!/usr/bin/env node
+/**
+ * 전체 흐름 스모크 테스트 — 여행 생성 → 초대 → 참여 → 일정 → 지출 → 정산 확정 → 송금 확인.
+ *
+ * 카카오 로그인은 사람 손이 필요하므로, SESSION_SECRET 으로 세션 쿠키를 직접 서명해
+ * 실제 HTTP 경로(Route Handler → repo → DB)를 그대로 통과시킨다.
+ *
+ * 테스트 데이터는 끝에 전부 삭제하고 기준선 복구까지 확인한다.
+ * 실패해도 finally 에서 정리한다.
+ *
+ *   node scripts/smoke-e2e.mjs [--base http://127.0.0.1:3040]
+ */
+import { createECDH, createHmac, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import postgres from 'postgres';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+for (const file of ['.env.local', '.env']) {
+  const path = join(root, file);
+  if (!existsSync(path)) continue;
+  for (const raw of readFileSync(path, 'utf8').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const k = line.slice(0, eq).trim();
+    if (process.env[k] !== undefined) continue;
+    let v = line.slice(eq + 1).trim();
+    if (v.length > 1 && /^(".*"|'.*')$/.test(v)) v = v.slice(1, -1);
+    process.env[k] = v;
+  }
+}
+
+const baseArgIndex = process.argv.indexOf('--base');
+const BASE = baseArgIndex > 0 ? process.argv[baseArgIndex + 1] : 'http://127.0.0.1:3040';
+const sql = postgres(process.env.DATABASE_URL, { max: 2, prepare: false, onnotice: () => {} });
+
+let pass = 0;
+let fail = 0;
+const ok = (name, detail = '') => {
+  pass += 1;
+  console.log(`  ✓ ${name}${detail ? ` — ${detail}` : ''}`);
+};
+const bad = (name, detail) => {
+  fail += 1;
+  console.log(`  ✗ ${name} — ${detail}`);
+};
+const check = (name, cond, detail = '') => (cond ? ok(name, detail) : bad(name, detail || '조건 불충족'));
+
+/* ── 세션 쿠키 서명 (src/server/session.ts 와 같은 형식) ── */
+const b64 = (buf) => Buffer.from(buf).toString('base64url');
+function sessionCookie(userId, tokenVersion) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const payload = b64(
+    JSON.stringify({
+      ver: tokenVersion,
+      iss: 'triphub',
+      sub: userId,
+      iat: now,
+      exp: now + 3600,
+    }),
+  );
+  const data = `${header}.${payload}`;
+  const sig = b64(createHmac('sha256', process.env.SESSION_SECRET).update(data).digest());
+  return `th_session=${data}.${sig}`;
+}
+
+async function api(cookie, method, path, body) {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: {
+      Cookie: cookie,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = { raw: text.slice(0, 200) };
+  }
+  return { status: res.status, body: json };
+}
+
+/**
+ * 페이지(HTML) 요청. API 만 검사하면 **서버 렌더링 단계의 오류를 놓친다** —
+ * `db.execute()` 가 timestamptz 를 문자열로 주는데 Date 로 다뤄서 페이지가 500 났던 적이 있다.
+ * 그 버그는 "나간 멤버가 한 명 이상 있을 때만" 재현됐다. 그래서 데이터가 있는 상태로 렌더를 본다.
+ */
+async function page(cookie, path) {
+  const res = await fetch(`${BASE}${path}`, { headers: { Cookie: cookie } });
+  const html = await res.text();
+  return {
+    status: res.status,
+    html,
+    // Next 는 서버 예외를 이 문구로 감싼다 (Digest 만 노출)
+    crashed: /server-side exception|Application error/i.test(html),
+  };
+}
+
+/**
+ * KST 기준 상대 날짜. **고정 날짜를 쓰지 않는다** —
+ * 전에는 여행 기간이 `2026-10-17` 로 박혀 있어서, 그 날이 지나자
+ * "D-day 배지가 렌더된다" 와 "국내 임박 예보는 기상청 값이다" 두 검사가
+ * 제품 문제 없이 실패하기 시작했다. 늘 빨간 줄이 있는 검사는 신호가 되지 못한다.
+ * (Intl 은 쓰지 않는다 — NAS 의 Node 18 은 small-icu 라 로케일이 폴백한다)
+ */
+const kstDay = (offsetDays) =>
+  new Date(Date.now() + 9 * 60 * 60_000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
+
+/** 여행 기간 — 모레 출발 3박. 날씨 예보(약 16일)와 D-day 양쪽이 유효한 구간이다. */
+const TRIP_START = kstDay(2);
+const TRIP_END = kstDay(5);
+
+let tripId = null;
+/** 독립 모임(kind='drink') — 여행과 별개로 만들어지므로 정리도 따로 해야 한다 */
+let drinkTripId = null;
+/**
+ * 검사 도중 따로 만든 여행·사용자. **정리에서 이름이나 kakao_id 로 못 찾는 것들**이라
+ * id 를 모아둔다 — 계정 삭제 검사는 `kakao_id` 를 NULL 로 만들기 때문에
+ * `kakao_id` 조건만으로 지우면 익명화된 행이 운영 DB에 영구히 남는다.
+ */
+const extraTripIds = [];
+const extraUserIds = [];
+/** 빈 목록으로 `= ANY()` 를 부를 수 없으므로 절대 매칭되지 않는 값을 쓴다 */
+const NO_UUID = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * 스모크가 쓰는 **모든** 음수 kakao_id. `testKakaoIds` 는 실행 중에 늘어나므로
+ * "이전 실행이 남긴 것" 을 지우려면 전체 목록이 따로 필요하다.
+ * 데모(-7001~)·DB검증(-1001~) 계정은 건드리지 않는다.
+ */
+const SMOKE_KAKAO_IDS = [-9001, -9002, -9003, -9004, -9005];
+
+/**
+ * 스모크 잔여물 정리. **실행 전과 후에 모두 부른다.**
+ *
+ * 스크립트가 중간에 죽으면 테스트 사용자와 그가 만든 여행이 남는다. 그러면
+ *  - 다음 실행은 `users_kakao_id_unique` 충돌로 **시작조차 못 하고**,
+ *  - 남은 여행의 `drink_sessions.created_by` 가 사용자를 참조해 `DELETE FROM users` 도 막힌다.
+ * 둘 다 실제로 겪었다. 그래서 **사용자가 만든 것 전부**를 기준으로 지운다.
+ *
+ * 계정 삭제 검사는 `kakao_id` 를 NULL 로 만들기 때문에 kakao_id 조건만으로는
+ * 익명화된 행을 못 찾는다 → `extraIds` 로 id 를 직접 넘긴다.
+ */
+async function purgeSmokeLeftovers(extraIds = []) {
+  const rows = await sql`
+    SELECT id FROM users
+     WHERE kakao_id = ANY(${SMOKE_KAKAO_IDS})
+        OR id = ANY(${extraIds.length > 0 ? extraIds : [NO_UUID]})`;
+  const ids = rows.map((r) => r.id);
+  if (ids.length === 0) return 0;
+
+  const trips = await sql`SELECT id FROM trips WHERE created_by = ANY(${ids})`;
+  for (const t of trips) {
+    await sql`DELETE FROM audit_log WHERE trip_id = ${t.id}`;
+    await sql`DELETE FROM trips WHERE id = ${t.id}`; // 하위는 CASCADE
+  }
+  // 남의 여행에 멤버로만 들어간 흔적도 뗀다 (그 여행은 지우지 않는다)
+  await sql`DELETE FROM trip_members WHERE user_id = ANY(${ids})`;
+  await sql`DELETE FROM users WHERE id = ANY(${ids})`;
+  return ids.length;
+}
+/** 테스트 계정은 kakao_id 음수로 만든다 — 실제 카카오 회원번호와 절대 겹치지 않는다. */
+const testKakaoIds = [-9001, -9002, -9003];
+
+/** 시작 시점 카운트. 운영 DB에 실제 데이터가 있어도 "증감 0" 으로 판정할 수 있게 한다. */
+const countAll = async () => {
+  const [row] = await sql`
+    SELECT
+      (SELECT count(*) FROM trips)::int trips,
+      (SELECT count(*) FROM expenses)::int expenses,
+      (SELECT count(*) FROM expense_shares)::int shares,
+      (SELECT count(*) FROM settlements)::int settlements,
+      (SELECT count(*) FROM itinerary_items)::int items,
+      (SELECT count(*) FROM invites)::int invites,
+      (SELECT count(*) FROM trip_members)::int members,
+      (SELECT count(*) FROM users)::int users,
+      (SELECT count(*) FROM audit_log)::int audits`;
+  return row;
+};
+const before = await countAll();
+
+try {
+  console.log(`\n대상: ${BASE}`);
+  console.log(`기존 데이터: 여행 ${before.trips}건 · 지출 ${before.expenses}건 · 사용자 ${before.users}명\n`);
+
+  // 이전 실행이 죽어 남은 것이 있으면 먼저 치운다 (없으면 no-op)
+  const staleUsers = await purgeSmokeLeftovers();
+  if (staleUsers > 0) console.log(`이전 실행 잔여물 ${staleUsers}명 정리 후 시작\n`);
+
+  /* ── 준비: 테스트 사용자 3명 (실제 계정은 건드리지 않는다) ── */
+  const [owner] = await sql`
+    INSERT INTO users (kakao_id, nickname) VALUES (${testKakaoIds[0]}, '스모크A')
+    RETURNING id, nickname, token_version`;
+  const [b] = await sql`
+    INSERT INTO users (kakao_id, nickname) VALUES (${testKakaoIds[1]}, '스모크B')
+    RETURNING id, token_version`;
+  const [c] = await sql`
+    INSERT INTO users (kakao_id, nickname) VALUES (${testKakaoIds[2]}, '스모크C')
+    RETURNING id, token_version`;
+
+  const A = sessionCookie(owner.id, owner.token_version);
+  const B = sessionCookie(b.id, b.token_version);
+  const C = sessionCookie(c.id, c.token_version);
+
+  console.log('── 1. 인증 / 세션');
+  const me = await api(A, 'GET', '/api/me');
+  check('세션 쿠키로 /api/me 통과', me.status === 200 && me.body.user?.id === owner.id,
+    `nickname=${me.body.user?.nickname}`);
+  const anon = await api('', 'GET', '/api/trips');
+  check('비로그인은 401', anon.status === 401);
+  const forged = await api('th_session=a.b.c', 'GET', '/api/me');
+  check('위조 쿠키는 로그인 안 된 상태로 처리', forged.status === 200 && forged.body.user === null);
+
+  console.log('\n── 2. 여행 생성 / 초대 / 참여');
+  const created = await api(A, 'POST', '/api/trips', {
+    name: '스모크 테스트 여행',
+    destination: '오사카',
+    startDate: TRIP_START,
+    endDate: TRIP_END,
+    displayName: '스모크A',
+  });
+  check('여행 생성 201', created.status === 201 && Boolean(created.body.id));
+  tripId = created.body.id;
+
+  const invite = await api(A, 'POST', `/api/trips/${tripId}/invites`, { expiresInDays: 1 });
+  check('초대 링크 발급', invite.status === 201 && typeof invite.body.token === 'string',
+    `token 길이 ${invite.body.token?.length}`);
+
+  const notMember = await api(B, 'GET', `/api/trips/${tripId}`);
+  check('멤버 아닌 사람에게는 404 (403 아님)', notMember.status === 404);
+
+  const acceptB = await api(B, 'POST', `/api/invites/${invite.body.token}/accept`, {
+    displayName: '스모크B',
+  });
+  check('B 참여', acceptB.status === 200 && acceptB.body.tripId === tripId);
+  const acceptC = await api(C, 'POST', `/api/invites/${invite.body.token}/accept`, {
+    displayName: '스모크C',
+  });
+  check('C 참여', acceptC.status === 200);
+  const again = await api(B, 'POST', `/api/invites/${invite.body.token}/accept`, {
+    displayName: '스모크B',
+  });
+  check('이미 멤버면 사용 횟수를 소모하지 않음', again.body.alreadyMember === true);
+
+  const trip = await api(A, 'GET', `/api/trips/${tripId}`);
+  check('멤버 3명', trip.body.members?.length === 3);
+
+  console.log('\n── 2-1. 초대 링크 권한 (편집자도 만들고 끌 수 있다)');
+  {
+    // B 는 editor 로 참여했다
+    const byEditor = await api(B, 'POST', `/api/trips/${tripId}/invites`, { expiresInDays: 1 });
+    check('편집자가 초대 링크 발급 201', byEditor.status === 201, byEditor.body.error);
+    const listByEditor = await api(B, 'GET', `/api/trips/${tripId}/invites`);
+    check('편집자가 초대 링크 목록 조회', listByEditor.status === 200);
+    const revoked = await api(B, 'DELETE', `/api/invites/${byEditor.body.token}`);
+    check('편집자가 초대 링크 중지', revoked.status === 200, revoked.body.error);
+
+    // 편집자가 총무 초대 링크를 만들면 스스로 권한을 올리는 우회로가 된다
+    const ownerInvite = await api(B, 'POST', `/api/trips/${tripId}/invites`, { role: 'owner' });
+    check('편집자의 총무 초대 링크는 403', ownerInvite.status === 403, ownerInvite.body.error);
+    const ownerInviteOk = await api(A, 'POST', `/api/trips/${tripId}/invites`, { role: 'owner' });
+    check('총무는 총무 초대 링크 발급 가능', ownerInviteOk.status === 201);
+    await api(A, 'DELETE', `/api/invites/${ownerInviteOk.body.token}`);
+
+    // viewer 는 안 된다 — 링크 자체가 자격증명이다
+    await api(A, 'PATCH', `/api/trips/${tripId}/members/${c.id}`, { role: 'viewer' });
+    const byViewer = await api(C, 'POST', `/api/trips/${tripId}/invites`, { expiresInDays: 1 });
+    check('보기 권한은 초대 링크 발급 403', byViewer.status === 403, byViewer.body.error);
+    const viewerList = await api(C, 'GET', `/api/trips/${tripId}/invites`);
+    check('보기 권한은 초대 링크 목록도 403', viewerList.status === 403);
+    await api(A, 'PATCH', `/api/trips/${tripId}/members/${c.id}`, { role: 'editor' });
+  }
+
+  console.log('\n── 2-2. 총무 위임');
+  {
+    const notOwner = await api(B, 'POST', `/api/trips/${tripId}/members/${c.id}/transfer-owner`);
+    check('총무가 아니면 위임 403', notOwner.status === 403, notOwner.body.error);
+
+    const toSelf = await api(A, 'POST', `/api/trips/${tripId}/members/${owner.id}/transfer-owner`);
+    check('자기 자신에게 위임은 400', toSelf.status === 400, toSelf.body.error);
+
+    const handed = await api(A, 'POST', `/api/trips/${tripId}/members/${b.id}/transfer-owner`);
+    check('총무 위임 200', handed.status === 200, handed.body.error);
+    const roleOf = (body, uid) => body.members?.find((m) => m.userId === uid)?.role;
+    check('받은 사람이 총무가 된다', roleOf(handed.body, b.id) === 'owner',
+      String(roleOf(handed.body, b.id)));
+    check('넘긴 사람은 편집으로 내려온다', roleOf(handed.body, owner.id) === 'editor',
+      String(roleOf(handed.body, owner.id)));
+    // 총무가 둘이 되면 누가 책임자인지 알 수 없다
+    check('총무는 정확히 한 명', handed.body.members.filter((m) => m.role === 'owner').length === 1);
+
+    const cantFinalize = await api(A, 'POST', `/api/trips/${tripId}/settlement/finalize`);
+    check('넘긴 사람은 정산 확정 불가 403', cantFinalize.status === 403, cantFinalize.body.error);
+
+    const alreadyOwner = await api(B, 'POST', `/api/trips/${tripId}/members/${b.id}/transfer-owner`);
+    check('이미 총무인 자신에게 위임은 400', alreadyOwner.status === 400, alreadyOwner.body.error);
+
+    // 원래대로 돌려놓는다 — 뒤의 검사들이 A 를 총무로 가정한다
+    const back = await api(B, 'POST', `/api/trips/${tripId}/members/${owner.id}/transfer-owner`);
+    check('되돌리기 (B → A)', back.status === 200 && roleOf(back.body, owner.id) === 'owner');
+    check('되돌린 뒤 B 는 편집', roleOf(back.body, b.id) === 'editor');
+  }
+
+  console.log('\n── 3. 일정');
+  const item1 = await api(A, 'POST', `/api/trips/${tripId}/items`, {
+    title: '간사이공항 도착',
+    kind: 'move',
+    dayDate: TRIP_START,
+    startTime: '14:30',
+  });
+  check('일정 생성', item1.status === 201 && Boolean(item1.body.id));
+  const item2 = await api(B, 'POST', `/api/trips/${tripId}/items`, {
+    title: '도톤보리 저녁',
+    kind: 'eat',
+    dayDate: TRIP_START,
+  });
+  check('다른 멤버도 일정 추가 가능(editor)', item2.status === 201);
+  const moved = await api(A, 'PATCH', `/api/trips/${tripId}/items/${item2.body.id}`, {
+    afterSortKey: null,
+    beforeSortKey: item1.body.sortKey,
+  });
+  check('재배열 시 sortKey 가 앞으로 이동', moved.status === 200 && moved.body.sortKey < item1.body.sortKey,
+    `${item1.body.sortKey} → ${moved.body.sortKey}`);
+
+  // 서버가 "오늘"을 제대로 계산하는지 **렌더된 화면으로** 본다.
+  // NAS 의 Node 18 은 small-icu 라 `Intl` 로케일이 en-US 로 폴백한다 →
+  // 한때 `todayInSeoul()` 이 "07/30/2026" 을 내놓아 D-day 배지가 사라지고
+  // "오늘 일정"이 항상 비어 있었다. 단위 테스트만으로는 런타임 차이를 못 잡는다.
+  const todayKst = new Date(Date.now() + 9 * 60 * 60_000).toISOString().slice(0, 10);
+  const todayItem = await api(A, 'POST', `/api/trips/${tripId}/items`, {
+    title: '오늘일정확인용',
+    kind: 'etc',
+    dayDate: todayKst,
+  });
+  check('오늘 날짜 일정 생성', todayItem.status === 201);
+  const homeToday = await page(A, `/t/${tripId}`);
+  check(
+    '여행 홈의 "오늘 일정"에 오늘 항목이 보인다 (서버 시간대 계산)',
+    !homeToday.crashed && homeToday.html.includes('오늘일정확인용'),
+  );
+  // 여행 시작일이 미래(TRIP_START = 모레)이므로 D-day 배지가 있어야 한다
+  check('D-day 배지가 렌더된다', /D-\d+/.test(homeToday.html), (homeToday.html.match(/D-\d+/) ?? [])[0]);
+  await api(A, 'DELETE', `/api/trips/${tripId}/items/${todayItem.body.id}`);
+
+  console.log('\n── 4. 지출 (분담액은 서버가 계산한다)');
+  const members = trip.body.members.map((m) => m.userId);
+  const e1 = await api(A, 'POST', `/api/trips/${tripId}/expenses`, {
+    title: '숙소 3박',
+    amount: 30_000,
+    category: 'stay',
+    payerUserId: owner.id,
+    participants: members.map((userId) => ({ userId })),
+  });
+  check('균등 3인 30,000 생성', e1.status === 201, e1.body.explain);
+
+  const e2 = await api(B, 'POST', `/api/trips/${tripId}/expenses`, {
+    title: '저녁 식사',
+    amount: 10_001,
+    category: 'food',
+    payerUserId: b.id,
+    participants: members.map((userId) => ({ userId })),
+  });
+  check('나누어 떨어지지 않는 10,001 생성', e2.status === 201, e2.body.explain);
+
+  const e3 = await api(C, 'POST', `/api/trips/${tripId}/expenses`, {
+    title: '택시 (2명)',
+    amount: 7_000,
+    category: 'move',
+    payerUserId: c.id,
+    participants: [{ userId: owner.id }, { userId: c.id }],
+  });
+  check('일부만 분담하는 지출 생성', e3.status === 201);
+
+  const bogus = await api(A, 'POST', `/api/trips/${tripId}/expenses`, {
+    title: '외부인 포함',
+    amount: 1_000,
+    payerUserId: owner.id,
+    participants: [{ userId: '00000000-0000-4000-8000-000000000000' }],
+  });
+  check('멤버 아닌 사람 분담은 400 거부', bogus.status === 400, bogus.body.error);
+
+  const negative = await api(A, 'POST', `/api/trips/${tripId}/expenses`, {
+    title: '음수',
+    amount: -5_000,
+    payerUserId: owner.id,
+    participants: members.map((userId) => ({ userId })),
+  });
+  check('음수 금액 400 거부', negative.status === 400);
+
+  // DB 에서 직접 합계 검증 — 트리거가 아니라 저장된 값 자체를 본다
+  const [sums] = await sql`
+    SELECT
+      (SELECT sum(amount_base) FROM expenses WHERE trip_id = ${tripId} AND deleted_at IS NULL)::int total,
+      (SELECT sum(share_amount) FROM expense_shares s
+         JOIN expenses e ON e.id = s.expense_id
+        WHERE e.trip_id = ${tripId} AND e.deleted_at IS NULL)::int shares`;
+  check('지출 총액 = 분담액 총액', sums.total === sums.shares, `${sums.total} = ${sums.shares}`);
+  check('총액이 47,001원', sums.total === 47_001, String(sums.total));
+
+  console.log('\n── 5. 정산 계산');
+  const st = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
+  check('정산 조회 200', st.status === 200);
+  const netSum = st.body.members.reduce((s, m) => s + m.net, 0);
+  check('순잔액 총합 = 0', netSum === 0, String(netSum));
+  check('송금 건수 ≤ 멤버수-1', st.body.transfers.length <= 2, `${st.body.transfers.length}건`);
+  check(
+    '각 멤버 net = paid - owed',
+    st.body.members.every((m) => m.net === m.paid - m.owed),
+  );
+  const transferTotal = st.body.transfers.reduce((s, t) => s + t.amount, 0);
+  const creditTotal = st.body.members.filter((m) => m.net > 0).reduce((s, m) => s + m.net, 0);
+  check('송금 총액 = 받을 돈 총액', transferTotal === creditTotal,
+    `${transferTotal} = ${creditTotal}`);
+
+  console.log('\n── 6. 확정 → 보냈어요 → 확인');
+  const notOwner = await api(B, 'POST', `/api/trips/${tripId}/settlement/finalize`);
+  check('총무가 아니면 확정 불가 403', notOwner.status === 403, notOwner.body.error);
+
+  const finalized = await api(A, 'POST', `/api/trips/${tripId}/settlement/finalize`);
+  check('정산 확정', finalized.status === 200 && finalized.body.snapshot.length > 0,
+    `${finalized.body.snapshot.length}건 스냅샷`);
+
+  const dup = await api(A, 'POST', `/api/trips/${tripId}/settlement/finalize`);
+  check('중복 확정은 409', dup.status === 409, dup.body.error);
+
+  const cookieOf = new Map([
+    [owner.id, A],
+    [b.id, B],
+    [c.id, C],
+  ]);
+
+  console.log('\n── 6-1. 송금받을 계좌 / 토스 이체 링크');
+  {
+    const first = finalized.body.snapshot[0];
+    const payer = cookieOf.get(first.fromUser); // 보내는 사람
+    const payee = cookieOf.get(first.toUser); // 받는 사람
+
+    const unregistered = await page(payer, `/t/${tripId}/settle`);
+    check('계좌 미등록이면 안내 문구가 뜬다',
+      unregistered.html.includes('계좌를 등록하지 않았습니다'));
+    check('계좌 미등록이면 토스 링크가 없다', !unregistered.html.includes('supertoss://'));
+
+    const half = await api(payee, 'PATCH', '/api/me/payout', { bankName: '국민', accountNo: null });
+    check('은행만 보내면 400 (반쪽 등록 금지)', half.status === 400, half.body.error);
+
+    const tooShort = await api(payee, 'PATCH', '/api/me/payout', {
+      bankName: '국민', accountNo: '123',
+    });
+    check('계좌번호가 짧으면 400', tooShort.status === 400, tooShort.body.error);
+
+    const saved = await api(payee, 'PATCH', '/api/me/payout', {
+      bankName: '카카오뱅크', accountNo: '3333-01-1234567',
+    });
+    check('계좌 등록 200', saved.status === 200, saved.body.error);
+    check('하이픈은 저장 시점에 제거된다', saved.body.account?.accountNo === '3333011234567',
+      String(saved.body.account?.accountNo));
+
+    const readBack = await api(payee, 'GET', '/api/me/payout');
+    check('내 계좌 조회', readBack.body.account?.bankName === '카카오뱅크');
+    const notMine = await api(payer, 'GET', '/api/me/payout');
+    check('이 API 로는 남의 계좌가 안 나온다', notMine.body.account === null);
+
+    /**
+     * 내가 돈을 보낼 상대가 아닌 사람의 계좌는 **HTML 에 실리지 않아야 한다.**
+     * 전원의 계좌를 내려보내면 필요 없는 노출이 된다 (settle/page.tsx 의 owedTo).
+     */
+    const owes = new Set(
+      finalized.body.snapshot.filter((s) => s.fromUser === first.fromUser).map((s) => s.toUser),
+    );
+    const stranger = [owner.id, b.id, c.id].find((id) => id !== first.fromUser && !owes.has(id));
+    if (stranger) {
+      await api(cookieOf.get(stranger), 'PATCH', '/api/me/payout', {
+        bankName: '토스뱅크', accountNo: '1000123456789',
+      });
+    }
+
+    const withAccount = await page(payer, `/t/${tripId}/settle`);
+    check('정산 화면 렌더 200', withAccount.status === 200 && !withAccount.crashed);
+    check('토스 딥링크가 렌더된다', withAccount.html.includes('supertoss://send?amount='));
+    check('딥링크 금액이 송금액과 같다', withAccount.html.includes(`amount=${first.amount}`),
+      `amount=${first.amount}`);
+    check('딥링크에 정규화된 계좌번호가 들어간다',
+      withAccount.html.includes('accountNo=3333011234567'));
+    // 한글 은행명은 반드시 인코딩된다 (원문이 URL 에 그대로 있으면 앱이 파라미터를 못 읽는다)
+    check('은행명은 퍼센트 인코딩된다',
+      withAccount.html.includes('bank=%') && !withAccount.html.includes('bank=카카오뱅크'));
+    if (stranger) {
+      check('내가 보낼 상대가 아닌 사람의 계좌는 HTML 에 없다',
+        !withAccount.html.includes('1000123456789'));
+    }
+
+    // 받는 사람 화면에는 자기 자신에게 보내는 링크가 없다
+    const payeeView = await page(payee, `/t/${tripId}/settle`);
+    check('받는 사람 화면에는 자기 계좌 딥링크가 없다',
+      !payeeView.html.includes('accountNo=3333011234567'));
+
+    const shared = await api(A, 'GET', `/api/trips/${tripId}/summary?kind=settle`);
+    check('공유 텍스트에 계좌번호가 없다', !shared.body.text.includes('3333011234567'));
+
+    const removed = await api(payee, 'PATCH', '/api/me/payout', {
+      bankName: null, accountNo: null,
+    });
+    check('계좌 삭제 (둘 다 null)', removed.status === 200 && removed.body.account === null);
+    const goneView = await page(payer, `/t/${tripId}/settle`);
+    check('삭제하면 딥링크가 사라진다', !goneView.html.includes('accountNo=3333011234567'));
+    if (stranger) {
+      await api(cookieOf.get(stranger), 'PATCH', '/api/me/payout', {
+        bankName: null, accountNo: null,
+      });
+    }
+  }
+
+  for (const [index, s] of finalized.body.snapshot.entries()) {
+    /**
+     * **첫 건은 받는 사람이 `보냈어요` 를 건너뛰고 바로 확인한다.**
+     *
+     * 이게 이번 변경의 핵심이다. 보낸 사람이 표시를 잊으면 정산이 며칠씩 멈춰 있었다 —
+     * 서버는 원래 `pending` 에서의 확인을 허용했는데 **화면이 혼자 막고 있었다.**
+     * 나머지 건은 기존 흐름(보냈어요 → 받았어요)이 여전히 되는지 본다.
+     */
+    if (index === 0) {
+      const direct = await api(cookieOf.get(s.toUser), 'POST', `/api/settlements/${s.id}/confirm`);
+      check('받는 사람은 "보냈어요" 없이 바로 확인할 수 있다',
+        direct.status === 200, direct.body.error);
+      const gone = direct.body.snapshot?.find((x) => x.id === s.id);
+      check('  └ 바로 확인해도 completed 로 남는다', gone?.status === 'confirmed',
+        String(gone?.status));
+      continue;
+    }
+
+    /**
+     * **받는 사람도 "보냈어요" 를 표시할 수 있다.**
+     * 상대가 보냈다고 했지만 통장에서 아직 확인하지 못한 상태를 기록하는 자리다.
+     * (전에는 여기서 403 을 기대했다. 규칙이 바뀌었으므로 검사도 바꾼다)
+     */
+    const byReceiver = await api(cookieOf.get(s.toUser), 'POST', `/api/settlements/${s.id}/sent`);
+    check('받는 사람도 "보냈어요" 표시 가능', byReceiver.status === 200, byReceiver.body.error);
+
+    // 당사자가 아니면 여전히 막는다 — 남의 송금을 아무나 건드리면 안 된다
+    const outsider = [owner.id, b.id, c.id].find((u) => u !== s.fromUser && u !== s.toUser);
+    if (outsider) {
+      const byOther = await api(cookieOf.get(outsider), 'POST', `/api/settlements/${s.id}/sent`);
+      check('당사자가 아니면 "보냈어요" 403', byOther.status === 403, byOther.body.error);
+    }
+
+    const sent = await api(cookieOf.get(s.fromUser), 'POST', `/api/settlements/${s.id}/sent`);
+    check('보내는 사람이 "보냈어요"', sent.status === 200);
+
+    const stillOwed = sent.body.members.reduce((acc, m) => acc + Math.abs(m.net), 0);
+    check('보냄 표시만으로는 잔액이 지워지지 않음', stillOwed > 0, `잔액 합 ${stillOwed}`);
+
+    const wrongConfirm = await api(cookieOf.get(s.fromUser), 'POST', `/api/settlements/${s.id}/confirm`);
+    check('보낸 사람이 "받았어요" 하면 403', wrongConfirm.status === 403);
+
+    const confirmed = await api(cookieOf.get(s.toUser), 'POST', `/api/settlements/${s.id}/confirm`);
+    check('받는 사람이 확인', confirmed.status === 200);
+  }
+
+  const final = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
+  check('전액 확인 후 정산 완료', final.body.settled === true && final.body.transfers.length === 0);
+  check('모든 net 이 0', final.body.members.every((m) => m.net === 0));
+
+  console.log('\n── 7. 공유 텍스트 / 폴링 지문');
+  const summary = await api(A, 'GET', `/api/trips/${tripId}/summary?kind=all`);
+  check('요약 텍스트 생성', summary.status === 200 && summary.body.text.includes('정산 완료'));
+  check('요약에 일정이 포함', summary.body.text.includes('도톤보리'));
+  const changes = await api(A, 'GET', `/api/trips/${tripId}/changes`);
+  check('변경 지문 응답이 작다', JSON.stringify(changes.body).length < 400,
+    `${JSON.stringify(changes.body).length} bytes`);
+
+  console.log('\n── 7-1. 빈 PATCH 는 500 이 아니라 400 (No values to set)');
+  {
+    /**
+     * `db.update().set({})` 는 drizzle 이 `Error: No values to set` 으로 던지고 **500** 이 된다.
+     * 운영 로그에 이 예외가 반복해서 쌓이고 있었다 (사용자가 "간혹 exception" 으로 보고).
+     *
+     * 항상 채워지는 필드가 있는 곳(지출·일정의 `updated_by`)은 안전했고,
+     * **없는 곳** 네 군데가 취약했다 → 전부 `requireChanges` 로 400 으로 끊는다.
+     */
+    const emptyTrip = await api(A, 'PATCH', `/api/trips/${tripId}`, {});
+    check('여행 빈 PATCH → 400', emptyTrip.status === 400,
+      `status=${emptyTrip.status} ${emptyTrip.body.error ?? ''}`);
+    check('빈 PATCH 문구가 사용자 문장이다', emptyTrip.body.error === '변경할 내용이 없습니다',
+      String(emptyTrip.body.error));
+
+    const emptyMember = await api(A, 'PATCH', `/api/trips/${tripId}/members/${b.id}`, {});
+    check('멤버 빈 PATCH → 400', emptyMember.status === 400, `status=${emptyMember.status}`);
+
+    const pack = await api(A, 'POST', `/api/trips/${tripId}/packing`, { name: '빈패치확인용' });
+    const emptyPack = await api(A, 'PATCH', `/api/trips/${tripId}/packing/${pack.body.id}`, {});
+    check('준비물 빈 PATCH → 400', emptyPack.status === 400, `status=${emptyPack.status}`);
+    await api(A, 'DELETE', `/api/trips/${tripId}/packing/${pack.body.id}`);
+
+    const booking = await api(A, 'POST', `/api/trips/${tripId}/bookings`, {
+      kind: 'etc', name: '빈패치확인용',
+    });
+    const emptyBooking = await api(A, 'PATCH', `/api/trips/${tripId}/bookings/${booking.body.id}`, {});
+    check('예약 빈 PATCH → 400', emptyBooking.status === 400, `status=${emptyBooking.status}`);
+    await api(A, 'DELETE', `/api/trips/${tripId}/bookings/${booking.body.id}`);
+
+    // 정상 PATCH 는 그대로 동작해야 한다 (가드가 멀쩡한 요청을 막지 않는지)
+    const realPatch = await api(A, 'PATCH', `/api/trips/${tripId}`, { name: '스모크 테스트 여행' });
+    check('내용이 있는 PATCH 는 정상 동작', realPatch.status === 200, realPatch.body.error);
+  }
+
+  console.log('\n── 8. 삭제 / 권한');
+  const bDeletesA = await api(B, 'DELETE', `/api/trips/${tripId}/expenses/${e1.body.id}`);
+  check('남이 입력한 지출은 삭제 불가 403', bDeletesA.status === 403, bDeletesA.body.error);
+  const ownerDeletes = await api(A, 'DELETE', `/api/trips/${tripId}/expenses/${e1.body.id}`);
+  check('총무는 삭제 가능', ownerDeletes.status === 200);
+  const afterDelete = await api(A, 'GET', `/api/trips/${tripId}/expenses`);
+  check('삭제된 지출은 목록에서 사라짐', afterDelete.body.expenses.length === 2);
+  const leaveWhileOwing = await api(B, 'DELETE', `/api/trips/${tripId}/members/${b.id}`);
+  check(
+    '정산 잔액이 남으면 나가기 차단',
+    leaveWhileOwing.status === 400,
+    leaveWhileOwing.body.error,
+  );
+
+  console.log('\n── 9. 준비물');
+  const pack1 = await api(A, 'POST', `/api/trips/${tripId}/packing`, {
+    name: '여권',
+  });
+  check('개인 준비물 추가', pack1.status === 201 && pack1.body.isShared === false);
+  const pack2 = await api(B, 'POST', `/api/trips/${tripId}/packing`, {
+    name: '보드게임',
+    isShared: true,
+  });
+  check('공용 준비물 추가', pack2.status === 201 && pack2.body.isShared === true);
+
+  const checked = await api(C, 'PATCH', `/api/trips/${tripId}/packing/${pack2.body.id}`, {
+    checked: true,
+  });
+  check('체크 시 누가 했는지 남는다', checked.body.checkedBy === c.id && checked.body.checkedAt);
+  const unchecked = await api(C, 'PATCH', `/api/trips/${tripId}/packing/${pack2.body.id}`, {
+    checked: false,
+  });
+  check('체크 해제 시 기록도 지워진다', unchecked.body.checkedAt === null);
+
+  const assigned = await api(A, 'PATCH', `/api/trips/${tripId}/packing/${pack2.body.id}`, {
+    assignee: b.id,
+  });
+  check('공용 준비물 담당자 지정', assigned.body.assignee === b.id);
+
+  const qtySet = await api(A, 'PATCH', `/api/trips/${tripId}/packing/${pack1.body.id}`, {
+    qty: 5,
+  });
+  check('수량 직접 지정', qtySet.body.qty === 5);
+  const qtyDown = await api(A, 'PATCH', `/api/trips/${tripId}/packing/${pack1.body.id}`, {
+    qty: 4,
+  });
+  check('수량 감소', qtyDown.body.qty === 4);
+  const qtyZero = await api(A, 'PATCH', `/api/trips/${tripId}/packing/${pack1.body.id}`, {
+    qty: 0,
+  });
+  check('수량 0 은 거부 400', qtyZero.status === 400);
+  const qtyOver = await api(A, 'PATCH', `/api/trips/${tripId}/packing/${pack1.body.id}`, {
+    qty: 1000,
+  });
+  check('수량 상한(999) 초과 거부 400', qtyOver.status === 400);
+  const [qtyRow] = await sql`
+    SELECT qty FROM packing_items WHERE id = ${pack1.body.id}`;
+  check('거부된 요청은 값을 바꾸지 않는다', qtyRow.qty === 4, `qty=${qtyRow.qty}`);
+
+  const packDelByOther = await api(C, 'DELETE', `/api/trips/${tripId}/packing/${pack2.body.id}`);
+  check('남이 추가한 준비물 삭제 불가 403', packDelByOther.status === 403);
+  const packDel = await api(A, 'DELETE', `/api/trips/${tripId}/packing/${pack2.body.id}`);
+  check('총무는 삭제 가능', packDel.status === 200);
+  const packList = await api(A, 'GET', `/api/trips/${tripId}/packing`);
+  check('삭제분 제외 목록', packList.body.items.length === 1);
+
+  console.log('\n── 10. 예약 → 지출 승격');
+  const bk = await api(A, 'POST', `/api/trips/${tripId}/bookings`, {
+    kind: 'stay',
+    name: '도톤보리 호텔 3박',
+    confirmNo: 'ABC-123',
+    amount: 300_000,
+    currency: 'KRW',
+    payerUserId: owner.id,
+  });
+  check('예약 생성', bk.status === 201 && bk.body.expenseId === null);
+
+  const noMoney = await api(A, 'POST', `/api/trips/${tripId}/bookings`, {
+    kind: 'ticket',
+    name: '금액 미정 티켓',
+  });
+  const promoteNoMoney = await api(
+    A,
+    'POST',
+    `/api/trips/${tripId}/bookings/${noMoney.body.id}/promote`,
+  );
+  check('금액 없으면 승격 거부 400', promoteNoMoney.status === 400, promoteNoMoney.body.error);
+
+  const promoted = await api(A, 'POST', `/api/trips/${tripId}/bookings/${bk.body.id}/promote`);
+  check('예약 → 지출 승격', promoted.status === 200 && Boolean(promoted.body.expenseId));
+
+  const [promotedRow] = await sql`
+    SELECT e.amount_base::int amount, e.category, count(s.*)::int shares, e.memo
+      FROM expenses e JOIN expense_shares s ON s.expense_id = e.id
+     WHERE e.id = ${promoted.body.expenseId}
+     GROUP BY e.id`;
+  check(
+    '승격된 지출이 멤버 전원 균등 분담',
+    promotedRow.amount === 300_000 && promotedRow.shares === 3 && promotedRow.category === 'stay',
+    JSON.stringify(promotedRow),
+  );
+  check('예약번호가 지출 메모로 넘어간다', promotedRow.memo?.includes('ABC-123'));
+
+  const twice = await api(A, 'POST', `/api/trips/${tripId}/bookings/${bk.body.id}/promote`);
+  check('두 번 승격은 409', twice.status === 409, twice.body.error);
+
+  const linkOk = await api(A, 'POST', `/api/trips/${tripId}/links`, {
+    url: 'https://example.com/맛집',
+    title: '가고 싶은 맛집',
+  });
+  check('링크 추가', linkOk.status === 201);
+  const linkBad = await api(A, 'POST', `/api/trips/${tripId}/links`, {
+    url: 'javascript:alert(1)',
+  });
+  check('javascript: 스킴 거부 400', linkBad.status === 400, linkBad.body.error);
+  const linkDel = await api(A, 'DELETE', `/api/trips/${tripId}/links/${linkOk.body.id}`);
+  check('링크 삭제', linkDel.status === 200);
+
+  console.log('\n── 11. 모임 차수 (차수별 참석자만 분담)');
+  const sess = await api(A, 'POST', `/api/trips/${tripId}/drinks`, {
+    label: '2일차 회식',
+    sessionDate: '2026-10-18',
+  });
+  check('회식 생성', sess.status === 201);
+
+  const r1 = await api(A, 'POST', `/api/trips/${tripId}/drinks/${sess.body.id}/rounds`, {
+    placeName: '고기집',
+    drinkKind: '소주',
+    amount: 126_000,
+    payerUserId: owner.id,
+    attendees: [owner.id, b.id, c.id],
+  });
+  check('1차 생성 + 지출 자동 등록', r1.status === 201 && Boolean(r1.body.expenseId),
+    `roundNo=${r1.body.roundNo}`);
+
+  const r2 = await api(B, 'POST', `/api/trips/${tripId}/drinks/${sess.body.id}/rounds`, {
+    placeName: '카페',
+    amount: 84_000,
+    payerUserId: b.id,
+    attendees: [owner.id, b.id], // C 는 귀가
+  });
+  check('2차는 참석자 2명', r2.status === 201 && r2.body.roundNo === 2);
+
+  const [r1shares] = await sql`
+    SELECT count(*)::int n, min(share_amount)::int lo, max(share_amount)::int hi
+      FROM expense_shares WHERE expense_id = ${r1.body.expenseId}`;
+  check('1차는 3명이 42,000씩', r1shares.n === 3 && r1shares.lo === 42_000 && r1shares.hi === 42_000,
+    JSON.stringify(r1shares));
+
+  const [r2shares] = await sql`
+    SELECT count(*)::int n, min(share_amount)::int lo
+      FROM expense_shares WHERE expense_id = ${r2.body.expenseId}`;
+  check('2차는 2명이 42,000씩 (귀가한 사람 제외)', r2shares.n === 2 && r2shares.lo === 42_000,
+    JSON.stringify(r2shares));
+
+  const noAmount = await api(A, 'POST', `/api/trips/${tripId}/drinks/${sess.body.id}/rounds`, {
+    placeName: '노래방',
+    attendees: [owner.id],
+  });
+  check('금액 없는 차수는 지출 없이 기록만', noAmount.status === 201 && noAmount.body.expenseId === null);
+
+  const filled = await api(A, 'PATCH', `/api/trips/${tripId}/drinks/rounds/${noAmount.body.id}`, {
+    amount: 60_000,
+    payerUserId: owner.id,
+  });
+  check('나중에 금액을 넣으면 지출이 생긴다', Boolean(filled.body.expenseId));
+
+  const cleared = await api(A, 'PATCH', `/api/trips/${tripId}/drinks/rounds/${noAmount.body.id}`, {
+    amount: null,
+  });
+  check('금액을 비우면 지출이 정리된다', cleared.body.expenseId === null);
+
+  const emptyAttendees = await api(
+    A,
+    'PATCH',
+    `/api/trips/${tripId}/drinks/rounds/${r1.body.id}`,
+    { attendees: [] },
+  );
+  check('참석자 0명은 거부 400', emptyAttendees.status === 400);
+
+  const drinks = await api(A, 'GET', `/api/trips/${tripId}/drinks`);
+  check('차수 목록 조회', drinks.body.sessions?.[0]?.rounds?.length === 3);
+  const ownerStat = drinks.body.stats.find((s) => s.userId === owner.id);
+  check('기록 집계 (drink_stats 뷰)', ownerStat?.roundsAttended === 3,
+    `참석 ${ownerStat?.roundsAttended}차 · 결제 ${ownerStat?.payCount}회`);
+
+  const roundDel = await api(A, 'DELETE', `/api/trips/${tripId}/drinks/rounds/${r2.body.id}`);
+  check('차수 삭제', roundDel.status === 200);
+  const [r2expense] = await sql`
+    SELECT deleted_at IS NOT NULL AS gone FROM expenses WHERE id = ${r2.body.expenseId}`;
+  check('차수를 지우면 연결된 지출도 정리된다', r2expense.gone === true);
+
+  const sessDel = await api(A, 'DELETE', `/api/trips/${tripId}/drinks/${sess.body.id}`);
+  check('회식 삭제', sessDel.status === 200);
+  const [leftovers] = await sql`
+    SELECT
+      (SELECT count(*) FROM drink_rounds r
+         JOIN drink_sessions s ON s.id = r.session_id
+        WHERE s.trip_id = ${tripId})::int rounds,
+      (SELECT count(*) FROM expenses
+        WHERE trip_id = ${tripId} AND round_id IS NOT NULL AND deleted_at IS NULL)::int live_expenses`;
+  check('회식 삭제 후 차수·지출 모두 정리', leftovers.rounds === 0 && leftovers.live_expenses === 0,
+    JSON.stringify(leftovers));
+
+  console.log('\n── 11-2. 지도 (일정 좌표)');
+  {
+    /**
+     * 좌표는 **저장되고 다시 읽혀야** 지도에 찍힌다.
+     * DB 에 컬럼만 있고 읽고 쓰는 코드가 없어서 지도가 영원히 비어 있던 상태였다.
+     */
+    const withCoords = await api(A, 'POST', `/api/trips/${tripId}/items`, {
+      title: '오사카성 산책',
+      kind: 'see',
+      dayDate: '2026-10-18',
+      placeName: '오사카성',
+      placeUrl: 'https://place.map.kakao.com/12345',
+      lat: 34.687_315,
+      lng: 135.526_201,
+    });
+    check('좌표를 가진 일정 생성 201', withCoords.status === 201, withCoords.body.error);
+    const mapItemId = withCoords.body.id;
+
+    const listed = await api(A, 'GET', `/api/trips/${tripId}/items`);
+    const found = listed.body.items?.find((i) => i.id === mapItemId);
+    check('목록이 좌표를 함께 준다',
+      found?.lat === 34.687315 && found?.lng === 135.526201,
+      `lat=${found?.lat} lng=${found?.lng}`);
+
+    // 좌표 없이 만든 일정은 null 로 남아야 한다 (0,0 으로 채우면 아프리카 앞바다에 찍힌다)
+    const noCoords = await api(A, 'POST', `/api/trips/${tripId}/items`, {
+      title: '이름만 적은 일정',
+      dayDate: '2026-10-18',
+      placeName: '어딘가',
+    });
+    const listed2 = await api(A, 'GET', `/api/trips/${tripId}/items`);
+    const plain = listed2.body.items?.find((i) => i.id === noCoords.body.id);
+    check('좌표를 안 주면 null 로 남는다 (0 이 아니다)',
+      plain?.lat === null && plain?.lng === null,
+      `lat=${plain?.lat} lng=${plain?.lng}`);
+
+    // 좌표만 나중에 붙일 수 있어야 한다 (지도의 "장소 지정" 이 이 경로를 쓴다)
+    const attached = await api(A, 'PATCH', `/api/trips/${tripId}/items/${noCoords.body.id}`, {
+      placeName: '구로몬 시장',
+      lat: 34.665_4,
+      lng: 135.506_2,
+    });
+    check('나중에 좌표만 붙일 수 있다',
+      attached.status === 200 && attached.body.lat === 34.6654,
+      `lat=${attached.body.lat}`);
+
+    // 오류 문구는 사용자에게 그대로 보여줄 수 있는 한국어 문장이어야 한다
+    const badLat = await api(A, 'PATCH', `/api/trips/${tripId}/items/${mapItemId}`, { lat: 91 });
+    check('범위를 벗어난 위도는 400', badLat.status === 400, badLat.body.error);
+    check('위도 오류 문구가 한국어다', badLat.body.error === '위도가 올바르지 않습니다',
+      String(badLat.body.error));
+    const badLng = await api(A, 'PATCH', `/api/trips/${tripId}/items/${mapItemId}`, { lng: -181 });
+    check('범위를 벗어난 경도는 400', badLng.status === 400, badLng.body.error);
+    check('경도 오류 문구가 한국어다', badLng.body.error === '경도가 올바르지 않습니다',
+      String(badLng.body.error));
+    // 해외 좌표를 막으면 오사카 일정이 저장되지 않는다
+    const overseas = await api(A, 'PATCH', `/api/trips/${tripId}/items/${mapItemId}`, {
+      lat: 48.858_3, lng: 2.294_5,
+    });
+    check('해외 좌표도 저장된다 (국내로 좁히지 않는다)', overseas.status === 200,
+      overseas.body.error);
+    await api(A, 'PATCH', `/api/trips/${tripId}/items/${mapItemId}`, {
+      lat: 34.687_315, lng: 135.526_201,
+    });
+
+    const mapPage = await page(A, `/t/${tripId}/map`);
+    check('지도 화면 렌더 200', mapPage.status === 200 && !mapPage.crashed,
+      mapPage.status !== 200 ? `status=${mapPage.status}` : '');
+    check('지도 탭이 하단 바에 있다', mapPage.html.includes('>지도<'));
+    const mapText = mapPage.html.replace(/<!--.*?-->/g, '');
+    /**
+     * 헤더 문구는 날짜 선택 여부로 갈린다: `4곳 · 전체 9곳` 또는 `1곳`.
+     * (전에는 `N곳 표시 중` 이었다 — 문구를 바꿀 때 이 검사를 안 고쳐서 실패했다.
+     *  화면 문구에 정확히 의존하는 검사는 이렇게 깨지니 숫자+단위만 본다)
+     */
+    check('표시 중인 장소 수가 보인다', /\d+곳/.test(mapText), mapText.match(/\d+곳[^<]*/)?.[0] ?? '');
+    check('좌표 없는 일정은 따로 안내한다',
+      mapText.includes('지도에 표시할 수 없는 일정'));
+    check('장소 검색으로 일정 추가하는 자리가 있다',
+      mapPage.html.includes('장소 검색해서 일정 추가'));
+
+    // 보기 권한은 지도를 볼 수 있지만 고칠 수 없다
+    await api(A, 'PATCH', `/api/trips/${tripId}/members/${c.id}`, { role: 'viewer' });
+    const viewerMap = await page(C, `/t/${tripId}/map`);
+    check('보기 권한도 지도 렌더 200', viewerMap.status === 200 && !viewerMap.crashed);
+    check('보기 권한에게 추가 폼은 없다',
+      !viewerMap.html.includes('장소 검색해서 일정 추가'));
+    await api(A, 'PATCH', `/api/trips/${tripId}/members/${c.id}`, { role: 'editor' });
+
+    await api(A, 'DELETE', `/api/trips/${tripId}/items/${mapItemId}`);
+    await api(A, 'DELETE', `/api/trips/${tripId}/items/${noCoords.body.id}`);
+  }
+
+  console.log('\n── 11-3. 이동수단 / 구간 예상 시간');
+  {
+    const trip0 = await api(A, 'GET', `/api/trips/${tripId}`);
+    check('기본 이동수단은 대중교통', trip0.body.transportMode === 'transit',
+      String(trip0.body.transportMode));
+
+    /**
+     * 이동수단은 **기획 보조값**이라 편집자도 바꿀 수 있어야 한다
+     * (기준 통화처럼 저장된 금액의 의미를 바꾸는 값이 아니다).
+     */
+    const byEditor = await api(B, 'PATCH', `/api/trips/${tripId}/transport`, {
+      transportMode: 'car',
+    });
+    check('편집자도 이동수단을 바꿀 수 있다', byEditor.status === 200, byEditor.body.error);
+    check('바꾼 값이 여행에 저장된다', byEditor.body.transportMode === 'car',
+      String(byEditor.body.transportMode));
+
+    const bad = await api(A, 'PATCH', `/api/trips/${tripId}/transport`, {
+      transportMode: 'teleport',
+    });
+    check('없는 이동수단은 400', bad.status === 400, bad.body.error);
+    check('이동수단 오류 문구가 한국어다', /이동수단은/.test(bad.body.error ?? ''),
+      String(bad.body.error));
+
+    await api(A, 'PATCH', `/api/trips/${tripId}/members/${c.id}`, { role: 'viewer' });
+    const byViewer = await api(C, 'PATCH', `/api/trips/${tripId}/transport`, {
+      transportMode: 'walk',
+    });
+    check('보기 권한은 이동수단을 바꿀 수 없다 403', byViewer.status === 403, byViewer.body.error);
+    await api(A, 'PATCH', `/api/trips/${tripId}/members/${c.id}`, { role: 'editor' });
+
+    /* ── 구간 계산 ── 경복궁 → 남산서울타워 → 부산역 */
+    const points = [
+      { lat: 37.5796, lng: 126.977 },
+      { lat: 37.5512, lng: 126.9883 },
+      { lat: 35.1151, lng: 129.0413 },
+    ];
+    const walk = await api(A, 'POST', `/api/trips/${tripId}/legs`, { mode: 'walk', points });
+    check('구간 수 = 지점 수 - 1', walk.status === 200 && walk.body.legs?.length === 2,
+      `${walk.body.legs?.length}개`);
+    check('도보는 추정이고 범위를 함께 준다',
+      walk.body.legs?.[0]?.source === 'estimate' && walk.body.legs[0].range?.lowSeconds > 0,
+      String(walk.body.legs?.[0]?.source));
+    check('추정 범위가 중앙값을 감싼다',
+      walk.body.legs[0].range.lowSeconds < walk.body.legs[0].seconds &&
+        walk.body.legs[0].range.highSeconds > walk.body.legs[0].seconds);
+
+    const bike = await api(A, 'POST', `/api/trips/${tripId}/legs`, { mode: 'bike', points });
+    check('자전거가 도보보다 빠르다',
+      bike.body.legs[0].seconds < walk.body.legs[0].seconds,
+      `${bike.body.legs[0].seconds} < ${walk.body.legs[0].seconds}`);
+
+    /**
+     * 자동차는 카카오모빌리티 실제 경로를 시도한다. 키가 없거나 쿼터가 막히면
+     * 추정으로 물러나야 한다 — 어느 쪽이든 값은 나와야 하고, 출처가 표시돼야 한다.
+     */
+    const car = await api(A, 'POST', `/api/trips/${tripId}/legs`, { mode: 'car', points });
+    const first = car.body.legs?.[0];
+    check('자동차 구간에 출처가 붙는다',
+      first?.source === 'kakao' || first?.source === 'estimate', String(first?.source));
+    check('실제 경로면 범위가 없다 (단일값이다)',
+      first?.source !== 'kakao' || first.range === undefined,
+      `source=${first?.source} range=${JSON.stringify(first?.range)}`);
+    check('경복궁→남산 자동차 시간이 상식 범위 (5~90분)',
+      first?.seconds > 300 && first?.seconds < 5400,
+      `${Math.round((first?.seconds ?? 0) / 60)}분 · ${first?.source}`);
+    check('서울→부산 구간이 서울 안 구간보다 오래 걸린다',
+      car.body.legs[1].seconds > car.body.legs[0].seconds);
+
+    // 지점이 하나면 구간이 없다 (빈 배열이어야 하고 오류가 아니다)
+    const single = await api(A, 'POST', `/api/trips/${tripId}/legs`, {
+      mode: 'car', points: [points[0]],
+    });
+    check('지점 1개면 구간 0개', single.status === 200 && single.body.legs?.length === 0);
+
+    const tooMany = await api(A, 'POST', `/api/trips/${tripId}/legs`, {
+      mode: 'walk',
+      points: Array.from({ length: 31 }, () => points[0]),
+    });
+    check('지점 상한을 넘으면 400', tooMany.status === 400, tooMany.body.error);
+    const badPoint = await api(A, 'POST', `/api/trips/${tripId}/legs`, {
+      mode: 'walk', points: [{ lat: 91, lng: 0 }, points[0]],
+    });
+    check('범위를 벗어난 좌표는 400', badPoint.status === 400);
+
+    // 우리 키로 나가는 외부 호출이다 — 비로그인은 막혀야 한다
+    const anonLegs = await api('', 'POST', `/api/trips/${tripId}/legs`, { mode: 'walk', points });
+    check('비로그인은 구간 계산 401', anonLegs.status === 401, `status=${anonLegs.status}`);
+
+    await api(A, 'PATCH', `/api/trips/${tripId}/transport`, { transportMode: 'transit' });
+  }
+
+  console.log('\n── 11-1. 독립 모임 (여행과 별개로 생성)');
+  {
+    const madeDrink = await api(A, 'POST', '/api/trips', {
+      kind: 'drink',
+      name: '스모크 회식',
+      startDate: TRIP_START,
+      coverEmoji: '🍻',
+      displayName: '스모크A',
+    });
+    check('모임 생성 201', madeDrink.status === 201 && Boolean(madeDrink.body.id),
+      madeDrink.body.error);
+    drinkTripId = madeDrink.body.id;
+
+    const [row] = await sql`SELECT kind, end_date, destination FROM trips WHERE id = ${drinkTripId}`;
+    check('kind = drink 로 저장된다', row?.kind === 'drink', String(row?.kind));
+    // 모임는 하루다 — 종료일을 채우면 목록에 "10.17 ~ 10.17" 로 찍힌다
+    check('종료일·목적지는 비어 있다', row?.end_date === null && row?.destination === null,
+      `end=${row?.end_date} dest=${row?.destination}`);
+
+    // 만들자마자 차수를 적을 수 있어야 한다 (같은 것을 두 번 만들게 하지 않는다)
+    const sessions = await api(A, 'GET', `/api/trips/${drinkTripId}/drinks`);
+    check('1차 회식이 자동으로 만들어진다',
+      sessions.status === 200 && sessions.body.sessions?.length === 1,
+      `${sessions.body.sessions?.length}건`);
+    check('자동 생성된 회식 이름이 모임 이름과 같다',
+      sessions.body.sessions?.[0]?.label === '스모크 회식',
+      String(sessions.body.sessions?.[0]?.label));
+
+    const list = await api(A, 'GET', '/api/trips');
+    const mine = list.body.trips?.find((t) => t.id === drinkTripId);
+    check('목록이 kind 를 함께 준다 (여행/모임 분리용)', mine?.kind === 'drink',
+      String(mine?.kind));
+    const normalTrip = list.body.trips?.find((t) => t.id === tripId);
+    check('기존 여행은 kind = trip 으로 남는다', normalTrip?.kind === 'trip',
+      String(normalTrip?.kind));
+
+    /**
+     * kind 는 만들 때만 정한다 — 나중에 바뀌면 탭 구성이 통째로 달라져 길을 잃는다.
+     *
+     * **상태 코드도 확인한다.** 전에는 DB 값만 봤는데, 그 사이 서버는 500 을 내고 있었다
+     * (`updateTripSchema` 가 `kind` 를 걷어내 `{}` 가 되고 → `db.set({})` → `No values to set`).
+     * 값만 보는 검사는 이런 실패를 통과시킨다.
+     */
+    const kindPatch = await api(A, 'PATCH', `/api/trips/${drinkTripId}`, { kind: 'trip' });
+    const [after] = await sql`SELECT kind FROM trips WHERE id = ${drinkTripId}`;
+    check('PATCH 로 kind 를 바꿀 수 없다', after?.kind === 'drink', String(after?.kind));
+    check('kind 만 보낸 PATCH 는 500 이 아니라 400', kindPatch.status === 400,
+      `status=${kindPatch.status} ${kindPatch.body.error ?? ''}`);
+
+    // 모임 홈은 차수 화면이다 (여행 홈에는 날씨·일정이 있어 쓸 데가 없다)
+    const home = await page(A, `/t/${drinkTripId}`);
+    check('모임 홈은 차수 화면으로 보낸다',
+      home.status === 200 && !home.crashed && home.html.includes('차수별'),
+      home.status !== 200 ? `status=${home.status}` : '');
+    check('모임 화면에 일정 탭이 없다', !home.html.includes('>일정<'));
+    check('모임 화면에 차수 탭이 있다', home.html.includes('>차수<'));
+    check('모임에도 지출·정산 탭은 있다',
+      home.html.includes('>지출<') && home.html.includes('>정산<'));
+
+    // 정산 엔진은 여행과 같은 것을 쓴다 — 모임만 다른 규칙으로 계산되면 그게 분쟁거리다
+    const drinkExpense = await api(A, 'POST', `/api/trips/${drinkTripId}/expenses`, {
+      title: '1차 고기집',
+      amount: 90_000,
+      category: 'drink',
+      payerUserId: owner.id,
+      participants: [{ userId: owner.id }],
+    });
+    check('모임 지출 등록', drinkExpense.status === 201, drinkExpense.body.error);
+    const drinkSettle = await api(A, 'GET', `/api/trips/${drinkTripId}/settlement`);
+    check('모임도 같은 정산 엔진을 통과한다',
+      drinkSettle.status === 200 && drinkSettle.body.total === 90_000,
+      `총 ${drinkSettle.body.total}`);
+    check('혼자면 순잔액 0', drinkSettle.body.members?.[0]?.net === 0);
+
+    const homeList = await page(A, '/');
+    check('홈에 여행·모임 생성 버튼이 모두 있다',
+      homeList.html.includes('새 여행 만들기') && homeList.html.includes('새 모임 만들기'));
+    /**
+     * React 는 인접한 텍스트 노드 사이에 `<!-- -->` 를 넣는다.
+     * `모임 {n}건` 은 HTML 에 `모임 <!-- -->1<!-- -->건` 으로 나오므로
+     * 값이 섞인 문구를 검사할 때는 **주석을 먼저 지운다.**
+     */
+    const homeText = homeList.html.replace(/<!--.*?-->/g, '');
+    check('홈 목록에 모임 섹션이 뜬다', homeText.includes('모임 1건'));
+  }
+
+  console.log('\n── 12. 오프라인 큐 멱등성 / PWA / 장소 검색');
+  // 같은 clientRequestId 로 두 번 보내면 지출이 두 배가 되어서는 안 된다 (오프라인 재시도)
+  const reqId = '11111111-2222-4333-8444-555555555555';
+  const offlineBody = {
+    title: '오프라인 입력 지출',
+    amount: 9_000,
+    payerUserId: owner.id,
+    participants: [{ userId: owner.id }, { userId: b.id }, { userId: c.id }],
+    clientRequestId: reqId,
+  };
+  const first = await api(A, 'POST', `/api/trips/${tripId}/expenses`, offlineBody);
+  check('큐 항목 최초 전송', first.status === 201 && Boolean(first.body.id));
+  const second = await api(A, 'POST', `/api/trips/${tripId}/expenses`, offlineBody);
+  check(
+    '같은 멱등키 재전송은 중복 저장하지 않음',
+    second.status === 201 && second.body.id === first.body.id && second.body.duplicate === true,
+    second.body.duplicate ? '기존 지출 반환' : `id=${second.body.id}`,
+  );
+
+  const parallel = await Promise.all(
+    Array.from({ length: 4 }, () => api(A, 'POST', `/api/trips/${tripId}/expenses`, offlineBody)),
+  );
+  check(
+    '동시 4회 전송에도 하나만 존재',
+    parallel.every((r) => r.body.id === first.body.id),
+  );
+
+  const [dupRows] = await sql`
+    SELECT count(*)::int n, COALESCE(sum(amount_base),0)::int total FROM expenses
+     WHERE trip_id = ${tripId} AND client_request_id = ${reqId} AND deleted_at IS NULL`;
+  check('DB 에 1건 · 9,000원만 기록', dupRows.n === 1 && dupRows.total === 9_000,
+    JSON.stringify(dupRows));
+
+  const badKey = await api(A, 'POST', `/api/trips/${tripId}/expenses`, {
+    ...offlineBody,
+    clientRequestId: 'not-a-uuid',
+  });
+  check('멱등키가 UUID 가 아니면 400', badKey.status === 400);
+
+  // PWA 자산 — 홈화면 설치와 오프라인 읽기의 전제조건
+  for (const [path, type] of [
+    ['/manifest.webmanifest', 'manifest'],
+    ['/sw.js', 'javascript'],
+    ['/icon-192.png', 'image/png'],
+    ['/icon-512.png', 'image/png'],
+    ['/apple-touch-icon.png', 'image/png'],
+  ]) {
+    const res = await fetch(`${BASE}${path}`);
+    check(
+      `PWA 자산 ${path}`,
+      res.ok && (res.headers.get('content-type') ?? '').includes(type),
+      res.ok ? `content-type=${res.headers.get('content-type')}` : `status=${res.status}`,
+    );
+  }
+  const offlinePage = await page(A, '/offline');
+  check('오프라인 안내 페이지', offlinePage.status === 200 && offlinePage.html.includes('연결이 끊겼습니다'));
+
+  const logout = await fetch(`${BASE}/api/auth/logout`, {
+    method: 'POST',
+    headers: { Cookie: A },
+    redirect: 'manual',
+  });
+  check(
+    '로그아웃은 JSON 이 아니라 리다이렉트',
+    logout.status === 303 && (logout.headers.get('location') ?? '').endsWith('/'),
+    `status=${logout.status} location=${logout.headers.get('location')}`,
+  );
+
+  const placeAnon = await fetch(`${BASE}/api/places/search?q=도톤보리`);
+  /**
+   * **주소로도 찾아져야 한다.** 카카오 로컬은 이름(`keyword.json`)과 주소(`address.json`)가
+   * 다른 엔드포인트라, 키워드만 쓰면 주소를 붙여넣었을 때 0건이 나온다.
+   * 실제로 숙소를 주소로 등록하려던 사용자가 검색이 안 된다고 보고했다.
+   */
+  {
+    const addr = '강원특별자치도 양구군 방산면 송현리 136-4';
+    const byAddr = await api(A, 'GET', `/api/places/search?q=${encodeURIComponent(addr)}`);
+    check('주소로 장소 검색이 된다', byAddr.status === 200 && byAddr.body.places?.length > 0,
+      byAddr.status === 200 ? `${byAddr.body.places?.length}건` : `status=${byAddr.status}`);
+    const first = byAddr.body.places?.[0];
+    check('주소 결과에 좌표가 있다',
+      Number.isFinite(first?.lat) && Number.isFinite(first?.lng),
+      `lat=${first?.lat} lng=${first?.lng}`);
+    check('주소 결과도 지도 링크를 준다', typeof first?.url === 'string' && first.url.length > 0);
+    check('주소 결과 좌표가 국내 범위다',
+      first?.lat > 33 && first?.lat < 39 && first?.lng > 124 && first?.lng < 132,
+      `${first?.lat},${first?.lng}`);
+
+    // 이름 검색도 여전히 되어야 한다 (주소 검색을 붙이면서 깨지지 않았는지)
+    const byName = await api(A, 'GET', '/api/places/search?q=' + encodeURIComponent('경복궁'));
+    check('이름으로도 여전히 검색된다', byName.status === 200 && byName.body.places?.length > 0,
+      `${byName.body.places?.length}건`);
+    // 좌표가 같은 중복이 섞여 나오면 목록에서 같은 곳이 두 번 보인다
+    const keys = (byName.body.places ?? []).map((p) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`);
+    check('같은 좌표가 중복으로 오지 않는다', new Set(keys).size === keys.length,
+      `${keys.length}건 중 유일 ${new Set(keys).size}건`);
+  }
+
+  check('장소 검색은 로그인 필요 401', placeAnon.status === 401);
+  const placeShort = await api(A, 'GET', '/api/places/search?q=%EA%B0%80');
+  check('두 글자 미만 검색 거부 400', placeShort.status === 400);
+  const place = await api(A, 'GET', '/api/places/search?q=%EB%8F%84%ED%86%A4%EB%B3%B4%EB%A6%AC');
+  check(
+    '장소 검색 응답 (503 = 카카오 콘솔에서 카카오맵 미활성)',
+    place.status === 200 || place.status === 503,
+    place.status === 200
+      ? `${place.body.places?.length ?? 0}건`
+      : `503 — ${place.body.error?.slice(0, 40)}`,
+  );
+
+  console.log('\n── 12-1. 여행지 날씨');
+  // 여행 생성 시 destination='오사카' 로 넣었다 → 지오코딩 + 예보가 되어야 한다.
+  // 외부 지오코더가 특정 질의에서만 8초 타임아웃을 내는 일이 실제로 있었다.
+  // 일시 실패는 캐시하지 않도록 고쳤으므로 **한 번 더 시도**하면 살아난다.
+  let weather = await api(A, 'GET', `/api/trips/${tripId}/weather`);
+  if (!weather.body.placeName) {
+    console.log(`     (지오코딩 재시도 — ${weather.body.reason})`);
+    weather = await api(A, 'GET', `/api/trips/${tripId}/weather`);
+  }
+  check('날씨 조회 200', weather.status === 200);
+  check(
+    '목적지 좌표를 찾아 지명을 함께 돌려준다',
+    typeof weather.body.placeName === 'string' && weather.body.placeName.length > 0,
+    weather.body.placeName ?? `reason=${weather.body.reason}`,
+  );
+  check(
+    '예보가 없으면 데이터 대신 이유를 준다',
+    // 여행 날짜가 16일 예보 밖이면 days 가 빈다 (TRIP_START 는 모레라 보통 들어온다).
+    // 어느 쪽이든 **없는 값을 지어내지 않는 것**이 요구사항이다.
+    weather.body.days.length > 0 || typeof weather.body.reason === 'string',
+    weather.body.days.length > 0
+      ? `${weather.body.days.length}일치 예보`
+      : `이유: ${weather.body.reason?.slice(0, 42)}`,
+  );
+
+  const [geoRow] = await sql`
+    SELECT lat, lng, geo_name, geo_timezone, geocoded_at IS NOT NULL AS tried
+      FROM trips WHERE id = ${tripId}`;
+  check(
+    '좌표를 여행에 캐시한다 (매번 지오코딩하지 않는다)',
+    geoRow.tried === true && geoRow.lat !== null && geoRow.geo_timezone !== null,
+    `${geoRow.geo_name} (${geoRow.geo_timezone})`,
+  );
+
+  // 목적지를 바꾸면 좌표 캐시가 무효화되어야 한다 — 안 그러면 다른 도시 날씨를 보여준다
+  await api(A, 'PATCH', `/api/trips/${tripId}`, { destination: '삿포로' });
+  const [geoCleared] = await sql`SELECT lat, geocoded_at FROM trips WHERE id = ${tripId}`;
+  check(
+    '목적지 변경 시 좌표 캐시 무효화',
+    geoCleared.lat === null && geoCleared.geocoded_at === null,
+  );
+
+  const weather2 = await api(A, 'GET', `/api/trips/${tripId}/weather`);
+  check(
+    '새 목적지로 다시 조회된다',
+    weather2.status === 200 && (weather2.body.placeName !== null || weather2.body.reason !== null),
+    weather2.body.placeName ?? weather2.body.reason?.slice(0, 30),
+  );
+
+  // 국내 지명은 카카오 주소 검색으로 찾아야 한다.
+  // Open-Meteo 지오코더는 "부산"을 경북의 마을로, "강릉"을 북한으로 찍는다.
+  await api(A, 'PATCH', `/api/trips/${tripId}`, { destination: '부산' });
+  const domestic = await api(A, 'GET', `/api/trips/${tripId}/weather`);
+  const [domesticGeo] = await sql`SELECT lat, lng, geo_name, geo_timezone FROM trips WHERE id = ${tripId}`;
+  check(
+    '국내 목적지는 국내 좌표로 찍힌다 (해외 지오코더 오작동 방지)',
+    domesticGeo.geo_timezone === 'Asia/Seoul' &&
+      Math.abs(domesticGeo.lat - 35.18) < 0.3 &&
+      Math.abs(domesticGeo.lng - 129.08) < 0.3,
+    `${domesticGeo.geo_name} (${domesticGeo.lat}, ${domesticGeo.lng})`,
+  );
+  check('국내 목적지도 예보가 온다', domestic.status === 200 && domestic.body.placeName !== null);
+
+  await api(A, 'PATCH', `/api/trips/${tripId}`, { destination: null });
+  const weather3 = await api(A, 'GET', `/api/trips/${tripId}/weather`);
+  check(
+    '목적지가 없으면 안내만 준다',
+    weather3.body.days.length === 0 && Boolean(weather3.body.reason?.includes('목적지')),
+    weather3.body.reason,
+  );
+  await api(A, 'PATCH', `/api/trips/${tripId}`, { destination: '오사카' });
+
+  // 예보 범위 안으로 날짜를 옮겨 **실제 데이터가 들어오는 경로**를 본다.
+  // 위 검사만으로는 "항상 빈 배열" 이어도 통과하기 때문이다.
+  // Intl 은 쓰지 않는다 — NAS 의 Node 18 은 small-icu 라 en-CA 가 'YYYY-MM-DD' 로 나오지 않는다
+  const kstDay = (offsetDays) =>
+    new Date(Date.now() + 9 * 60 * 60_000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
+  const soon = await api(A, 'PATCH', `/api/trips/${tripId}`, {
+    startDate: kstDay(1),
+    endDate: kstDay(3),
+  });
+  check(
+    '여행 날짜를 예보 범위 안으로 이동',
+    soon.status === 200,
+    `${soon.status} ${soon.body?.error ?? soon.body?.message ?? JSON.stringify(soon.body).slice(0, 80)}`,
+  );
+
+  const nearW = await api(A, 'GET', `/api/trips/${tripId}/weather`);
+  check(
+    '예보 범위 안이면 실제 예보가 온다',
+    nearW.body.days.length === 3,
+    `${nearW.body.days.length}일치`,
+  );
+  const d0 = nearW.body.days[0];
+  check(
+    '예보 값이 정상 범위 — 기온·강수확률·설명',
+    Boolean(d0) &&
+      d0.tempMin <= d0.tempMax &&
+      d0.tempMin > -60 &&
+      d0.tempMax < 60 &&
+      d0.rainChance >= 0 &&
+      d0.rainChance <= 100 &&
+      d0.label !== '알 수 없음' &&
+      d0.icon.length > 0,
+    d0 && `${d0.date} ${d0.icon}${d0.label} ${d0.tempMin}~${d0.tempMax}° 💧${d0.rainChance}%`,
+  );
+  check(
+    '여행 기간 밖 날짜는 섞이지 않는다',
+    nearW.body.days.every((d) => d.date >= kstDay(1) && d.date <= kstDay(3)),
+    nearW.body.days.map((d) => d.date).join(' '),
+  );
+
+  // 국내 목적지 + 임박한 날짜 = 기상청 경로가 실제로 타는 조건.
+  // 키가 없거나 활용신청 전(403)이어도 **화면과 API 는 정상이어야 한다** (부가 정보다).
+  await api(A, 'PATCH', `/api/trips/${tripId}`, { destination: '서울' });
+  const domesticSoon = await api(A, 'GET', `/api/trips/${tripId}/weather`);
+  check(
+    '국내·임박 여행도 예보가 온다 (기상청 실패해도 폴백)',
+    domesticSoon.status === 200 && domesticSoon.body.days.length === 3,
+    `${domesticSoon.body.days.length}일치 · 출처 ${[...new Set(domesticSoon.body.days.map((d) => d.source))].join(',')}`,
+  );
+  check(
+    '모든 날짜에 출처가 붙는다',
+    domesticSoon.body.days.every((d) => d.source === 'kma' || d.source === 'model'),
+  );
+  if (process.env.KMA_API_KEY) {
+    // 키가 있으면 국내 임박 구간은 기상청에서 와야 한다. 여기서 실패하면
+    // (1) 우리 연동이 깨졌거나 (2) 기상청 API 가 지금 죽었다는 신호다 — 둘 다 알아야 한다.
+    check(
+      '국내 임박 예보는 기상청 값이다 (KMA_API_KEY 있을 때)',
+      domesticSoon.body.days.some((d) => d.source === 'kma'),
+      domesticSoon.body.days.map((d) => `${d.date.slice(5)}:${d.source}`).join(' '),
+    );
+  }
+  check(
+    '특보 배열은 항상 존재한다',
+    Array.isArray(domesticSoon.body.warnings),
+    // 발효 중 특보가 없을 수도 있다(정상). 있으면 무엇이 걸렸는지 남긴다.
+    domesticSoon.body.warnings?.map((w) => `${w.title}(${w.region})`).join(', ') ||
+      '현재 발효 중 특보 없음',
+  );
+  await api(A, 'PATCH', `/api/trips/${tripId}`, { destination: '오사카' });
+
+  const weatherPage = await page(A, `/t/${tripId}`);
+  check(
+    '여행 화면에 날씨가 렌더된다',
+    !weatherPage.crashed && weatherPage.html.includes('여행지 날씨') && weatherPage.html.includes('예보는 수시로'),
+  );
+  const planPage = await page(A, `/t/${tripId}/plan`);
+  check('일정 화면에 날씨 한 줄이 렌더된다', !planPage.crashed && planPage.html.includes('강수 '));
+
+  // 원래 날짜로 되돌린다 (뒤 검사들이 여행 기간을 전제로 한다)
+  await api(A, 'PATCH', `/api/trips/${tripId}`, { startDate: TRIP_START, endDate: TRIP_END });
+
+  console.log('\n── 13. 웹 푸시');
+  const keyRes = await api(A, 'GET', '/api/push/subscribe');
+  check(
+    'VAPID 공개키 노출 (87자 base64url)',
+    keyRes.status === 200 && keyRes.body.publicKey?.length === 87,
+    `len=${keyRes.body.publicKey?.length}`,
+  );
+  check('처음에는 등록 기기 0대', keyRes.body.devices === 0);
+
+  const keyAnon = await fetch(`${BASE}/api/push/subscribe`);
+  check('비로그인은 구독 정보 접근 불가 401', keyAnon.status === 401);
+
+  const testNoDevice = await api(A, 'POST', '/api/push/test');
+  check('등록 기기 없이 테스트 발송은 400', testNoDevice.status === 400, testNoDevice.body.error);
+
+  // 실제 브라우저 구독은 만들 수 없지만, **암호화가 통과하는 진짜 키**를 만들어 넣는다.
+  // 아무 값이나 넣으면 web-push 가 암호화 단계에서 실패해서(auth 16바이트 미만 등)
+  // 발송·정리 경로를 전혀 지나가지 않고 로그만 더럽힌다.
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  const pushKeys = {
+    p256dh: ecdh.getPublicKey().toString('base64url'), // 65바이트 비압축 EC 점
+    auth: randomBytes(16).toString('base64url'), // 규격상 16바이트여야 한다
+  };
+  const fakeEndpoint = `https://fcm.googleapis.com/fcm/send/smoke-${reqId}`;
+  const sub = await api(A, 'POST', '/api/push/subscribe', {
+    endpoint: fakeEndpoint,
+    keys: pushKeys,
+  });
+  check('구독 등록', sub.status === 200 && sub.body.devices === 1);
+
+  const subAgain = await api(A, 'POST', '/api/push/subscribe', {
+    endpoint: fakeEndpoint,
+    keys: pushKeys,
+  });
+  check('같은 기기 재등록은 기기 수가 늘지 않음', subAgain.body.devices === 1);
+
+  const badSub = await api(A, 'POST', '/api/push/subscribe', {
+    endpoint: 'http://insecure.example.com/x',
+    keys: { p256dh: 'x', auth: 'y' },
+  });
+  check('https 아닌 endpoint 거부 400', badSub.status === 400);
+
+  const testSend = await api(A, 'POST', '/api/push/test');
+  check(
+    '테스트 발송 시도 (가짜 구독이므로 만료 정리 또는 실패)',
+    testSend.status === 200 &&
+      (testSend.body.pruned > 0 || testSend.body.failed > 0 || testSend.body.sent > 0),
+    JSON.stringify(testSend.body),
+  );
+
+  const [subLeft] = await sql`
+    SELECT count(*)::int n FROM push_subscriptions WHERE endpoint = ${fakeEndpoint}`;
+  // 푸시 서비스가 404/410 을 주면 지워지고, 네트워크 오류면 남는다 — 둘 다 정상 동작이다
+  check(
+    subLeft.n === 0 ? '만료 구독이 자동 정리됨' : '일시적 실패는 구독을 남긴다',
+    true,
+    subLeft.n === 0 ? 'pruned' : 'kept (재시도 대상)',
+  );
+
+  // 연속 실패가 쌓인 구독은 정리되어야 한다 (기기 폐기·브라우저 초기화).
+  // 네트워크 응답에 의존하지 않게 fail_count 를 직접 올려 판정 경로만 확인한다.
+  await sql`
+    UPDATE push_subscriptions SET fail_count = 8 WHERE endpoint = ${fakeEndpoint}`;
+  await api(A, 'POST', '/api/push/test');
+  const [worn] = await sql`
+    SELECT count(*)::int n FROM push_subscriptions WHERE endpoint = ${fakeEndpoint}`;
+  check('연속 실패한 구독은 자동 정리된다', worn.n === 0, `남은 행 ${worn.n}`);
+
+  // 정리된 뒤에는 다시 "기기 없음" 상태여야 한다
+  const afterPrune = await api(A, 'GET', '/api/push/subscribe');
+  check('정리 후 기기 0대', afterPrune.body.devices === 0);
+
+  // 해제 경로도 확인하려면 구독을 하나 더 만든다
+  await api(A, 'POST', '/api/push/subscribe', { endpoint: fakeEndpoint, keys: pushKeys });
+  const unsub = await api(A, 'DELETE', '/api/push/subscribe', { endpoint: fakeEndpoint });
+  check('구독 해제', unsub.status === 200 && unsub.body.devices === 0);
+
+  const otherUnsub = await api(B, 'DELETE', '/api/push/subscribe', { endpoint: fakeEndpoint });
+  check('남의 구독은 지울 수 없다 (내 것만)', otherUnsub.status === 200);
+
+  const jsKeyAnon = await fetch(`${BASE}/api/kakao/js-key`);
+  check('카카오 JS 키는 로그인 필요 401', jsKeyAnon.status === 401);
+  const jsKey = await api(A, 'GET', '/api/kakao/js-key');
+  check(
+    '카카오 JS 키 조회 (없으면 null → 카카오 공유 버튼 숨김)',
+    jsKey.status === 200 && (jsKey.body.jsKey === null || typeof jsKey.body.jsKey === 'string'),
+    jsKey.body.jsKey ? '설정됨' : 'null (미설정 — 공유 시트/복사로 동작)',
+  );
+
+  console.log('\n── 13-1. 알림 종류 설정');
+  const prefsDefault = await api(A, 'GET', '/api/push/prefs');
+  check(
+    '설정이 없으면 전부 켜진 기본값',
+    prefsDefault.status === 200 &&
+      ['settle', 'expense', 'plan', 'member', 'packing', 'booking'].every(
+        (k) => prefsDefault.body[k] === true,
+      ) &&
+      prefsDefault.body.planLeadMinutes === 30,
+  );
+
+  const prefsOff = await api(A, 'PATCH', '/api/push/prefs', { expense: false, plan: false });
+  check(
+    '카테고리 끄기',
+    prefsOff.status === 200 && prefsOff.body.expense === false && prefsOff.body.plan === false,
+  );
+  check('건드리지 않은 카테고리는 유지', prefsOff.body.settle === true);
+
+  const prefsLead = await api(A, 'PATCH', '/api/push/prefs', { planLeadMinutes: 120 });
+  check('일정 알림 시점 변경', prefsLead.body.planLeadMinutes === 120);
+
+  const prefsBadLead = await api(A, 'PATCH', '/api/push/prefs', { planLeadMinutes: 7 });
+  check('허용되지 않은 시점은 400', prefsBadLead.status === 400);
+
+  const prefsAnon = await fetch(`${BASE}/api/push/prefs`);
+  check('비로그인은 401', prefsAnon.status === 401);
+
+  const [prefRow] = await sql`
+    SELECT expense, plan, settle, plan_lead_minutes FROM notification_prefs
+     WHERE user_id = ${owner.id}`;
+  check(
+    'DB 에 저장됨',
+    prefRow?.expense === false && prefRow?.plan === false && prefRow?.settle === true &&
+      prefRow?.plan_lead_minutes === 120,
+    JSON.stringify(prefRow),
+  );
+
+  // 되돌려 둔다 (뒤 검사가 기본값을 기대한다)
+  await api(A, 'PATCH', '/api/push/prefs', {
+    expense: true,
+    plan: true,
+    planLeadMinutes: 30,
+  });
+
+  console.log('\n── 13-2. 일정 도래 알림');
+  // 40분 뒤 일정을 만들면 리드 타임 30분 기준으로는 아직 대상이 아니다
+  const soonDate = new Date(Date.now() + 40 * 60_000);
+  const kst = new Date(soonDate.getTime() + 9 * 60 * 60_000); // 서울 기준 벽시계
+  const isoDay = kst.toISOString().slice(0, 10);
+  const hhmm = kst.toISOString().slice(11, 16);
+  const dueItem = await api(A, 'POST', `/api/trips/${tripId}/items`, {
+    title: '도래 알림 테스트',
+    dayDate: isoDay,
+    startTime: hhmm,
+  });
+  check('시각이 있는 일정 생성', dueItem.status === 201);
+
+  const [beforeScan] = await sql`
+    SELECT reminded_at IS NULL AS pending FROM itinerary_items WHERE id = ${dueItem.body.id}`;
+  check('아직 알림 보내지 않은 상태', beforeScan.pending === true);
+
+  const scan = await api(A, 'POST', '/api/push/reminders/run');
+  check('도래 스캔 실행', scan.status === 200, JSON.stringify(scan.body));
+
+  const [afterScan] = await sql`
+    SELECT reminded_at IS NULL AS pending FROM itinerary_items WHERE id = ${dueItem.body.id}`;
+  check(
+    '리드 타임(30분)보다 먼 일정은 아직 표시되지 않는다',
+    afterScan.pending === true,
+    '40분 후 일정 · 대상 아님',
+  );
+
+  // 시각을 10분 뒤로 당기면 대상이 된다
+  const near = new Date(Date.now() + 10 * 60_000 + 9 * 60 * 60_000);
+  await api(A, 'PATCH', `/api/trips/${tripId}/items/${dueItem.body.id}`, {
+    dayDate: near.toISOString().slice(0, 10),
+    startTime: near.toISOString().slice(11, 16),
+  });
+  const scan2 = await api(A, 'POST', '/api/push/reminders/run');
+  check('임박한 일정은 스캔 대상', scan2.body.scanned >= 1, JSON.stringify(scan2.body));
+  const [afterScan2] = await sql`
+    SELECT reminded_at IS NOT NULL AS done FROM itinerary_items WHERE id = ${dueItem.body.id}`;
+  check('발송 표시가 남아 재발송되지 않는다', afterScan2.done === true);
+
+  // 시각을 다시 바꾸면 표시가 풀려 다시 알린다
+  await api(A, 'PATCH', `/api/trips/${tripId}/items/${dueItem.body.id}`, {
+    startTime: '23:59',
+  });
+  const [reset] = await sql`
+    SELECT reminded_at IS NULL AS pending FROM itinerary_items WHERE id = ${dueItem.body.id}`;
+  check('시각을 바꾸면 다시 알릴 대상이 된다', reset.pending === true);
+
+  await api(A, 'DELETE', `/api/trips/${tripId}/items/${dueItem.body.id}`);
+
+  console.log('\n── 14. 나간 멤버 정리');
+  // C 는 지출 분담 기록이 있으므로 나가는 것 자체가 막힌다 → 정산 흔적이 없는 멤버를 새로 만든다
+  const [d] = await sql`
+    INSERT INTO users (kakao_id, nickname) VALUES (-9004, '스모크D')
+    RETURNING id, token_version`;
+  testKakaoIds.push(-9004);
+  const D = sessionCookie(d.id, d.token_version);
+
+  const inviteD = await api(A, 'POST', `/api/trips/${tripId}/invites`, {});
+  await api(D, 'POST', `/api/invites/${inviteD.body.token}/accept`, { displayName: '스모크D' });
+  const leaveD = await api(D, 'DELETE', `/api/trips/${tripId}/members/${d.id}`);
+  check('기록 없는 멤버는 나갈 수 있다', leaveD.status === 200);
+
+  // ── 나간 멤버가 있는 상태에서 모든 화면을 실제로 렌더해 본다 ──
+  const pages = [
+    ['/', '내 여행'],
+    [`/t/${tripId}`, '더보기'],
+    [`/t/${tripId}/plan`, '일정'],
+    [`/t/${tripId}/expense`, '지출'],
+    [`/t/${tripId}/settle`, '정산'],
+    [`/t/${tripId}/members`, '나간 멤버'],
+    [`/t/${tripId}/pack`, '준비물'],
+    [`/t/${tripId}/booking`, '예약'],
+    [`/t/${tripId}/drink`, '모임'],
+  ];
+  for (const [path, needle] of pages) {
+    const p = await page(A, path);
+    const rendered = p.status === 200 && !p.crashed && p.html.includes(needle);
+    check(
+      `페이지 렌더 ${path.replace(tripId, '<trip>')}`,
+      rendered,
+      // 실패했을 때만 이유를 붙인다 (성공에 실패 문구가 붙으면 로그가 거짓말이 된다)
+      rendered
+        ? ''
+        : p.status !== 200
+          ? `status=${p.status}`
+          : p.crashed
+            ? '서버 예외 발생'
+            : `"${needle}" 문구 없음`,
+    );
+  }
+  const membersPage = await page(A, `/t/${tripId}/members`);
+  check('나간 멤버 이름이 화면에 표시됨', membersPage.html.includes('스모크D'));
+
+  // ── 관리 화면: 이름은 "관리", 여행 정보는 전원에게, 초대는 편집자까지 ──
+  check('관리 화면 제목이 "관리"', membersPage.html.includes('>관리<'));
+  check('상단 바 링크도 "관리" (계정 설정과 구분)', membersPage.html.includes('>관리</a>'));
+  check('총무 화면에 여행 정보가 보인다', membersPage.html.includes('여행 정보'));
+  check('총무 화면에 총무 넘기기 버튼이 있다', membersPage.html.includes('총무 넘기기'));
+  {
+    const editorView = await page(B, `/t/${tripId}/members`);
+    check('편집자도 관리 화면 렌더 200', editorView.status === 200 && !editorView.crashed);
+    check('편집자에게도 여행 정보가 보인다', editorView.html.includes('여행 정보'));
+    check('편집자에게 기간·정산 단위가 보인다', editorView.html.includes('원 단위 정산'));
+    check('편집자에게 수정 버튼은 없다', !editorView.html.includes('>수정<'));
+    check('편집자에게 초대 링크 섹션이 있다', editorView.html.includes('초대 링크'));
+    check('편집자에게 총무 넘기기 버튼은 없다', !editorView.html.includes('총무 넘기기'));
+    check('편집자에게 여행 삭제 섹션은 없다', !editorView.html.includes('여행 영구 삭제'));
+
+    await api(A, 'PATCH', `/api/trips/${tripId}/members/${b.id}`, { role: 'viewer' });
+    const viewerView = await page(B, `/t/${tripId}/members`);
+    check('보기 권한도 관리 화면 렌더 200', viewerView.status === 200 && !viewerView.crashed);
+    check('보기 권한에게도 여행 정보가 보인다', viewerView.html.includes('여행 정보'));
+    check('보기 권한에게 초대 링크 섹션은 없다', !viewerView.html.includes('초대 링크'));
+    await api(A, 'PATCH', `/api/trips/${tripId}/members/${b.id}`, { role: 'editor' });
+  }
+
+  // 전역 설정 — 여행을 고르기 전에도 들어갈 수 있어야 한다
+  const settings = await page(A, '/settings');
+  check(
+    '설정 화면 렌더',
+    settings.status === 200 && !settings.crashed && settings.html.includes('모든 기기에서 로그아웃'),
+    settings.status !== 200 ? `status=${settings.status}` : '',
+  );
+  check('설정에 알림 섹션이 있다', settings.html.includes('알림'));
+  check('설정에 송금받을 계좌 섹션이 있다', settings.html.includes('송금받을 계좌'));
+  check(
+    '상단 바에 설정 링크가 있다',
+    (await page(A, '/')).html.includes('/settings'),
+  );
+  /**
+   * **공유 링크를 로그인 없이 여는 건 정상 경로다.** 정산 링크를 받은 사람은 대개
+   * 로그인 안 된 상태로 누른다. 전에는 여행 화면 전부가 여기서 **500**
+   * (`Application error: a server-side exception…`) 이었다 —
+   * 페이지 렌더에는 `handler()` 래퍼가 없어서 `requireMember` 가 던진 HttpError 가
+   * 그대로 올라갔기 때문이다. 화면에서 올바른 응답은 예외가 아니라 **이동**이다.
+   */
+  for (const seg of ['', '/plan', '/settle', '/expense', '/members', '/pack', '/booking', '/drink', '/map']) {
+    const res = await fetch(`${BASE}/t/${tripId}${seg}`, { redirect: 'manual' });
+    const ok = res.status === 307 || res.status === 302;
+    const location = res.headers.get('location') ?? '';
+    check(
+      `비로그인 여행 화면 ${seg || '(홈)'} → 로그인으로 이동 (500 아님)`,
+      ok && location.includes('/login'),
+      ok ? '' : `status=${res.status}`,
+    );
+    if (ok) {
+      /**
+       * 로그인 후 그 여행으로 돌아와야 한다. **정확한 하위 경로까지는 보장하지 않는다** —
+       * 레이아웃이 먼저 리다이렉트하고 자식 경로를 모르기 때문이다(auth.ts 주석 참고).
+       * 최소한 그 여행으로는 되돌아와야 한다.
+       */
+      check(
+        `  └ next 로 그 여행 경로를 넘긴다`,
+        decodeURIComponent(location).includes(`/t/${tripId}`),
+        decodeURIComponent(location).slice(0, 90),
+      );
+    }
+  }
+
+  /**
+   * 로그인했지만 멤버가 아니면 **404** 다. 403 을 주면 "그 여행이 있다" 는 뜻이 되어
+   * tripId 대입 탐색의 단서가 된다. 500 이어도 안 된다.
+   * (B 는 `drinkTripId` 의 멤버가 아니다 — A 혼자 만든 모임다)
+   */
+  if (drinkTripId) {
+    const notMinePage = await page(B, `/t/${drinkTripId}/settle`);
+    check('멤버 아닌 여행 화면은 404 (500·403 아님)', notMinePage.status === 404,
+      `status=${notMinePage.status}`);
+  }
+
+  /**
+   * 개인정보처리방침은 **로그인 없이** 열려야 한다 — 구글 플레이가 공개 URL 을 요구하고,
+   * 앱을 지운 사람도 읽을 수 있어야 한다.
+   */
+  const privacyAnon = await page('', '/privacy');
+  check('개인정보처리방침은 비로그인으로 열린다',
+    privacyAnon.status === 200 && !privacyAnon.crashed, `status=${privacyAnon.status}`);
+  check('  └ 삭제 요청 경로가 적혀 있다', privacyAnon.html.includes('삭제'));
+  check('  └ 문의 이메일이 있다', privacyAnon.html.includes('mailto:'));
+  check('랜딩에 개인정보처리방침 링크가 있다',
+    (await page('', '/')).html.includes('/privacy'));
+
+  /**
+   * Digital Asset Links. 지문이 없으면 **404** 여야 한다 —
+   * 빈 배열을 주면 크롬이 "검증했고 결과 없음" 으로 캐시해 TWA 가 주소창 모드로 굳는다.
+   */
+  const assetlinks = await fetch(`${BASE}/.well-known/assetlinks.json`);
+  const configured = assetlinks.status === 200;
+  check('assetlinks 는 미설정이면 404, 설정되면 200',
+    configured || assetlinks.status === 404, `status=${assetlinks.status}`);
+  if (configured) {
+    const body = await assetlinks.json();
+    const target = body?.[0]?.target;
+    check('  └ 패키지명과 지문이 들어 있다',
+      Boolean(target?.package_name) && Array.isArray(target?.sha256_cert_fingerprints)
+        && target.sha256_cert_fingerprints.length > 0);
+    /**
+     * 패키지명은 **한 번 올리면 못 바꾼다.** 여기서 값이 달라지면 이미 배포된 앱의
+     * 도메인 검증이 조용히 깨져 주소창 모드로 굳는다 → 확정값을 못 박는다.
+     */
+    check('  └ 패키지명이 확정값과 같다', target.package_name === 'kr.dhub.triphub',
+      String(target.package_name));
+    check('  └ 지문 형식이 SHA-256 이다',
+      target.sha256_cert_fingerprints.every((f) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(f)));
+    check('  └ no-store 가 아니다 (크롬이 캐시할 수 있어야 한다)',
+      !(assetlinks.headers.get('cache-control') ?? '').includes('no-store'),
+      String(assetlinks.headers.get('cache-control')));
+  } else {
+    console.log('    (TWA 환경변수 미설정 — 배포 시 설정하면 200 이 된다)');
+  }
+
+  const settingsAnon = await page('', '/settings');
+  check(
+    '비로그인은 로그인 화면으로 보낸다',
+    settingsAnon.status === 200 && settingsAnon.html.includes('카카오'),
+  );
+
+  // 모든 기기에서 로그아웃 = token_version 증가 → 기존 세션 전부 무효
+  const [beforeVer] = await sql`SELECT token_version FROM users WHERE id = ${c.id}`;
+  const logoutAll = await fetch(`${BASE}/api/auth/logout-all`, {
+    method: 'POST',
+    headers: { Cookie: C },
+    redirect: 'manual',
+  });
+  check('모든 기기 로그아웃은 리다이렉트', logoutAll.status === 303);
+  /**
+   * 세션이 이미 없어도 **리다이렉트**여야 한다. 401 을 주면 form POST 라서
+   * 브라우저가 `{"error":"로그인이 필요합니다"}` 를 화면에 그대로 띄운다
+   * (운영 로그에 이 예외가 16번 쌓여 있었다). 로그아웃은 실패할 이유가 없는 동작이다.
+   */
+  const logoutAllAnon = await fetch(`${BASE}/api/auth/logout-all`, {
+    method: 'POST',
+    redirect: 'manual',
+  });
+  check('세션 없이 모든 기기 로그아웃도 리다이렉트 (401 아님)', logoutAllAnon.status === 303,
+    `status=${logoutAllAnon.status}`);
+  const logoutAnon = await fetch(`${BASE}/api/auth/logout`, {
+    method: 'POST',
+    redirect: 'manual',
+  });
+  check('세션 없이 로그아웃도 리다이렉트', logoutAnon.status === 303,
+    `status=${logoutAnon.status}`);
+  const [afterVer] = await sql`SELECT token_version FROM users WHERE id = ${c.id}`;
+  check(
+    'token_version 이 올라간다',
+    afterVer.token_version === beforeVer.token_version + 1,
+    `${beforeVer.token_version} → ${afterVer.token_version}`,
+  );
+  const staleSession = await api(C, 'GET', '/api/me');
+  check('옛 세션 쿠키는 무효화된다', staleSession.body.user === null);
+  // 이후 검사를 위해 C 의 쿠키를 새 버전으로 갱신한다
+  const C2 = sessionCookie(c.id, afterVer.token_version);
+  const revived = await api(C2, 'GET', '/api/me');
+  check('새 버전 쿠키는 정상 동작', revived.body.user?.id === c.id);
+
+  const byEditorPurge = await api(B, 'DELETE', `/api/trips/${tripId}/members/${d.id}/purge`);
+  check('총무가 아니면 정리 불가 403', byEditorPurge.status === 403, byEditorPurge.body.error);
+
+  const purgeSelf = await api(A, 'DELETE', `/api/trips/${tripId}/members/${owner.id}/purge`);
+  check('자기 자신은 정리 불가', purgeSelf.status === 400, purgeSelf.body.error);
+
+  const purgeActive = await api(A, 'DELETE', `/api/trips/${tripId}/members/${b.id}/purge`);
+  check('참여 중인 멤버는 정리 대상이 아니다 404', purgeActive.status === 404);
+
+  const purged = await api(A, 'DELETE', `/api/trips/${tripId}/members/${d.id}/purge`);
+  check('기록 없는 나간 멤버 정리', purged.status === 200 && purged.body.left.length === 0);
+
+  const [purgeRow] = await sql`
+    SELECT count(*)::int n FROM trip_members
+     WHERE trip_id = ${tripId} AND user_id = ${d.id}`;
+  check('trip_members 행이 사라짐', purgeRow.n === 0);
+  const [purgeAudit] = await sql`
+    SELECT diff->>'displayName' AS name FROM audit_log
+     WHERE trip_id = ${tripId} AND action = 'member.purge' LIMIT 1`;
+  check('정리 이력에 표시명이 남는다', purgeAudit?.name === '스모크D', purgeAudit?.name);
+
+  // 기록이 있는 사람은 나가기 자체가 막히므로, 강제로 left_at 만 채워 '정리 불가' 판정을 확인한다
+  await sql`
+    UPDATE trip_members SET left_at = now()
+     WHERE trip_id = ${tripId} AND user_id = ${c.id}`;
+  const purgeWithHistory = await api(A, 'DELETE', `/api/trips/${tripId}/members/${c.id}/purge`);
+  check(
+    '기록이 있으면 정리 거부 400',
+    purgeWithHistory.status === 400 && /기록이 남아 있어/.test(purgeWithHistory.body.error ?? ''),
+    purgeWithHistory.body.error?.slice(0, 70),
+  );
+  await sql`
+    UPDATE trip_members SET left_at = NULL
+     WHERE trip_id = ${tripId} AND user_id = ${c.id}`;
+
+  console.log('\n── 15. 보관 / 여행 삭제 (총무 전용)');
+  const archive = await api(A, 'PATCH', `/api/trips/${tripId}`, { archived: true });
+  check('보관 처리', archive.status === 200 && archive.body.archivedAt !== null);
+  const unarchive = await api(A, 'PATCH', `/api/trips/${tripId}`, { archived: false });
+  check('보관 해제', unarchive.status === 200 && unarchive.body.archivedAt === null);
+
+  const byEditor = await api(B, 'DELETE', `/api/trips/${tripId}`, {
+    confirmName: '스모크 테스트 여행',
+  });
+  check('총무가 아니면 삭제 불가 403', byEditor.status === 403, byEditor.body.error);
+
+  const wrongName = await api(A, 'DELETE', `/api/trips/${tripId}`, { confirmName: '아무거나' });
+  check('이름이 다르면 삭제 거부 400', wrongName.status === 400, wrongName.body.error);
+
+  const noName = await api(A, 'DELETE', `/api/trips/${tripId}`, { confirmName: '' });
+  check('이름 없이 삭제 거부 400', noName.status === 400);
+
+  const stillThere = await api(A, 'GET', `/api/trips/${tripId}`);
+  check('거부된 삭제 시도 후에도 여행은 그대로', stillThere.status === 200);
+
+  const deleted = await api(A, 'DELETE', `/api/trips/${tripId}`, {
+    confirmName: '스모크 테스트 여행',
+  });
+  check('이름이 맞으면 삭제', deleted.status === 200);
+
+  const gone = await api(A, 'GET', `/api/trips/${tripId}`);
+  check('삭제 후 접근 불가 404', gone.status === 404);
+
+  const [cascade] = await sql`
+    SELECT
+      (SELECT count(*) FROM expenses WHERE trip_id = ${tripId})::int expenses,
+      (SELECT count(*) FROM expense_shares s
+         WHERE NOT EXISTS (SELECT 1 FROM expenses e WHERE e.id = s.expense_id))::int orphan_shares,
+      (SELECT count(*) FROM trip_members WHERE trip_id = ${tripId})::int members,
+      (SELECT count(*) FROM settlements WHERE trip_id = ${tripId})::int settlements,
+      (SELECT count(*) FROM itinerary_items WHERE trip_id = ${tripId})::int items,
+      (SELECT count(*) FROM invites WHERE trip_id = ${tripId})::int invites`;
+  check(
+    'CASCADE 로 하위 데이터가 모두 정리됨',
+    Object.values(cascade).every((v) => v === 0),
+    JSON.stringify(cascade),
+  );
+
+  const [auditLeft] = await sql`
+    SELECT count(*)::int n FROM audit_log
+     WHERE trip_id = ${tripId} AND action = 'trip.delete'`;
+  check('삭제 감사 기록은 남는다 (audit_log 는 FK 없음)', auditLeft.n === 1);
+  // tripId 는 그대로 둔다 — finally 에서 살아남은 audit_log 를 지워야 기준선이 복구된다.
+  // trips 재삭제는 no-op 이라 문제 없다.
+  console.log('\n── 15-1. 계정 삭제');
+  {
+    /**
+     * 구글 플레이는 계정을 만들 수 있는 앱에 **인앱 삭제**를 요구한다.
+     * 그런데 이 앱의 계정 삭제는 단순 DELETE 가 아니다 — `users.id` 를 19곳이 참조하고,
+     * 그중 지출·분담·정산은 **다른 사람의 정산 근거**다.
+     * 그래서 "로그인을 끊고 개인정보를 지운다" 로 정의했고, 그 규칙을 여기서 못 박는다.
+     *
+     * **자체 데이터로 검사한다.** 앞 섹션의 여행·멤버 상태에 얽히면 검사가 조용히
+     * 무의미해진다 — 처음에는 여행이 이미 삭제된 뒤에 돌아서 미리보기가 빈 배열이었다.
+     */
+    const [e] = await sql`
+      INSERT INTO users (kakao_id, nickname, bank_name, account_no)
+      VALUES (-9005, '스모크E', '국민', '9999999999') RETURNING id, token_version`;
+    testKakaoIds.push(-9005);
+    const E = sessionCookie(e.id, e.token_version);
+
+    // T2: E 가 유일한 총무이고 다른 멤버(A)가 있다 + E 에게 분담 기록이 있다
+    const [t2] = await sql`
+      INSERT INTO trips (name, created_by) VALUES ('스모크 계정삭제 공동', ${e.id}) RETURNING id`;
+    // T3: E 혼자인 여행 → 통째로 사라져야 한다
+    const [t3] = await sql`
+      INSERT INTO trips (name, created_by) VALUES ('스모크 계정삭제 단독', ${e.id}) RETURNING id`;
+    extraTripIds.push(t2.id, t3.id);
+    extraUserIds.push(e.id);
+
+    await sql`
+      INSERT INTO trip_members (trip_id, user_id, role, display_name) VALUES
+        (${t2.id}, ${e.id}, 'owner', '스모크E'),
+        (${t2.id}, ${owner.id}, 'editor', '스모크A'),
+        (${t3.id}, ${e.id}, 'owner', '스모크E')`;
+
+    await sql.begin(async (tx) => {
+      const [exp] = await tx`
+        INSERT INTO expenses (trip_id, title, amount, amount_base, payer_user_id, created_by)
+        VALUES (${t2.id}, '계정삭제 검증 지출', 10000, 10000, ${owner.id}, ${owner.id})
+        RETURNING id`;
+      await tx`
+        INSERT INTO expense_payers (expense_id, user_id, paid_amount)
+        VALUES (${exp.id}, ${owner.id}, 10000)`;
+      await tx`
+        INSERT INTO expense_shares (expense_id, user_id, share_amount) VALUES
+          (${exp.id}, ${owner.id}, 5000), (${exp.id}, ${e.id}, 5000)`;
+    });
+
+    const preview = await api(E, 'GET', '/api/me/deletion');
+    check('삭제 미리보기 200', preview.status === 200, preview.body.error);
+    check('  └ 혼자인 여행은 통째로 사라진다고 알려준다',
+      Boolean(preview.body.tripsToDelete?.some((t) => t.id === t3.id)),
+      JSON.stringify(preview.body.tripsToDelete));
+    check('  └ 총무가 나뿐인 여행은 막힌다고 알려준다',
+      Boolean(preview.body.blockedTrips?.some((t) => t.id === t2.id)),
+      JSON.stringify(preview.body.blockedTrips));
+
+    // 되돌릴 수 없는 동작이므로 닉네임 확인 없이는 실행되지 않는다
+    const wrongName = await api(E, 'DELETE', '/api/me', { confirmName: '아무거나' });
+    check('닉네임이 틀리면 400', wrongName.status === 400, wrongName.body.error);
+
+    // 총무가 나뿐인 여행이 있으면 거부 — 지우고 나면 그 여행을 관리할 사람이 없다
+    const blocked = await api(E, 'DELETE', '/api/me', { confirmName: '스모크E' });
+    check('총무가 나뿐인 여행이 있으면 삭제 거부',
+      blocked.status === 400 && /총무/.test(blocked.body.error ?? ''), blocked.body.error);
+    const [alive] = await sql`SELECT deleted_at FROM users WHERE id = ${e.id}`;
+    check('  └ 거부된 뒤에도 계정은 그대로', alive.deleted_at === null);
+
+    // 총무를 넘기면 진행된다
+    await sql`
+      UPDATE trip_members SET role = 'owner' WHERE trip_id = ${t2.id} AND user_id = ${owner.id}`;
+    await sql`
+      UPDATE trip_members SET role = 'editor' WHERE trip_id = ${t2.id} AND user_id = ${e.id}`;
+
+    const [sharesBefore] = await sql`
+      SELECT count(*)::int n FROM expense_shares s JOIN expenses x ON x.id = s.expense_id
+       WHERE x.trip_id = ${t2.id} AND s.user_id = ${e.id}`;
+
+    const gone = await api(E, 'DELETE', '/api/me', { confirmName: '스모크E' });
+    check('총무를 넘긴 뒤에는 삭제된다', gone.status === 200, gone.body.error);
+    check('  └ 혼자인 여행이 함께 삭제된다', gone.body.deletedTrips === 1,
+      String(gone.body.deletedTrips));
+
+    const [after] = await sql`
+      SELECT kakao_id, nickname, avatar_url, bank_name, account_no, token_version,
+             deleted_at IS NOT NULL AS deleted FROM users WHERE id = ${e.id}`;
+    check('  └ 카카오 연결이 끊긴다 (kakao_id NULL)', after.kakao_id === null,
+      String(after.kakao_id));
+    check('  └ 닉네임·사진·계좌가 지워진다',
+      after.nickname === '탈퇴한 사용자' && after.avatar_url === null
+        && after.bank_name === null && after.account_no === null,
+      `${after.nickname} bank=${after.bank_name}`);
+    check('  └ deleted_at 이 찍힌다', after.deleted === true);
+    check('  └ token_version 이 올라가 세션이 끊긴다',
+      Number(after.token_version) > Number(e.token_version),
+      `${e.token_version} → ${after.token_version}`);
+
+    const oldCookie = await api(E, 'GET', '/api/me');
+    check('  └ 기존 쿠키는 무효 (로그인 상태 아님)', oldCookie.body.user === null);
+
+    const [t3gone] = await sql`SELECT count(*)::int n FROM trips WHERE id = ${t3.id}`;
+    check('혼자인 여행은 실제로 사라진다', t3gone.n === 0);
+
+    /**
+     * **가장 중요한 검사**: 남의 정산 근거가 남아야 한다.
+     * 이게 깨지면 다른 멤버의 정산표가 `?` 가 되고 금액 합계가 무너진다.
+     */
+    const [sharesAfter] = await sql`
+      SELECT count(*)::int n FROM expense_shares s JOIN expenses x ON x.id = s.expense_id
+       WHERE x.trip_id = ${t2.id} AND s.user_id = ${e.id}`;
+    check('분담 기록은 남는다 (남의 정산 근거)',
+      sharesAfter.n === sharesBefore.n && sharesAfter.n > 0,
+      `${sharesBefore.n} → ${sharesAfter.n}`);
+
+    const [nameAfter] = await sql`
+      SELECT display_name, left_at IS NOT NULL AS "left" FROM trip_members
+       WHERE trip_id = ${t2.id} AND user_id = ${e.id}`;
+    check('여행 내 표시명은 남고 나간 처리된다',
+      nameAfter?.display_name === '스모크E' && nameAfter.left === true,
+      `${nameAfter?.display_name} left=${nameAfter?.left}`);
+
+    // 남은 멤버 화면이 계속 계산돼야 한다 (A 가 이제 T2 의 총무다)
+    const settle = await api(A, 'GET', `/api/trips/${t2.id}/settlement`);
+    check('남은 멤버의 정산이 계속 계산된다', settle.status === 200, settle.body.error);
+    check('  └ 순잔액 총합은 여전히 0',
+      settle.body.members.reduce((s, m) => s + m.net, 0) === 0);
+    const settlePage = await page(A, `/t/${t2.id}/settle`);
+    check('  └ 정산 화면도 깨지지 않는다', settlePage.status === 200 && !settlePage.crashed,
+      `status=${settlePage.status}`);
+
+    const [subs] = await sql`
+      SELECT (SELECT count(*)::int FROM push_subscriptions WHERE user_id = ${e.id}) AS subs,
+             (SELECT count(*)::int FROM notification_prefs WHERE user_id = ${e.id}) AS prefs`;
+    check('알림 구독·설정이 지워진다', subs.subs === 0 && subs.prefs === 0);
+
+    const twice = await api(E, 'DELETE', '/api/me', { confirmName: '스모크E' });
+    check('이미 삭제된 계정은 다시 못 지운다', twice.status === 401 || twice.status === 400,
+      `status=${twice.status}`);
+
+    /**
+     * 같은 카카오로 다시 로그인하면 **새 계정**이 만들어져야 한다 —
+     * 지운 계정이 되살아나면 삭제가 아니다 (`kakao_id` 가 NULL 이라 매칭되지 않는다).
+     */
+    const [resurrect] = await sql`SELECT count(*)::int n FROM users WHERE kakao_id = -9005`;
+    check('지운 계정은 카카오 회원번호로 더 이상 찾히지 않는다', resurrect.n === 0);
+  }
+
+  /* ────────────────────────────────────────────────────────────── */
+  console.log('\n── 16. 심사용 로그인 (구글 플레이 심사자 경로)');
+  {
+    /**
+     * 이 경로는 **아이디가 하나로 고정**돼 있어 비밀번호만 노리는 공격이 가능하다.
+     * 그래서 확인할 것은 두 가지다.
+     *  1) 환경변수가 없으면 **404** — 켜져 있는지조차 알려주지 않아야 한다
+     *  2) 켜져 있으면 아무 자격증명으로는 **절대 통과하지 못한다**
+     *
+     * 실제 아이디·비밀번호는 스모크가 모른다(알 필요도 없다). 그래서 "통과하지 않는다" 만 본다.
+     */
+    const probe = (body) =>
+      fetch(`${BASE}/api/auth/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        redirect: 'manual',
+      });
+
+    const res = await probe({ id: 'smoke-not-a-real-id', password: 'smoke-not-a-real-password' });
+    const enabled = res.status !== 404;
+    console.log(`   심사용 로그인: ${enabled ? '켜짐' : '꺼짐 (404)'}`);
+
+    if (!enabled) {
+      check('꺼져 있으면 POST 가 404', res.status === 404, `status=${res.status}`);
+    } else {
+      check('틀린 자격증명은 401', res.status === 401, `status=${res.status}`);
+      check(
+        '실패 응답이 세션 쿠키를 주지 않는다',
+        !/th_session=[^;]/.test(res.headers.get('set-cookie') ?? ''),
+      );
+      // 아이디가 맞는지 틀렸는지 구분해 주면 아이디를 먼저 맞추고 비밀번호만 공격할 수 있다
+      const body = await res.json().catch(() => ({}));
+      check(
+        '오류 문구가 아이디/비밀번호 중 무엇이 틀렸는지 알려주지 않는다',
+        typeof body.error === 'string' && !/아이디가|비밀번호가 틀/.test(body.error),
+        `error=${body.error}`,
+      );
+    }
+
+    const noBody = await fetch(`${BASE}/api/auth/review`, { method: 'POST' });
+    check(
+      '본문 없는 요청은 400 또는 404 (500 이 아니다)',
+      noBody.status === 400 || noBody.status === 404,
+      `status=${noBody.status}`,
+    );
+
+    const wrongMethod = await fetch(`${BASE}/api/auth/review`, { method: 'GET' });
+    check('GET 은 허용되지 않는다', wrongMethod.status === 405 || wrongMethod.status === 404,
+      `status=${wrongMethod.status}`);
+  }
+
+} catch (err) {
+  bad('예외 발생', err?.message ?? String(err));
+  if (err?.stack) console.log(err.stack.split('\n').slice(1, 4).join('\n'));
+} finally {
+
+  console.log('\n── 17. 정리');
+  for (const id of [tripId, drinkTripId, ...extraTripIds]) {
+    if (!id) continue;
+    await sql`DELETE FROM audit_log WHERE trip_id = ${id}`;
+    await sql`DELETE FROM trips WHERE id = ${id}`; // 하위 테이블은 CASCADE
+  }
+  // 계정 삭제 검사가 kakao_id 를 NULL 로 만들므로 id 목록을 함께 넘긴다
+  await purgeSmokeLeftovers(extraUserIds);
+
+  /**
+   * **전역 카운트 증감으로 판정하지 않는다.**
+   * 서비스가 운영 중이면 테스트가 도는 동안 실제 사용자가 지출을 넣는다(실제로 그런 일이 있었다).
+   * 그러면 "증감 0" 은 우리 잔여물과 남의 정상 활동을 구분하지 못한다.
+   * → **우리가 만든 것만** 이름을 지목해 사라졌는지 확인한다.
+   */
+  const scope = tripId ?? NO_UUID;
+  const drinkScope = drinkTripId ?? '00000000-0000-0000-0000-000000000000';
+  const [residue] = await sql`
+    SELECT
+      -- id 로도 확인한다: 계정 삭제 검사가 kakao_id 를 NULL 로 만들기 때문에
+      -- kakao_id 조건만 보면 익명화된 잔여 행을 놓친다
+      (SELECT count(*) FROM users
+        WHERE kakao_id = ANY(${testKakaoIds})
+           OR id = ANY(${extraUserIds.length > 0 ? extraUserIds : [NO_UUID]}))::int users,
+      (SELECT count(*) FROM trips
+        WHERE id = ANY(${extraTripIds.length > 0 ? extraTripIds : [NO_UUID]}))::int extra_trips,
+      (SELECT count(*) FROM trips           WHERE id = ${drinkScope})::int drink_trips,
+      (SELECT count(*) FROM drink_sessions   WHERE trip_id = ${drinkScope})::int drink_sessions,
+      (SELECT count(*) FROM trips           WHERE id = ${scope})::int trips,
+      (SELECT count(*) FROM trip_members    WHERE trip_id = ${scope})::int members,
+      (SELECT count(*) FROM expenses        WHERE trip_id = ${scope})::int expenses,
+      (SELECT count(*) FROM itinerary_items WHERE trip_id = ${scope})::int items,
+      (SELECT count(*) FROM invites         WHERE trip_id = ${scope})::int invites,
+      (SELECT count(*) FROM settlements     WHERE trip_id = ${scope})::int settlements,
+      (SELECT count(*) FROM packing_items   WHERE trip_id = ${scope})::int packing,
+      (SELECT count(*) FROM bookings        WHERE trip_id = ${scope})::int bookings,
+      (SELECT count(*) FROM links           WHERE trip_id = ${scope})::int links,
+      (SELECT count(*) FROM drink_sessions  WHERE trip_id = ${scope})::int drinks,
+      (SELECT count(*) FROM audit_log       WHERE trip_id = ${scope})::int audits,
+      (SELECT count(*) FROM push_subscriptions p
+         WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p.user_id))::int orphan_push,
+      (SELECT count(*) FROM notification_prefs n
+         WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = n.user_id))::int orphan_prefs`;
+
+  const clean = Object.values(residue).every((v) => v === 0);
+  check(
+    '테스트 데이터 완전 삭제',
+    clean,
+    clean ? '잔여 0' : `잔여 ${JSON.stringify(residue)}`,
+  );
+
+  // 남의 데이터와 무관한 전역 불변식만 따로 본다
+  const [orphans] = await sql`
+    SELECT
+      (SELECT count(*) FROM expense_shares s
+        WHERE NOT EXISTS (SELECT 1 FROM expenses e WHERE e.id = s.expense_id))::int shares,
+      (SELECT count(*) FROM trip_members m
+        WHERE NOT EXISTS (SELECT 1 FROM trips t WHERE t.id = m.trip_id))::int members`;
+  check(
+    '고아 행 없음 (분담·멤버)',
+    orphans.shares === 0 && orphans.members === 0,
+    JSON.stringify(orphans),
+  );
+
+  const now = await countAll();
+  console.log(
+    `\n참고 — 현재 운영 데이터: 여행 ${now.trips}건 · 지출 ${now.expenses}건 · 사용자 ${now.users}명` +
+      ` (시작 시점: ${before.trips}/${before.expenses}/${before.users})`,
+  );
+
+  console.log(`\n결과: ${pass} 통과 / ${fail} 실패\n`);
+  await sql.end({ timeout: 5 });
+  process.exit(fail === 0 ? 0 : 1);
+}

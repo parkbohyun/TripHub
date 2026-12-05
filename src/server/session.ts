@@ -1,0 +1,112 @@
+import { jwtVerify, SignJWT } from 'jose';
+import { cookies } from 'next/headers';
+import { env } from './env';
+
+const COOKIE = 'th_session';
+const ISSUER = 'triphub';
+const MAX_AGE_SEC = 60 * 60 * 24 * 30; // 30일
+/** 만료 7일 이내면 접근 시 자동 재발급 (롤링 세션) */
+const RENEW_WITHIN_SEC = 60 * 60 * 24 * 7;
+
+export interface SessionPayload {
+  /** users.id */
+  sub: string;
+  /** users.token_version — 값이 어긋나면 강제 로그아웃 */
+  ver: number;
+}
+
+export async function signSession(payload: SessionPayload): Promise<string> {
+  return new SignJWT({ ver: payload.ver })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(payload.sub)
+    .setIssuer(ISSUER)
+    .setIssuedAt()
+    .setExpirationTime(`${MAX_AGE_SEC}s`)
+    .sign(env.sessionSecret);
+}
+
+export async function readSession(
+  token: string,
+): Promise<(SessionPayload & { expSec: number }) | null> {
+  try {
+    const { payload } = await jwtVerify(token, env.sessionSecret, { issuer: ISSUER });
+    if (!payload.sub || typeof payload.ver !== 'number' || !payload.exp) return null;
+    return { sub: payload.sub, ver: payload.ver, expSec: payload.exp };
+  } catch {
+    return null;
+  }
+}
+
+const cookieOptions = () =>
+  ({
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    // 초대 링크를 카톡에서 열면 최초 진입이 top-level navigation 이므로 lax 로 충분하다.
+    secure: env.isProd,
+    path: '/',
+    maxAge: MAX_AGE_SEC,
+  }) satisfies Parameters<Awaited<ReturnType<typeof cookies>>['set']>[2];
+
+export async function setSessionCookie(payload: SessionPayload): Promise<void> {
+  const jar = await cookies();
+  jar.set(COOKIE, await signSession(payload), cookieOptions());
+}
+
+/**
+ * 갱신 시도. **서버 컴포넌트에서는 쿠키를 수정할 수 없다**
+ * (Next: "Cookies can only be modified in a Server Action or Route Handler").
+ * 렌더링 중에 갱신을 시도했다가 페이지 전체가 500 이 되면 안 되므로 조용히 넘긴다.
+ *
+ * 갱신은 Route Handler 경로에서 자연히 일어난다 — 앱을 쓰는 동안 클라이언트가
+ * `/api/trips/[id]/changes` 를 5초마다 부르고, 그때 같은 코드가 실행된다.
+ * 그래서 이 실패는 기능 손실이 아니라 "이번 렌더에서는 갱신을 건너뛴다"는 뜻이다.
+ */
+export async function trySetSessionCookie(payload: SessionPayload): Promise<void> {
+  try {
+    await setSessionCookie(payload);
+  } catch {
+    // 서버 컴포넌트 렌더링 중 — 무시
+  }
+}
+
+export async function clearSessionCookie(): Promise<void> {
+  const jar = await cookies();
+  jar.set(COOKIE, '', { ...cookieOptions(), maxAge: 0 });
+}
+
+export async function getSessionCookie(): Promise<string | undefined> {
+  return (await cookies()).get(COOKIE)?.value;
+}
+
+/** 만료가 가까우면 쿠키를 조용히 갱신한다. */
+export function needsRenewal(expSec: number): boolean {
+  return expSec - Math.floor(Date.now() / 1000) < RENEW_WITHIN_SEC;
+}
+
+/* ── OAuth state / returnTo (짧은 수명의 임시 쿠키) ── */
+
+const STATE_COOKIE = 'th_oauth_state';
+const RETURN_COOKIE = 'th_return_to';
+
+export async function setOAuthState(state: string, returnTo?: string): Promise<void> {
+  const jar = await cookies();
+  const base = {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure: env.isProd,
+    path: '/',
+    maxAge: 600, // 10분
+  };
+  jar.set(STATE_COOKIE, state, base);
+  if (returnTo) jar.set(RETURN_COOKIE, returnTo, base);
+}
+
+export async function takeOAuthState(): Promise<{ state?: string; returnTo?: string }> {
+  const jar = await cookies();
+  const state = jar.get(STATE_COOKIE)?.value;
+  const returnTo = jar.get(RETURN_COOKIE)?.value;
+  // 한 번 쓰면 즉시 폐기한다 (재사용 공격 차단)
+  jar.set(STATE_COOKIE, '', { path: '/', maxAge: 0 });
+  jar.set(RETURN_COOKIE, '', { path: '/', maxAge: 0 });
+  return { state, returnTo };
+}

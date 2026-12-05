@@ -1,0 +1,106 @@
+@import 'tailwindcss';
+
+/**
+ * 색은 전부 의미 단위 변수로만 쓴다 (`bg-white` 같은 고정색 금지).
+ * 다크 모드는 `:root[data-theme='dark']` 에서 같은 변수를 덮어쓰는 방식이다 —
+ * 컴포넌트는 어떤 테마인지 몰라도 된다.
+ */
+@theme {
+  --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont,
+    system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+
+  /* 라이트 (기본) — 이동/야외 환경에서 대비가 충분해야 한다 */
+  --color-surface: oklch(0.99 0.002 250);
+  --color-card: oklch(1 0 0);
+  --color-muted: oklch(0.975 0.003 250);
+  --color-ink: oklch(0.22 0.02 250);
+  --color-ink-soft: oklch(0.52 0.015 250);
+  --color-line: oklch(0.91 0.005 250);
+  --color-brand: oklch(0.58 0.15 240);
+  --color-brand-soft: oklch(0.95 0.03 240);
+  --color-plus: oklch(0.52 0.13 155);
+  --color-minus: oklch(0.55 0.18 25);
+
+  /**
+   * 포커스 링 — 브랜드색과 **따로** 둔다. 위험 동작(삭제) 버튼은 테두리가 빨간데
+   * 링까지 빨가면 "포커스" 와 "오류" 를 구분할 수 없다. 링은 어느 버튼이든 같은 색이다.
+   */
+  --color-focus: oklch(0.58 0.15 240);
+
+  /**
+   * 모서리 — 이름을 용도로 붙인다. 전에는 화면마다 `rounded-xl` / `rounded-2xl` 을
+   * 손으로 골랐고, 그러면 "카드인데 xl" 같은 어긋남이 조용히 쌓인다.
+   *   card    : 카드·시트·큰 기본 버튼
+   *   control : 입력·일반 버튼 (손가락이 닿는 것들)
+   *   chip    : 칩·배지·작은 토글
+   */
+  --radius-card: 1rem;
+  --radius-control: 0.75rem;
+  --radius-chip: 0.5rem;
+
+  /**
+   * 그림자 — **옅게**. 모바일에서 진한 그림자는 카드 경계를 더 흐리게 만든다.
+   * 경계는 `--color-line` 이 담당하고 그림자는 "살짝 떠 있다" 만 표현한다.
+   */
+  --shadow-card: 0 1px 2px oklch(0.22 0.02 250 / 0.04), 0 1px 1px oklch(0.22 0.02 250 / 0.03);
+  /** 떠 있는 것(스낵바·시트·팝오버) — 이건 실제로 위에 있으므로 조금 더 준다 */
+  --shadow-pop: 0 4px 16px oklch(0.22 0.02 250 / 0.12), 0 1px 3px oklch(0.22 0.02 250 / 0.08);
+}
+
+/* 다크 — 순수 검정 대신 살짝 파란 기운의 어두운 회색. OLED 에서 눈이 덜 피로하다. */
+:root[data-theme='dark'] {
+  --color-surface: oklch(0.18 0.012 255);
+  --color-card: oklch(0.235 0.014 255);
+  --color-muted: oklch(0.285 0.014 255);
+  --color-ink: oklch(0.95 0.005 250);
+  --color-ink-soft: oklch(0.705 0.014 250);
+  --color-line: oklch(0.33 0.012 255);
+  --color-brand: oklch(0.74 0.13 240);
+  --color-brand-soft: oklch(0.32 0.055 245);
+  --color-plus: oklch(0.75 0.15 155);
+  --color-minus: oklch(0.72 0.16 25);
+  --color-focus: oklch(0.74 0.13 240);
+
+  /**
+   * 다크에서 **검은 그림자는 보이지 않는다** (배경이 이미 어둡다). 라이트의 값을 그대로 쓰면
+   * 그림자가 있다고 생각하고 만든 레이어 구분이 사라진다 → 카드는 그림자를 포기하고
+   * 테두리(`--color-line`)에 맡기고, 떠 있는 것만 더 짙은 검정으로 표현한다.
+   *
+   * **`none` 이 아니라 투명색**인 이유: Tailwind 는 `box-shadow` 를 여러 변수의 **쉼표 목록**으로
+   * 합성한다(`var(--tw-ring-shadow), var(--tw-shadow), …`). `none` 은 목록 안에서 쓸 수 없는
+   * 값이라 선언 전체가 무효가 되고, 같은 요소의 ring 그림자까지 함께 사라진다.
+   */
+  --shadow-card: 0 0 oklch(0 0 0 / 0);
+  --shadow-pop: 0 6px 20px oklch(0 0 0 / 0.5), 0 1px 3px oklch(0 0 0 / 0.4);
+
+  color-scheme: dark;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  /* 모바일에서 하단 탭바가 홈 인디케이터에 가리지 않게 */
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* 금액은 자리수 정렬이 흐트러지면 읽기 어렵다 */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 날짜·시간 입력의 네이티브 피커 아이콘이 다크에서 안 보이는 문제 */
+:root[data-theme='dark'] input[type='date'],
+:root[data-theme='dark'] input[type='time'] {
+  color-scheme: dark;
+}

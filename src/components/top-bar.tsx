@@ -1,0 +1,36 @@
+import Link from 'next/link';
+import { ThemeToggle } from './theme';
+
+/**
+ * 여행 밖(메인·로그인·설정) 화면의 상단 바.
+ * 여행 안에서는 별도 헤더(뒤로가기·여행명·여행 설정)를 쓴다.
+ *
+ * 로그아웃은 설정 화면으로 옮겼다 — 상단 바에 있으면 실수로 눌리고,
+ * 로그아웃은 설정에 있는 게 사용자가 찾는 위치다.
+ */
+export function TopBar({ loggedIn }: { loggedIn: boolean }) {
+  return (
+    <header className="sticky top-0 z-10 border-b border-(--color-line) bg-(--color-card)/95 backdrop-blur">
+      <div className="mx-auto flex h-12 max-w-md items-center gap-1 px-3">
+        <Link href="/" className="flex items-center gap-1.5 rounded-lg px-2 py-1.5">
+          <span aria-hidden>🧳</span>
+          <span className="text-[14px] font-bold tracking-tight">TripHub</span>
+        </Link>
+
+        <div className="flex-1" />
+
+        {/* 빠른 전환용 — 명시적인 3단 선택은 설정 화면에 있다 */}
+        <ThemeToggle />
+
+        {loggedIn && (
+          <Link
+            href="/settings"
+            className="flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-[13px] text-(--color-ink-soft)"
+          >
+            <span aria-hidden>⚙️</span> 설정
+          </Link>
+        )}
+      </div>
+    </header>
+  );
+}

@@ -1,0 +1,292 @@
+import { z } from 'zod';
+import { OPTIONAL_TAB_KEYS } from './trip-tabs';
+
+/** 서버·클라이언트가 같은 스키마를 쓴다. 금액 파싱 실수는 여기서 한 번에 막는다. */
+
+/**
+ * zod 의 `enum()` 은 **최소 1개 이상인 튜플**을 요구한다. 탭 목록은 `trip-tabs.ts` 가
+ * 단일 진실이므로 거기서 가져와 모양만 맞춘다 — 여기에 다시 적으면 탭을 추가할 때
+ * 한쪽만 고치고 끝낼 수 있다.
+ */
+const TAB_KEYS_TUPLE = OPTIONAL_TAB_KEYS as unknown as [string, ...string[]];
+
+const dateStr = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD 형식이어야 합니다')
+  .nullable();
+
+const emoji = z.string().min(1).max(8);
+const currency = z
+  .string()
+  .length(3)
+  .regex(/^[A-Za-z]{3}$/, '통화 코드가 올바르지 않습니다');
+
+/** 여행 / 모임 — 같은 테이블을 쓰고 화면만 다르다 (schema.ts 의 `trips.kind` 주석 참고) */
+export const tripKind = z.enum(['trip', 'drink']);
+
+export const createTripSchema = z.object({
+  kind: tripKind.optional(),
+  name: z.string().trim().min(1, '여행 이름을 입력해 주세요').max(60),
+  destination: z.string().trim().max(60).nullable().optional(),
+  startDate: dateStr.optional(),
+  endDate: dateStr.optional(),
+  coverEmoji: emoji.optional(),
+  baseCurrency: currency.optional(),
+  roundingUnit: z.union([z.literal(1), z.literal(10), z.literal(100), z.literal(1000)]).optional(),
+  /** 지도 탭의 구간 예상 시간 계산에 쓰는 이동수단 */
+  transportMode: z.enum(['walk', 'bike', 'transit', 'car']).optional(),
+  /**
+   * 켤 계획 탭. 생략하면 전부 켜짐.
+   * 값 검증은 여기서 하고, 중복 제거·정렬은 `normalizeTabs` 가 한다
+   * (DB CHECK 로는 중복을 막을 수 없다 — `0012` 주석 참고).
+   */
+  enabledTabs: z.array(z.enum(TAB_KEYS_TUPLE)).max(OPTIONAL_TAB_KEYS.length).optional(),
+  /** 여행 내 내 표시명. 없으면 카카오 닉네임을 쓴다. */
+  displayName: z.string().trim().min(1).max(20).optional(),
+});
+
+/** `kind` 는 만들 때만 정한다 — 나중에 바꾸면 탭 구성이 통째로 달라져 사용자가 길을 잃는다 */
+export const updateTripSchema = createTripSchema
+  .partial()
+  .omit({ displayName: true, kind: true })
+  .extend({
+    archived: z.boolean().optional(),
+    /**
+     * 수정에서는 `null` 을 허용한다 — **전부 켜짐으로 되돌리기**다.
+     * 빈 배열 `[]`("전부 끔")과 다른 뜻이라 둘을 구분해서 받는다.
+     */
+    enabledTabs: z
+      .array(z.enum(TAB_KEYS_TUPLE))
+      .max(OPTIONAL_TAB_KEYS.length)
+      .nullable()
+      .optional(),
+  });
+
+/** 여행 삭제는 되돌릴 수 없다 — 이름을 정확히 입력해야 실행된다 */
+export const deleteTripSchema = z.object({
+  confirmName: z.string().min(1, '여행 이름을 입력해 주세요'),
+});
+
+export const createInviteSchema = z.object({
+  role: z.enum(['owner', 'editor', 'viewer']).optional(),
+  /** null = 무기한 */
+  expiresInDays: z.number().int().min(1).max(365).nullable().optional(),
+  /** null = 무제한 */
+  maxUses: z.number().int().min(1).max(100).nullable().optional(),
+});
+
+export const acceptInviteSchema = z.object({
+  displayName: z.string().trim().min(1, '표시할 이름을 입력해 주세요').max(20),
+});
+
+export const updateMemberSchema = z.object({
+  role: z.enum(['owner', 'editor', 'viewer']).optional(),
+  displayName: z.string().trim().min(1).max(20).optional(),
+});
+
+export const itineraryItemSchema = z.object({
+  dayDate: dateStr.optional(),
+  startTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM 형식이어야 합니다')
+    .nullable()
+    .optional(),
+  endTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM 형식이어야 합니다')
+    .nullable()
+    .optional(),
+  title: z.string().trim().min(1, '무엇을 할지 입력해 주세요').max(120),
+  kind: z.enum(['move', 'stay', 'eat', 'see', 'play', 'etc']).optional(),
+  placeName: z.string().trim().max(120).nullable().optional(),
+  placeUrl: z.string().url('링크 형식이 올바르지 않습니다').max(2000).nullable().optional(),
+  /**
+   * 장소 좌표. 지도 탭이 이걸로 마커를 찍는다.
+   *
+   * 범위는 **전 세계**로 둔다 — 이 앱은 해외 여행에도 쓴다(기준 통화가 JPY/USD 일 수 있다).
+   * 국내로 좁히면 오사카 일정이 저장되지 않는다.
+   */
+  lat: z
+    .number()
+    .min(-90, '위도가 올바르지 않습니다')
+    .max(90, '위도가 올바르지 않습니다')
+    .nullable()
+    .optional(),
+  lng: z
+    .number()
+    .min(-180, '경도가 올바르지 않습니다')
+    .max(180, '경도가 올바르지 않습니다')
+    .nullable()
+    .optional(),
+  memo: z.string().max(2000).nullable().optional(),
+  costEstimate: z.number().int().min(0).nullable().optional(),
+  /** 재배열: 이 두 항목 사이로 옮긴다 */
+  afterSortKey: z.number().nullable().optional(),
+  beforeSortKey: z.number().nullable().optional(),
+});
+
+const expenseBase = z.object({
+  title: z.string().trim().min(1, '무엇에 쓴 돈인지 입력해 주세요').max(120),
+  /** 입력 통화의 최소 단위 정수 (KRW=원, USD=센트) */
+  amount: z.number().int().positive('금액을 입력해 주세요'),
+  currency: currency.optional(),
+  fxRate: z.number().positive().optional(),
+  category: z.enum(['food', 'drink', 'stay', 'move', 'ticket', 'shop', 'etc']).optional(),
+  occurredAt: z.string().datetime().optional(),
+  payerUserId: z.string().uuid(),
+  /**
+   * 여러 사람이 나눠 결제한 경우. **기준 통화** 금액이다(입력 통화가 아니다).
+   * 합계가 총액과 같은지는 정산 엔진(`resolvePayers`)과 DB 트리거가 각각 한 번 더 본다 —
+   * 여기서는 모양만 본다. 금액 검증을 스키마에 넣으면 환산 로직을 두 곳에 두게 된다.
+   */
+  payers: z
+    .array(
+      z.object({
+        userId: z.string().uuid(),
+        paidAmount: z.number().int().positive(),
+      }),
+    )
+    .min(1)
+    .optional(),
+  splitMethod: z.enum(['equal', 'weight', 'exact', 'percent']).optional(),
+  participants: z
+    .array(
+      z.object({
+        userId: z.string().uuid(),
+        weight: z.number().min(0).optional(),
+        exact: z.number().int().min(0).optional(),
+      }),
+    )
+    .min(1, '분담할 사람을 한 명 이상 선택해 주세요'),
+  memo: z.string().max(2000).nullable().optional(),
+  /** 오프라인 큐 멱등키 — 같은 키로 두 번 오면 서버가 중복 저장을 막는다 */
+  clientRequestId: z.string().uuid().nullable().optional(),
+});
+
+/** 직접 입력 방식은 참가자 전원의 금액이 있어야 한다 (합계 검증은 정산 엔진이 한 번 더 한다) */
+const exactNeedsAmounts = {
+  check: (v: { splitMethod?: string; participants: { exact?: number }[] }) =>
+    v.splitMethod !== 'exact' || v.participants.every((p) => p.exact !== undefined),
+  message: '직접 입력 방식은 각자 금액을 모두 입력해야 합니다',
+} as const;
+
+export const createExpenseSchema = expenseBase.refine(exactNeedsAmounts.check, {
+  message: exactNeedsAmounts.message,
+  path: ['participants'],
+});
+
+export const updateExpenseSchema = expenseBase.partial();
+
+export const settlementActionSchema = z.object({
+  memo: z.string().max(200).optional(),
+});
+
+/**
+ * 정산 확정 — 받을(모아줄) 사람을 고를 수 있다.
+ * 비우면 송금 건수가 최소인 경로를 엔진이 고른다.
+ */
+export const finalizeSettlementSchema = z.object({
+  payeeUserId: z.string().uuid().nullable().optional(),
+});
+
+/** 보낸 돈(회비 선입금·개별 송금) 기록 */
+export const contributionSchema = z.object({
+  fromUser: z.string().uuid(),
+  toUser: z.string().uuid(),
+  /** 기준 통화의 최소 단위 정수 */
+  amount: z.number().int().positive('금액을 입력해 주세요'),
+  /** "8/1 회비" 처럼 왜 보냈는지. 금액만 남으면 나중에 그 줄을 설명할 수 없다. */
+  memo: z.string().trim().max(200).nullable().optional(),
+});
+
+/* ── 준비물 (Phase 5) ── */
+
+export const packingItemSchema = z.object({
+  name: z.string().trim().min(1, '준비물 이름을 입력해 주세요').max(60),
+  qty: z.number().int().min(1).max(999).optional(),
+  category: z.string().trim().max(30).nullable().optional(),
+  /** 공용 준비물(누가 하나만 챙기면 되는 것) vs 개인 준비물 */
+  isShared: z.boolean().optional(),
+  assignee: z.string().uuid().nullable().optional(),
+});
+
+export const packingPatchSchema = packingItemSchema.partial().extend({
+  /** 체크 토글 */
+  checked: z.boolean().optional(),
+});
+
+/* ── 예약 / 링크 (Phase 5) ── */
+
+export const bookingSchema = z.object({
+  kind: z.enum(['stay', 'flight', 'train', 'bus', 'car', 'ticket', 'etc']),
+  name: z.string().trim().min(1, '이름을 입력해 주세요').max(120),
+  checkIn: z.string().datetime().nullable().optional(),
+  checkOut: z.string().datetime().nullable().optional(),
+  address: z.string().trim().max(200).nullable().optional(),
+  confirmNo: z.string().trim().max(80).nullable().optional(),
+  url: z.string().url('링크 형식이 올바르지 않습니다').max(2000).nullable().optional(),
+  amount: z.number().int().min(0).nullable().optional(),
+  currency: currency.nullable().optional(),
+  payerUserId: z.string().uuid().nullable().optional(),
+  memo: z.string().max(2000).nullable().optional(),
+});
+
+export const bookingPatchSchema = bookingSchema.partial();
+
+export const linkSchema = z.object({
+  url: z.string().url('링크 형식이 올바르지 않습니다').max(2000),
+  title: z.string().trim().max(120).nullable().optional(),
+  kind: z.enum(['booking', 'ref', 'map', 'other']).optional(),
+  itemId: z.string().uuid().nullable().optional(),
+});
+
+/* ── 모임 차수 (Phase 6) ── */
+
+export const drinkSessionSchema = z.object({
+  label: z.string().trim().min(1, '회식 이름을 입력해 주세요').max(60),
+  sessionDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD 형식이어야 합니다'),
+});
+
+export const drinkRoundSchema = z.object({
+  placeName: z.string().trim().max(120).nullable().optional(),
+  drinkKind: z.string().trim().max(30).nullable().optional(),
+  /** 금액을 아직 모르면 비워둔다 — 차수만 먼저 기록할 수 있다 */
+  amount: z.number().int().positive().nullable().optional(),
+  payerUserId: z.string().uuid().nullable().optional(),
+  /** 이 차수 참석자 = 정산 대상 */
+  attendees: z.array(z.string().uuid()).min(1, '참석자를 한 명 이상 선택해 주세요'),
+  memo: z.string().max(500).nullable().optional(),
+});
+
+export const drinkRoundPatchSchema = drinkRoundSchema.partial();
+
+/** 요청 본문 파싱 + 검증. 실패 메시지는 사용자에게 그대로 보여줄 수 있는 문장이다. */
+export async function parseBody<T extends z.ZodTypeAny>(
+  req: Request,
+  schema: T,
+): Promise<z.infer<T>> {
+  let raw: unknown;
+  try {
+    raw = await req.json();
+  } catch {
+    throw new SyntaxError('요청 본문이 올바른 JSON이 아닙니다');
+  }
+  const result = schema.safeParse(raw);
+  if (!result.success) {
+    const first = result.error.issues[0];
+    throw new ValidationError(first?.message ?? '입력값을 확인해 주세요', result.error.issues);
+  }
+  return result.data;
+}
+
+export class ValidationError extends Error {
+  constructor(
+    message: string,
+    readonly issues: unknown,
+  ) {
+    super(message);
+    this.name = 'ValidationError';
+  }
+}

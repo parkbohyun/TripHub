@@ -1,0 +1,59 @@
+# /volume1/docker/triphub/docker-compose.yml
+#
+# 컨테이너는 DB 하나뿐이다. 웹은 호스트 node 프로세스로 돈다 (run.sh).
+# 최초 1회만 root 로 기동한다 (sudo 의 secure_path 에 /usr/local/bin 이 없어 전체 경로 필요):
+#   cd /volume1/docker/triphub && sudo /usr/local/bin/docker-compose up -d
+# 이후 restart: unless-stopped 로 부팅 시 자동 기동된다.
+#
+# 파일 포맷을 2.4 로 고정한 이유:
+#   NAS 의 docker-compose 는 v1(1.28.5) 이다. version 키가 없으면 v1 포맷으로 해석해
+#   `services:` 를 거부하고, version "3.x" 로 쓰면 `mem_limit` 을 무시한다.
+#   가용 RAM 이 2.0GB 뿐이라 mem_limit 은 반드시 살아 있어야 한다 → 2.4.
+version: "2.4"
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: triphub-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: triphub
+      POSTGRES_USER: triphub
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      TZ: Asia/Seoul
+      # 한국어 정렬/대소문자 처리를 위해 초기화 옵션 고정
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    # DS918+ 가용 RAM 2.0GB. 넉넉하게 잡으면 다른 서비스가 죽는다.
+    # 문자열이 아니라 리스트로 둔다 — 문자열은 shlex 파싱에 의존하고 줄바꿈이 섞인다.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=20
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - effective_cache_size=512MB
+      - -c
+      - wal_compression=on
+      - -c
+      - log_min_duration_statement=1000
+    volumes:
+      - /volume1/docker/triphub/db/data:/var/lib/postgresql/data
+    ports:
+      # 루프백만 — 사설망 다른 기기에서는 보이지 않는다
+      - "127.0.0.1:5433:5432"
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U triphub -d triphub"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
