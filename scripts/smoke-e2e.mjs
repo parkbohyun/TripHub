@@ -685,8 +685,25 @@ try {
     amount: 300_000,
     currency: 'KRW',
     payerUserId: owner.id,
+    // 체크인·체크아웃을 넣으면 일정 화면이 그 기간에 숙소를 띄워야 한다 (0012 과 함께 추가)
+    checkIn: `${TRIP_START}T06:00:00.000Z`,   // KST 15:00
+    checkOut: `${TRIP_END}T02:00:00.000Z`,    // KST 11:00
   });
   check('예약 생성', bk.status === 201 && bk.body.expenseId === null);
+
+  /**
+   * 숙소는 **예약 탭에만** 있었다. 일정 화면에서 "이 날 어디서 자는지" 를 보려면 탭을
+   * 옮겨야 했고, 여러 밤 숙소는 중간 날짜에 아예 보이지 않았다.
+   * 날짜 계산은 `lib/stay-days.ts` (단위 테스트 19개) — 여기서는 **렌더까지** 확인한다.
+   */
+  {
+    const planStay = await page(A, `/t/${tripId}/plan`);
+    check(
+      '일정 화면 첫 날에 숙소가 뜬다 (체크인 시각 포함)',
+      !planStay.crashed && planStay.html.includes('도톤보리 호텔 3박'),
+      planStay.html.includes('체크인') ? '체크인 표기 있음' : '체크인 표기 없음',
+    );
+  }
 
   const noMoney = await api(A, 'POST', `/api/trips/${tripId}/bookings`, {
     kind: 'ticket',
@@ -1075,8 +1092,21 @@ try {
     check('혼자면 순잔액 0', drinkSettle.body.members?.[0]?.net === 0);
 
     const homeList = await page(A, '/');
-    check('홈에 여행·모임 생성 버튼이 모두 있다',
-      homeList.html.includes('새 여행 만들기') && homeList.html.includes('새 모임 만들기'));
+    /**
+     * 생성 입구는 **버튼 하나**다. 전에는 "새 여행 만들기"·"새 모임 만들기" 가 각 목록
+     * 끝에 하나씩 있었고, 그러면 모임을 만들려면 여행 목록을 지나 아래까지 내려가야
+     * 한다는 걸 알아야 했다. 이제 `+ 만들기` 를 누르고 종류를 고른다.
+     *
+     * 종류 선택 화면은 클라이언트에서 열리므로 여기서는 검사하지 않는다 —
+     * 이 스모크는 서버가 보낸 HTML 만 본다. 대신 **옛 버튼이 남아 있지 않은지**를
+     * 함께 본다(둘 다 있으면 바꾸다 만 상태다).
+     */
+    check(
+      '홈에 생성 버튼이 하나로 모여 있다',
+      homeList.html.includes('+ 만들기') &&
+        !homeList.html.includes('새 여행 만들기') &&
+        !homeList.html.includes('새 모임 만들기'),
+    );
     /**
      * React 는 인접한 텍스트 노드 사이에 `<!-- -->` 를 넣는다.
      * `모임 {n}건` 은 HTML 에 `모임 <!-- -->1<!-- -->건` 으로 나오므로
@@ -1084,6 +1114,40 @@ try {
      */
     const homeText = homeList.html.replace(/<!--.*?-->/g, '');
     check('홈 목록에 모임 섹션이 뜬다', homeText.includes('모임 1건'));
+  }
+
+  console.log('\n── 11-4. 쓸 탭 고르기 (enabled_tabs, 0012)');
+  {
+    /**
+     * 안 쓰는 탭이 남아 있으면 눌러보고 **빈 화면을 만나게 된다.** 그래서 총무가 끌 수 있다.
+     * 끌 수 있는 것은 계획 기능(일정·지도·준비물·예약)뿐이고 **지출·정산은 끌 수 없다** —
+     * 끌 수 있게 하면 "정산 앱인데 정산이 없는 여행" 이 만들어진다.
+     */
+    const before = await page(A, `/t/${tripId}`);
+    check('기본은 전부 켜짐 — 준비물 바로가기가 보인다', before.html.includes('준비물'));
+
+    const off = await api(A, 'PATCH', `/api/trips/${tripId}`, {
+      enabledTabs: ['plan', 'map'],
+    });
+    check('탭 설정 저장 200', off.status === 200, off.body.error);
+
+    const after = await page(A, `/t/${tripId}`);
+    check('끈 탭은 홈 더보기에서 사라진다', !after.html.includes('>준비물<'));
+    check('켠 탭은 그대로 보인다 (일정 섹션)', after.html.includes('전체 일정'));
+    /** 입력한 내용이 지워지지 않는다 — 탭만 숨기는 것이다 */
+    const packStill = await api(A, 'GET', `/api/trips/${tripId}/packing`);
+    check('끈 탭의 데이터는 지워지지 않는다', packStill.status === 200, `${packStill.body.length ?? '?'}건`);
+
+    const bad1 = await api(A, 'PATCH', `/api/trips/${tripId}`, { enabledTabs: ['plans'] });
+    check('모르는 탭 키는 400', bad1.status === 400, `status=${bad1.status}`);
+    const bad2 = await api(A, 'PATCH', `/api/trips/${tripId}`, { enabledTabs: ['settle'] });
+    check('끌 수 없는 탭(settle)은 400', bad2.status === 400, `status=${bad2.status}`);
+
+    // 되돌리기: null = 전부 켜짐
+    const back = await api(A, 'PATCH', `/api/trips/${tripId}`, { enabledTabs: null });
+    check('null 로 전부 켜짐 복귀 200', back.status === 200, back.body.error);
+    const restored = await page(A, `/t/${tripId}`);
+    check('되돌리면 준비물이 다시 보인다', restored.html.includes('준비물'));
   }
 
   console.log('\n── 12. 오프라인 큐 멱등성 / PWA / 장소 검색');
