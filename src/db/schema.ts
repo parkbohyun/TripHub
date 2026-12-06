@@ -74,8 +74,8 @@ export const users = pgTable('users', {
    * 로그인 조건이 아니라서 **미확인 주소도 여기 들어온다.** 주소를 신뢰해야 하는
    * 코드는 반드시 `email_verified_at` 를 함께 봐야 한다.
    *
-   * 비밀번호 재설정은 아직 없다 (복구 경로는 카카오 연결뿐이고, 가입 화면이 그 사실을
-   * 먼저 알린다). 재설정을 붙이려면 **확인된 주소** 를 전제로 해야 한다.
+   * 비밀번호 재설정은 **확인된 주소에만** 보낸다 (0015). 그래서 미확인 주소를
+   * 가진 계정의 복구 경로는 카카오 연결뿐이고, 가입 화면이 그 조건을 먼저 알린다.
    *
    * 탈퇴 시 **비운다** — 안 비우면 비밀번호 경로로 탈퇴 계정에 계속 들어올 수 있다.
    */
@@ -84,8 +84,13 @@ export const users = pgTable('users', {
    * 이 주소가 본인 것임을 **확인한 시각** (0014). NULL = 아직 확인 안 됨.
    *
    * 확인은 **로그인 조건이 아니다** — 메일이 스팸함에 들어간 사람이 자기 계정에서
-   * 잠기면 안 된다. 화면에 배너를 띄워 재촉하는 정도로 쓴다(부드러운 게이트).
-   * 실제로 전제 조건이 되는 자리는 **비밀번호 재설정**이다 (아직 없다).
+   * 잠기면 안 된다. 다만 **쓰기는 막는다**: 여행 만들기·일정·지출 입력·정산 표시는
+   * 확인 후에만 된다 (`server/auth.ts` 의 `assertEmailVerified` — 운영자 결정).
+   * 읽기와 계정 관리(재발송·비밀번호·탈퇴)는 막지 않는다 — 막으면 잠긴 상태에서
+   * 빠져나올 방법이 사라진다.
+   *
+   * **비밀번호 재설정의 전제 조건**이기도 하다 (0015) — 확인되지 않은 주소로
+   * 재설정 링크를 보내면 그 주소를 쥔 사람에게 계정을 넘기는 셈이 된다.
    *
    * 탈퇴 시 `email` 과 함께 **비운다** — 주소가 없는데 확인됨은 있을 수 없는 상태이고
    * DB CHECK(`users_verified_needs_email_chk`)가 그걸 막는다.
@@ -538,6 +543,37 @@ export const emailVerifications = pgTable(
     invalidatedAt: timestamp('invalidated_at', { withTimezone: true }),
   },
   (t) => [index('email_verifications_user_created_idx').on(t.userId, t.createdAt)],
+);
+
+/**
+ * 비밀번호 재설정 토큰 (0015).
+ *
+ * `email_verifications` 와 **모양이 같지만 다른 테이블**이다. 수명과 권한이 다르다 —
+ * 1시간 vs 24시간, **계정 탈취** vs 주소 증명. 한 테이블에 `kind` 컬럼을 두면
+ * "재설정 토큰인데 24시간 유효" 같은 상태를 구조적으로 막을 수 없다.
+ *
+ * 발급은 **확인된 주소**에만 한다 (`users.email_verified_at`). 근거는 `0015` 주석.
+ */
+export const passwordResets = pgTable(
+  'password_resets',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** 링크를 보낸 시점의 주소. 주소가 바뀌면 옛 링크는 죽는다. */
+    email: text('email').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    /** 실제로 비밀번호를 바꾼 시각 */
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    /** 더 새 요청에 밀렸거나 비밀번호가 다른 경로로 바뀌어 죽은 시각 */
+    invalidatedAt: timestamp('invalidated_at', { withTimezone: true }),
+    /** 요청 IP — 사후 확인용. 없으면 NULL (개인정보라 필수로 두지 않는다) */
+    requestedIp: text('requested_ip'),
+  },
+  (t) => [index('password_resets_user_created_idx').on(t.userId, t.createdAt)],
 );
 
 /**

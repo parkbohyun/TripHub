@@ -250,6 +250,85 @@ export function resolvePayers(e: ExpenseInput): PayerInput[] {
  * 한 명만 들어간다. 여럿이 낸 지출에서 아무나 고르면 같은 입력이 다른 결과를 낸다.
  * 가장 많이 낸 사람을 쓰는 이유는 사람이 보기에도 그게 "그 지출을 낸 사람"이기 때문이다.
  */
+/**
+ * 고른 사람들이 **총액을 똑같이 나눠 냈다**고 볼 때의 결제 금액.
+ *
+ * 왜 필요한가: "누가 얼마 냈는지" 를 적는 입력은 정확하지만, 실제로 흔한 상황은
+ * **"이 둘이 같이 냈어"** 다 — 더치페이로 각자 카드를 긁거나, 한 명이 내고 다른
+ * 한 명이 그 자리에서 절반을 건넨 경우다. 그때 금액 칸을 두 번 채우게 하면
+ * 사용자가 나눗셈을 **대신 해야 한다.** 이름만 고르면 되게 한다.
+ *
+ * 잔여 배분은 `computeShares` 와 **같은 방식**이다 — 내림 배분 후 1단위씩 더한다.
+ * 다른 점은 순서 기준뿐이다: 분담에는 "결제자 우선" 이라는 근거가 있지만, 결제
+ * 자체에는 누가 1원 더 낸 것으로 볼 이유가 없어서 **`userId` 사전순**으로 고정한다.
+ * 임의로 보이더라도 **같은 입력이 늘 같은 결과**를 내는 것이 중요하다 — 안 그러면
+ * 지출을 열었다 저장만 해도 숫자가 바뀐다.
+ *
+ * 선택한 사람 수보다 총액이 작으면(3명이 2원) 1원씩 받는 사람이 생기고 나머지는
+ * 0원이 되는데, **0원 결제자는 결제자가 아니다** — `resolvePayers` 가 0 이하를
+ * 거부하므로 여기서 미리 걸러 던진다. 그 입력은 사용자가 고칠 수밖에 없다.
+ */
+export function splitPaymentEvenly(amountBase: Minor, userIds: UserId[]): PayerInput[] {
+  if (!Number.isInteger(amountBase) || amountBase <= 0) {
+    throw new SettlementError('금액은 0보다 큰 정수여야 합니다');
+  }
+  if (userIds.length === 0) throw new SettlementError('결제자가 없습니다');
+  if (new Set(userIds).size !== userIds.length) {
+    throw new SettlementError('결제자에 중복이 있습니다');
+  }
+  if (amountBase < userIds.length) {
+    throw new SettlementError(
+      `총액이 결제자 수보다 작아 나눌 수 없습니다 (총액 ${amountBase} / ${userIds.length}명)`,
+    );
+  }
+
+  const base = Math.floor(amountBase / userIds.length);
+  let remainder = amountBase - base * userIds.length;
+
+  // 사전순으로 1원씩 — 호출 순서(= 사용자가 누른 순서)에 결과가 좌우되지 않게 한다
+  const order = [...userIds].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const extra = new Set<UserId>();
+  for (const id of order) {
+    if (remainder <= 0) break;
+    extra.add(id);
+    remainder -= 1;
+  }
+
+  // 돌려주는 순서는 **입력 순서를 지킨다** — 화면에 고른 순서대로 보여줄 수 있어야 한다
+  return userIds.map((userId) => ({
+    userId,
+    paidAmount: base + (extra.has(userId) ? 1 : 0),
+  }));
+}
+
+/**
+ * 이 결제 내역이 **"똑같이 나눠 낸 것"으로 설명되는가.**
+ *
+ * 저장된 지출을 다시 열 때 어느 입력 방식으로 보여줄지 정하는 데 쓴다.
+ * 방식을 DB 에 따로 저장하지 않는 이유: **금액만 보면 알 수 있고**, 컬럼을 하나
+ * 더 두면 금액과 어긋날 수 있는 값이 하나 더 생긴다 (어긋나면 어느 쪽이 참인가?).
+ *
+ * 판정이 틀려도 **손해가 없다**: 균등으로 보고 이름 선택으로 열어도 저장 결과는
+ * 같은 금액이다 (`splitPaymentEvenly` 가 같은 수를 만든다). 직접 5,000/5,000 을
+ * 적은 경우가 이름 선택으로 열리는 것이 유일한 차이이고, 그건 사용자에게
+ * 구분되지 않는다.
+ */
+export function isEvenPayment(payers: PayerInput[], amountBase: Minor): boolean {
+  if (payers.length === 0) return false;
+  const sum = payers.reduce((a, p) => a + p.paidAmount, 0);
+  if (sum !== amountBase) return false;
+  try {
+    const even = splitPaymentEvenly(
+      amountBase,
+      payers.map((p) => p.userId),
+    );
+    const expected = new Map(even.map((p) => [p.userId, p.paidAmount]));
+    return payers.every((p) => expected.get(p.userId) === p.paidAmount);
+  } catch {
+    return false;
+  }
+}
+
 export function primaryPayer(payers: PayerInput[]): UserId {
   if (payers.length === 0) throw new SettlementError('결제자가 없습니다');
   return [...payers].sort(

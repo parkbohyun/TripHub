@@ -570,6 +570,78 @@ await scenario(async (tx) => {
            kakao_id = NULL, deleted_at = now() WHERE id = ${uid}`);
 });
 
+console.log('\n── 2-7. 비밀번호 재설정 (0015)');
+
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'r1@example.com');
+  await expectPass('재설정 토큰 삽입', () => tx`
+    INSERT INTO password_resets (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'r1@example.com', ${hash64('ba')}, now() + interval '1 hour')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'r2@example.com');
+  await expectReject('토큰 해시 모양이 틀리면 거부', () => tx`
+    INSERT INTO password_resets (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'r2@example.com', 'nope', now() + interval '1 hour')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'r3@example.com');
+  await expectReject('대문자 섞인 이메일 거부', () => tx`
+    INSERT INTO password_resets (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'R3@example.com', ${hash64('bc')}, now() + interval '1 hour')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'r4@example.com');
+  await expectReject('만료가 생성보다 앞서면 거부', () => tx`
+    INSERT INTO password_resets (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'r4@example.com', ${hash64('bd')}, now() - interval '1 hour')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'r5@example.com');
+  await tx`
+    INSERT INTO password_resets (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'r5@example.com', ${hash64('be')}, now() + interval '1 hour')`;
+  /**
+   * **이쪽이 메일 확인보다 중요하다.** 재설정 링크가 메일함에 여러 개 살아 있으면
+   * 그중 아무거나 하나로 계정을 가져갈 수 있다.
+   */
+  await expectReject('살아있는 재설정 토큰 두 개 거부', () => tx`
+    INSERT INTO password_resets (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'r5@example.com', ${hash64('bf')}, now() + interval '1 hour')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'r6@example.com');
+  await tx`
+    INSERT INTO password_resets (user_id, email, token_hash, expires_at, invalidated_at)
+    VALUES (${uid}, 'r6@example.com', ${hash64('ca')}, now() + interval '1 hour', now())`;
+  await expectPass('무효화된 토큰이 있으면 새 토큰 허용 (재요청)', () => tx`
+    INSERT INTO password_resets (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'r6@example.com', ${hash64('cb')}, now() + interval '1 hour')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'r7@example.com');
+  await expectReject('사용됨과 무효화를 동시에 찍으면 거부', () => tx`
+    INSERT INTO password_resets (user_id, email, token_hash, expires_at, consumed_at, invalidated_at)
+    VALUES (${uid}, 'r7@example.com', ${hash64('cc')}, now() + interval '1 hour', now(), now())`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'r8@example.com');
+  await tx`
+    INSERT INTO password_resets (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'r8@example.com', ${hash64('cd')}, now() + interval '1 hour')`;
+  await tx`DELETE FROM users WHERE id = ${uid}`;
+  const [left] = await tx`SELECT count(*)::int AS n FROM password_resets WHERE user_id = ${uid}`;
+  if (left.n === 0) ok('계정 삭제 시 재설정 토큰도 삭제 (CASCADE)');
+  else bad('계정 삭제 시 재설정 토큰도 삭제 (CASCADE)', `남은 토큰 ${left.n}개`);
+});
+await scenario(async (tx) => {
+  // 요청 IP 는 선택이다 (프록시 헤더가 없을 수 있고, IP 는 개인정보다)
+  const uid = await makeEmailUser(tx, 'r9@example.com');
+  await expectPass('요청 IP 없이도 발급 가능', () => tx`
+    INSERT INTO password_resets (user_id, email, token_hash, expires_at, requested_ip)
+    VALUES (${uid}, 'r9@example.com', ${hash64('ce')}, now() + interval '1 hour', NULL)`);
+});
+
 console.log('\n── 3. CHECK 제약');
 await scenario(async (tx, ids) => {
   await expectReject('금액 0 이하 거부', () => insertExpense(tx, ids.tripId, ids.a, 0));

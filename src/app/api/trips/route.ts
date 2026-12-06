@@ -1,7 +1,7 @@
 import { todayInSeoul } from '@/lib/dates';
 import { handler, json } from '@/lib/errors';
 import { createTripSchema, parseBody } from '@/lib/validators';
-import { requireMember, requireUser } from '@/server/auth';
+import { requireMember, requireUser, requireVerifiedUser } from '@/server/auth';
 import { createSession } from '@/server/repo/drinks';
 import { createTrip, listMyTrips } from '@/server/repo/trips';
 
@@ -13,7 +13,11 @@ export const GET = handler(async () => {
 });
 
 export const POST = handler(async (req: Request) => {
-  const user = await requireUser();
+  /**
+   * **이메일 확인 전에는 여행을 만들 수 없다** (운영자 결정 — `assertEmailVerified`).
+   * 카카오로만 쓰는 계정은 이메일이 없어서 이 검사를 그냥 지난다.
+   */
+  const user = await requireVerifiedUser();
   const body = await parseBody(req, createTripSchema);
   const kind = body.kind ?? 'trip';
 

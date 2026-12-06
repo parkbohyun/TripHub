@@ -15,7 +15,7 @@
  * 5. **본문에 비밀을 쓰지 않는다.** 확인 링크 자체가 비밀이라 그 외에는 아무것도
  *    넣지 않는다 — 비밀번호·계정 상태·다른 주소를 적지 않는다.
  */
-import { expiryLabel } from '@/lib/email-token';
+import { expiryLabel, RESET_TTL_MS } from '@/lib/email-token';
 import type { MailMessage } from './postmark';
 
 /** HTML 에 넣기 전에 반드시 통과시킨다 */
@@ -128,5 +128,84 @@ export function verificationMail(input: VerificationMailInput): Omit<MailMessage
     text,
     html,
     tag: 'triphub-verify',
+  };
+}
+
+export interface ResetMailInput {
+  nickname: string;
+  /** 재설정 페이지 전체 주소 (토큰 포함) */
+  url: string;
+}
+
+/**
+ * 비밀번호 재설정.
+ *
+ * ## 확인 메일과 **다르게** 써야 하는 것
+ *
+ * 이 메일은 받는 사람이 **요청하지 않았을 수도 있다.** 누군가 그 주소를 넣고
+ * "비밀번호 찾기" 를 눌렀을 수 있고, 그때 이 메일은 불안을 만든다. 그래서:
+ *
+ * 1. **무엇이 아직 일어나지 않았는지 먼저 말한다** — "링크를 누르지 않으면
+ *    비밀번호는 그대로입니다". 이게 가장 중요한 한 줄이다. 대부분의 재설정 메일이
+ *    "요청하지 않았다면 무시하세요" 로 끝내는데, 그건 **지금 안전한지**를 말해주지 않는다.
+ * 2. **결과를 미리 알린다** — 바꾸면 모든 기기에서 로그아웃된다. 누른 뒤에 알게 되면
+ *    "왜 다 로그아웃됐지" 가 된다.
+ * 3. 유효기간을 적는다 (1시간). 확인 메일보다 짧은 이유가 사용자에게는 보이지
+ *    않으므로 숫자만 분명히 적는다.
+ */
+export function passwordResetMail(input: ResetMailInput): Omit<MailMessage, 'to'> {
+  const name = input.nickname.trim() || '회원';
+  const ttl = expiryLabel(RESET_TTL_MS / 3600000);
+
+  const text = [
+    `${name}님, 비밀번호를 다시 정하실 수 있습니다.`,
+    '',
+    '아래 주소를 열면 새 비밀번호를 정하는 화면이 나옵니다.',
+    input.url,
+    '',
+    `이 링크는 ${ttl} 동안만 유효하고 한 번만 쓸 수 있습니다.`,
+    '비밀번호를 바꾸면 로그인된 모든 기기에서 로그아웃됩니다.',
+    '',
+    '본인이 요청하지 않았다면 이 메일을 지우셔도 됩니다 —',
+    '링크를 누르지 않으면 비밀번호는 그대로이고, 아무것도 바뀌지 않습니다.',
+    '',
+    '— TripHub',
+  ].join('\n');
+
+  const html = shell(
+    [
+      '<p style="margin:0 0 6px;font-size:28px;">🔑</p>',
+      `<p style="margin:0 0 18px;font-size:17px;font-weight:700;">${escapeHtml(name)}님, 비밀번호를 다시 정하세요</p>`,
+      '<p style="margin:0 0 22px;color:#44403c;">',
+      '아래 버튼을 누르면 새 비밀번호를 정하는 화면이 나옵니다.',
+      '</p>',
+      `<p style="margin:0 0 22px;">${button(input.url, '비밀번호 다시 정하기')}</p>`,
+      '<p style="margin:0 0 6px;color:#78716c;font-size:13px;">버튼이 눌리지 않으면 이 주소를 복사해 주세요</p>',
+      '<p style="margin:0 0 22px;padding:10px 12px;background:#f5f5f4;border-radius:10px;',
+      'word-break:break-all;font-size:12px;color:#44403c;">',
+      escapeHtml(input.url),
+      '</p>',
+      '<p style="margin:0 0 10px;padding-top:18px;border-top:1px solid #e7e5e4;color:#78716c;font-size:13px;">',
+      `이 링크는 <strong>${escapeHtml(ttl)}</strong> 동안만 유효하고 한 번만 쓸 수 있습니다.`,
+      '</p>',
+      '<p style="margin:0 0 18px;color:#78716c;font-size:13px;">',
+      '비밀번호를 바꾸면 <strong>로그인된 모든 기기에서 로그아웃</strong>됩니다.',
+      '</p>',
+      /*
+        요청하지 않은 사람이 읽을 가능성이 높은 문단이다. "무시하세요" 로 끝내지 않고
+        **지금 안전하다**는 사실을 적는다.
+      */
+      '<p style="margin:0;padding:12px 14px;background:#f5f5f4;border-radius:10px;color:#44403c;font-size:13px;">',
+      '본인이 요청하지 않으셨다면 이 메일을 지우셔도 됩니다. ',
+      '<strong>링크를 누르지 않으면 비밀번호는 그대로이고, 아무것도 바뀌지 않습니다.</strong>',
+      '</p>',
+    ].join(''),
+  );
+
+  return {
+    subject: '[TripHub] 비밀번호 재설정',
+    text,
+    html,
+    tag: 'triphub-password-reset',
   };
 }

@@ -13,18 +13,18 @@ interface Status {
 }
 
 /**
- * 미확인 이메일 안내 — **막지 않고 알린다.**
+ * 미확인 이메일 안내 — **잠긴 이유를 설명하는 자리.**
  *
- * 확인을 로그인 조건으로 걸지 않기로 했으므로(`0014`), 남은 수단은 이 배너다.
- * 그래서 두 가지를 동시에 지켜야 한다:
+ * `0014` 때는 "막지 않고 알리기만" 하는 배너였고 접을 수 있었다. 운영자가
+ * **"인증 전에는 여행 만들기 같은 기능을 못 쓰게 해 달라"** 고 결정하면서
+ * (`assertEmailVerified`) 성격이 바뀌었다 — 이제 쓰기가 실제로 막히고, 이 배너가
+ * 그 이유를 알 수 있는 유일한 자리다. 그래서 `gating` 일 때는 접히지 않는다.
  *
- * 1. **눈에 보여야 한다.** 안 보이면 아무도 확인하지 않고, 확인을 전제로 하는
- *    기능(비밀번호 재설정)을 나중에 붙일 수 없다.
- * 2. **길을 막아서는 안 된다.** 홈 화면 맨 위에 닫을 수 없는 경고를 띄우면 앱을
- *    쓸 때마다 밀어내야 하는 장애물이 된다.
- *
- * 그래서 **접을 수 있게** 두되 접은 상태를 저장하지 않는다. 다음에 들어오면 다시
- * 보인다 — 영구히 숨길 수 있게 하면 1번이 무너지고, 못 숨기게 하면 2번이 무너진다.
+ * 지켜야 하는 것:
+ * 1. **무엇이 막혔는지 구체적으로** 적는다. "제한됩니다" 만 쓰면 눌러보고 나서야 안다.
+ * 2. **볼 수는 있다**는 것도 적는다 — 초대받아 들어온 사람이 아무것도 못 한다고
+ *    오해하지 않게.
+ * 3. **빠져나오는 길**(다시 보내기)이 같은 자리에 있어야 한다.
  *
  * ## 왜 클라이언트에서 상태를 가져오는가
  *
@@ -35,8 +35,18 @@ interface Status {
 export function VerifyEmailNotice({
   /** 가입 직후 넘어온 발송 결과 (`?mail=sent|failed`) — 첫 문구를 정한다 */
   initialMail,
+  /**
+   * **확인 전에는 기능이 막혀 있다**는 사실을 함께 알릴지 (기본: 알린다).
+   *
+   * 처음에는 "막지 않고 알리기만" 하는 배너였고 접을 수 있었다. 운영자가 "인증 전에는
+   * 여행 만들기 같은 기능을 못 쓰게 해 달라" 고 결정하면서 성격이 바뀌었다 —
+   * 이제 이 배너는 **잠긴 이유를 설명하는 유일한 자리**다. 그래서 접을 수 없다:
+   * 접어서 숨길 수 있으면 "왜 안 되는지" 를 알 방법이 사라진다.
+   */
+  gating = true,
 }: {
   initialMail?: 'sent' | 'failed';
+  gating?: boolean;
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -90,7 +100,9 @@ export function VerifyEmailNotice({
       ? '확인 메일을 보내지 못했습니다'
       : initialMail === 'sent'
         ? '확인 메일을 보냈습니다'
-        : '이메일 확인이 남아 있습니다';
+        : gating
+          ? '이메일 확인이 필요합니다'
+          : '이메일 확인이 남아 있습니다';
 
   return (
     <section
@@ -116,6 +128,19 @@ export function VerifyEmailNotice({
             메일이 보이지 않으면 <strong className="font-medium">스팸함</strong>을 확인해 주세요.
           </p>
 
+          {/*
+            **무엇이 막혀 있는지 구체적으로 적는다.** "기능이 제한됩니다" 만 쓰면
+            무엇을 못 하는지 몰라 눌러보고 나서야 알게 된다. 반대로 **볼 수는 있다**는
+            것도 적는다 — 초대받아 들어온 사람이 아무것도 못 한다고 오해하지 않게.
+          */}
+          {gating && (
+            <p className="pt-2 text-[13px] leading-relaxed text-(--color-ink-soft)">
+              확인 전에는 <strong className="font-medium">여행·모임 만들기, 일정·지출 입력,
+              정산 표시</strong>를 할 수 없습니다. 기존 여행을 <strong className="font-medium">보는
+              것</strong>은 됩니다.
+            </p>
+          )}
+
           {result && (
             <p
               role="status"
@@ -139,12 +164,14 @@ export function VerifyEmailNotice({
               {status.canSend ? '다시 보내기' : '잠시 후 가능'}
             </Button>
             {/*
-              접은 상태를 **저장하지 않는다.** 영구히 숨길 수 있으면 아무도 확인하지
-              않게 되고, 못 숨기게 하면 매번 밀어내야 하는 장애물이 된다.
+              **잠금 안내일 때는 접을 수 없다.** 접어서 숨길 수 있으면 "왜 여행을
+              못 만드는지" 를 알 방법이 사라진다. 막지 않던 때는 접을 수 있었다.
             */}
-            <Button size="sm" variant="ghost" onClick={() => setHidden(true)}>
-              나중에
-            </Button>
+            {!gating && (
+              <Button size="sm" variant="ghost" onClick={() => setHidden(true)}>
+                나중에
+              </Button>
+            )}
           </div>
 
           {!status.mailerEnabled && (

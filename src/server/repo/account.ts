@@ -3,6 +3,7 @@ import { db } from '@/db';
 import {
   emailVerifications,
   notificationPrefs,
+  passwordResets,
   pushSubscriptions,
   tripMembers,
   trips,
@@ -249,6 +250,16 @@ export async function deleteAccount(userId: string): Promise<{ deletedTrips: num
      * "지웠다" 는 약속은 그것까지 포함한다 (`email` 을 비우는 것과 같은 이유다).
      */
     await tx.delete(emailVerifications).where(eq(emailVerifications.userId, userId));
+
+    /**
+     * 3-2) 비밀번호 재설정 토큰도 지운다 (0015).
+     *
+     * 남겨 두면 탈퇴 직전에 요청한 재설정 링크가 살아 있고, 그걸로 **탈퇴한 계정에
+     * 비밀번호를 다시 심을 수 있다** — `password_hash` 를 비워 로그인을 끊은 것이
+     * 되돌려진다. 토큰 행에 이메일 주소가 들어 있는 것도 `email_verifications`
+     * 와 같은 이유로 삭제 대상이다.
+     */
+    await tx.delete(passwordResets).where(eq(passwordResets.userId, userId));
 
     /**
      * 4) 개인정보를 지우고 로그인을 끊는다.

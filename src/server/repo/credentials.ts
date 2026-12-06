@@ -18,10 +18,11 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { sql as raw } from 'drizzle-orm';
 import { db } from '@/db';
 import { users } from '@/db/schema';
+import { assertUsablePassword, normalizeEmail } from '@/lib/account-policy';
 import { badRequest, conflict, isUniqueViolation, notFound } from '@/lib/errors';
 import { hashPassword, verifyPassword } from '@/lib/password-hash';
-import { MAX_LENGTH, MIN_LENGTH, passwordStrength } from '@/lib/password-strength';
 import { invalidateVerifications } from './email-verification';
+import { invalidateResets } from './password-reset';
 
 /**
  * 이메일이 없을 때 비교에 쓰는 더미 해시.
@@ -36,28 +37,6 @@ const dummyHash = hashPassword(
   // 길이만 실제 비밀번호 범위에 맞춘 무작위 문자열
   Array.from({ length: 24 }, () => Math.random().toString(36).slice(2, 3)).join(''),
 );
-
-/** 저장·조회에 쓰는 정규형. DB CHECK 가 소문자를 강제하므로 여기서 맞춰 둔다. */
-export function normalizeEmail(input: string): string {
-  return input.trim().toLowerCase();
-}
-
-/**
- * 비밀번호가 받아들일 수 있는 값인지. **클라이언트 판정을 믿지 않는다** —
- * 강도 표시기는 같은 함수를 쓰지만 그건 안내이고, 거부는 서버가 다시 한다.
- */
-export function assertUsablePassword(password: string, email?: string): void {
-  if (password.length < MIN_LENGTH) {
-    throw badRequest(`비밀번호는 ${MIN_LENGTH}자 이상이어야 합니다`);
-  }
-  if (password.length > MAX_LENGTH) {
-    throw badRequest(`비밀번호는 ${MAX_LENGTH}자까지 쓸 수 있습니다`);
-  }
-  // `blocked` 만 거부한다. 약한 것은 막지 않는다 —
-  // 전부 막으면 기억 못 하는 비밀번호를 만들고 결국 어딘가에 적어둔다.
-  const strength = passwordStrength(password, email);
-  if (strength.blocked) throw badRequest(strength.hint);
-}
 
 export interface SignupInput {
   email: string;
@@ -217,6 +196,14 @@ export async function setPassword(
 
       if (!updated) throw notFound('계정을 찾을 수 없습니다');
       if (emailChanged) await invalidateVerifications(tx, userId);
+      /**
+       * **살아있는 재설정 링크를 죽인다** (0015). 비밀번호를 여기서 바꿨는데 옛
+       * 재설정 링크가 남아 있으면 이런 일이 생긴다: 공격자가 재설정을 요청해 둔다 →
+       * 주인이 눈치채고 설정에서 비밀번호를 바꾼다 → **공격자의 링크가 아직
+       * 살아 있어서** 그걸로 다시 바꿔 계정을 가져간다. 주인의 조치를 무력화하는
+       * 경로라서, 이메일이 바뀌었는지와 무관하게 **항상** 지운다.
+       */
+      await invalidateResets(tx, userId);
       return updated;
     });
 

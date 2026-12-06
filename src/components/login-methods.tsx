@@ -128,11 +128,17 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
             잊는 순간 들어올 방법이 없다. 반대로 카카오만 있으면 아무 문제가 없다
             (카카오가 계정 복구를 해 준다) — 그때는 조용히 둔다.
           */}
-          {methods.password && !methods.kakao && (
+          {/*
+            **경고의 조건이 바뀌었다** (0015). 전에는 "비밀번호만 있으면 잊으면 끝"
+            이었지만 이제 재설정이 있다 — 단 **확인된 주소**에만 보낸다. 그래서
+            위험한 조합은 "비밀번호만 + 주소 미확인" 하나로 좁아졌다.
+            확인까지 끝낸 사람에게 같은 경고를 계속 띄우면 그건 거짓이 된다.
+          */}
+          {methods.password && !methods.kakao && !methods.emailVerified && (
             <p className="rounded-(--radius-control) bg-(--color-minus)/10 px-3.5 py-2.5 text-[12px] leading-relaxed text-(--color-minus)">
-              지금은 <strong>비밀번호만</strong> 로그인 수단입니다. 재설정 메일이 아직 없어
-              잊으면 들어올 방법이 없습니다 — <strong>카카오를 연결</strong>해 두시면 그걸로
-              다시 들어올 수 있습니다.
+              지금은 <strong>비밀번호만</strong> 로그인 수단이고 <strong>이메일이 미확인</strong>
+              입니다. 이 상태에서는 비밀번호를 잊으면 들어올 방법이 없습니다 — 위에서{' '}
+              <strong>이메일을 확인</strong>하거나 <strong>카카오를 연결</strong>해 두세요.
             </p>
           )}
 
@@ -238,8 +244,8 @@ function VerifyRow({
       )}
       {!verified && !result && (
         <p className="px-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
-          확인하지 않아도 지금처럼 쓸 수 있습니다. 다만 나중에 비밀번호 재설정을 쓰려면
-          확인된 주소가 필요합니다.
+          확인하지 않아도 지금처럼 쓸 수 있습니다. 다만 <strong>비밀번호 재설정</strong>은
+          확인된 주소에만 보낼 수 있습니다.
         </p>
       )}
     </>

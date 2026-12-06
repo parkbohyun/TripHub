@@ -13,6 +13,7 @@ import {
   Money,
 } from '@/components/ui';
 import { enqueue, newRequestId } from '@/lib/offline-queue';
+import { isEvenPayment, splitPaymentEvenly } from '@/lib/settlement';
 import { Sheet } from '../plan/plan-board';
 
 interface Member {
@@ -311,7 +312,6 @@ function ExpenseSheet({
   );
   const [title, setTitle] = useState(expense?.title ?? '');
   const [category, setCategory] = useState(expense?.category ?? 'food');
-  const [payer, setPayer] = useState(expense?.payerUserId ?? myUserId);
   const [selected, setSelected] = useState<string[]>(
     expense ? expense.shares.map((s) => s.userId) : active.map((m) => m.userId),
   );
@@ -321,10 +321,35 @@ function ExpenseSheet({
   const [queued, setQueued] = useState<string | null>(null);
 
   /**
-   * 나눠 결제 — **기본은 꺼져 있다.** 결제자 한 명인 지출이 압도적으로 많고, 금액 칸이
-   * 사람마다 깔리면 흔한 경우가 느려진다. 기존 지출이 이미 나눠 결제였으면 켠 상태로 연다.
+   * 결제 입력 방식 — **두 가지만** 둔다.
+   *
+   * - `names` **이름 선택**: 같이 낸 사람을 고르면 총액을 똑같이 나눈다. 한 명만
+   *   고르면 그 사람이 전액 — 지금까지의 "한 명이 결제" 와 같은 동작이고 누르는
+   *   횟수도 같다. 흔한 경우가 느려지지 않는다.
+   * - `amounts` **금액 입력**: 누가 얼마 냈는지 적는다. 금액이 실제로 다를 때만 필요하다.
+   *
+   * 전에는 "한 명이 결제 / 나눠 결제" 였는데, 여럿이 낸 경우에 **항상 금액을
+   * 적어야 했다.** 실제로 흔한 것은 "이 둘이 같이 냈어" 이고 그때 금액 칸을 채우게
+   * 하면 사용자가 **나눗셈을 대신** 하게 된다 (사용자 지적).
    */
-  const [splitPay, setSplitPay] = useState((expense?.payers.length ?? 1) > 1);
+  const [payMode, setPayMode] = useState<'names' | 'amounts'>(() => {
+    const payers = expense?.payers ?? [];
+    if (payers.length === 0) return 'names';
+    /**
+     * 저장된 금액만 보고 방식을 되살린다 — **DB 에 방식을 저장하지 않는다.**
+     * 컬럼을 두면 금액과 어긋날 수 있는 값이 하나 더 생기고, 어긋났을 때 어느 쪽이
+     * 참인지 정할 근거가 없다. 판정이 틀려도 손해가 없다(`isEvenPayment` 주석).
+     */
+    return isEvenPayment(payers, expense!.amount) ? 'names' : 'amounts';
+  });
+
+  /** 이름 선택 방식에서 고른 결제자. 한 명이 기본이고 그게 대부분이다. */
+  const [payerIds, setPayerIds] = useState<string[]>(() => {
+    const payers = expense?.payers ?? [];
+    if (payers.length > 0) return payers.map((p) => p.userId);
+    return [expense?.payerUserId ?? myUserId];
+  });
+
   /** 사람별 낸 금액. 문자열로 들고 있다 — 지우는 중의 빈 칸을 0 으로 바꾸면 커서가 튄다. */
   const [paidText, setPaidText] = useState<Record<string, string>>(() =>
     Object.fromEntries((expense?.payers ?? []).map((p) => [p.userId, String(p.paidAmount)])),
@@ -334,20 +359,70 @@ function ExpenseSheet({
   const perPerson = selected.length > 0 ? Math.floor(amount / selected.length) : 0;
   const remainder = selected.length > 0 ? amount - perPerson * selected.length : 0;
 
-  /** 나눠 결제에서 실제로 금액이 들어간 사람만 결제자다 */
-  const payerEntries = Object.entries(paidText)
+  /** 금액 입력 방식에서 실제로 금액이 들어간 사람만 결제자다 */
+  const typedPayers = Object.entries(paidText)
     .map(([userId, text]) => ({ userId, paidAmount: Number(text.replace(/[^\d]/g, '')) || 0 }))
     .filter((p) => p.paidAmount > 0);
-  const paidSum = payerEntries.reduce((s, p) => s + p.paidAmount, 0);
+  const paidSum = typedPayers.reduce((s, p) => s + p.paidAmount, 0);
   /** 총액과의 차이 — 양수면 덜 넣은 것, 음수면 더 넣은 것 */
   const paidGap = amount - paidSum;
-  const payersValid = splitPay ? payerEntries.length > 0 && paidGap === 0 : true;
+
+  /**
+   * 이름 선택 방식의 결제 금액. **총액이 인원보다 작으면 나눌 수 없다**
+   * (0원 결제자가 생기고 서버가 거부한다) — 그때는 `null` 로 두고 저장을 막는다.
+   */
+  const evenPayers = (() => {
+    if (payMode !== 'names' || amount <= 0 || payerIds.length === 0) return null;
+    try {
+      return splitPaymentEvenly(amount, payerIds);
+    } catch {
+      return null;
+    }
+  })();
+
+  const payersValid =
+    payMode === 'names'
+      ? payerIds.length > 0 && (amount <= 0 || evenPayers !== null)
+      : typedPayers.length > 0 && paidGap === 0;
 
   const toggle = (userId: string) =>
     setSelected((s) => (s.includes(userId) ? s.filter((x) => x !== userId) : [...s, userId]));
 
+  /**
+   * 결제자 토글. **마지막 한 명은 끌 수 없다** — 결제자가 0명인 지출은 저장할 수
+   * 없는데, 화면에서 그 상태를 만들게 하면 저장 버튼이 꺼진 이유를 찾아야 한다.
+   */
+  const togglePayer = (userId: string) =>
+    setPayerIds((ids) =>
+      ids.includes(userId)
+        ? ids.length > 1
+          ? ids.filter((x) => x !== userId)
+          : ids
+        : [...ids, userId],
+    );
+
   const setPaid = (userId: string, text: string) =>
     setPaidText((p) => ({ ...p, [userId]: text.replace(/[^\d]/g, '').slice(0, 12) }));
+
+  /**
+   * 방식을 바꿀 때 **입력한 것을 버리지 않는다.** 버리면 잘못 눌렀을 때 처음부터
+   * 다시 적어야 하고, 그래서 토글을 누르는 것 자체가 위험해진다.
+   */
+  const switchMode = (next: 'names' | 'amounts') => {
+    if (next === payMode) return;
+    if (next === 'amounts') {
+      // 이름 선택 → 금액: 균등 분배값을 채워 둔다. 한 명만 고쳐 쓰면 되게.
+      const seed = evenPayers ?? payerIds.map((userId) => ({ userId, paidAmount: 0 }));
+      setPaidText(
+        Object.fromEntries(seed.map((p) => [p.userId, p.paidAmount > 0 ? String(p.paidAmount) : ''])),
+      );
+    } else {
+      // 금액 → 이름 선택: 금액이 들어간 사람을 고른 것으로 본다
+      const ids = typedPayers.map((p) => p.userId);
+      setPayerIds(ids.length > 0 ? ids : [myUserId]);
+    }
+    setPayMode(next);
+  };
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -356,17 +431,29 @@ function ExpenseSheet({
 
     const isNew = expense === null;
     const requestId = newRequestId();
+
+    /** 두 방식의 결과를 **하나의 모양**으로 모은다 — 아래 본문이 방식을 몰라도 되게 */
+    const resolved = payMode === 'names' ? (evenPayers ?? []) : typedPayers;
+    const payerPayload =
+      resolved.length > 1
+        ? { payerUserId: resolved[0]!.userId, payers: resolved }
+        : { payerUserId: resolved[0]?.userId ?? myUserId };
+
     const body = {
       title: title.trim(),
       amount,
       category,
       /**
-       * 나눠 결제면 `payers` 를 보낸다. `payerUserId` 도 함께 보내지만 서버가 대표 결제자를
-       * **다시 계산**한다(가장 많이 낸 사람) — 둘이 어긋나도 저장 결과는 하나로 정해진다.
-       * 단일 결제면 `payers` 를 아예 넣지 않는다: 서버가 "한 명이 전액" 으로 접는다.
+       * 결제자가 **둘 이상이면** `payers` 를 보낸다. `payerUserId` 도 함께 보내지만
+       * 서버가 대표 결제자를 **다시 계산**한다(가장 많이 낸 사람) — 둘이 어긋나도
+       * 저장 결과는 하나로 정해진다. 한 명이면 `payers` 를 아예 넣지 않는다:
+       * 서버가 "한 명이 전액" 으로 접는다(행이 하나 덜 생긴다).
+       *
+       * 이름 선택 방식의 금액 계산은 **클라이언트가 하고 서버가 검증한다**
+       * (`resolvePayers` 가 합계 == 총액을 본다). 클라이언트가 틀린 수를 보내면
+       * 저장이 거부되므로, 계산이 어긋나도 **금액이 깨지지는 않는다.**
        */
-      payerUserId: splitPay ? (payerEntries[0]?.userId ?? payer) : payer,
-      ...(splitPay ? { payers: payerEntries } : {}),
+      ...payerPayload,
       splitMethod: 'equal' as const,
       participants: selected.map((userId) => ({ userId })),
       memo: memo.trim() || null,
@@ -470,43 +557,90 @@ function ExpenseSheet({
 
         <div>
           <div className="flex items-baseline justify-between pb-1.5">
-            <p className="text-[12px] font-medium text-(--color-ink-soft)">결제한 사람</p>
-            <Button
-              variant="link"
-              size="sm"
-              onClick={() => {
-                setSplitPay((on) => {
-                  // 켤 때 현재 결제자에게 전액을 미리 넣어둔다 — 빈 칸부터 시작하면
-                  // 총액을 손으로 다시 적어야 한다
-                  if (!on && amount > 0) setPaidText({ [payer]: String(amount) });
-                  return !on;
-                });
-              }}
-              className="px-1.5 py-0.5 text-[12px]"
-              aria-pressed={splitPay}
-            >
-              {splitPay ? '한 명이 결제' : '나눠 결제'}
-            </Button>
+            <p className="text-[12px] font-medium text-(--color-ink-soft)">
+              결제한 사람
+              {payMode === 'names' && payerIds.length > 1 && ` ${payerIds.length}명`}
+            </p>
+            {/*
+              **방식 두 개를 나란히 보여준다.** 전에는 토글 하나였고 라벨이 "지금
+              무엇이 아닌지" 를 가리켜서(켜져 있을 때 "한 명이 결제" 라고 쓰였다)
+              어느 상태인지 읽기 어려웠다. 지금은 선택된 쪽이 눌린 채로 보인다.
+            */}
+            <div role="group" aria-label="결제 입력 방식" className="flex gap-1">
+              <Button
+                variant="tonal"
+                size="sm"
+                selected={payMode === 'names'}
+                onClick={() => switchMode('names')}
+                className="text-[12px]"
+              >
+                이름 선택
+              </Button>
+              <Button
+                variant="tonal"
+                size="sm"
+                selected={payMode === 'amounts'}
+                onClick={() => switchMode('amounts')}
+                className="text-[12px]"
+              >
+                금액 입력
+              </Button>
+            </div>
           </div>
 
-          {!splitPay ? (
-            <div className="flex flex-wrap gap-1.5">
-              {active.map((m) => (
-                <Button
-                  key={m.userId}
-                  // 결제자는 **하나만** 고르는 자리다 — 나눠 낼 사람(여러 명)과 구분되게
-                  // 선택 시 꽉 찬 브랜드색(primary)으로 둔다
-                  variant={payer === m.userId ? 'primary' : 'tonal'}
-                  size="sm"
-                  selected={payer === m.userId}
-                  onClick={() => setPayer(m.userId)}
-                  className="text-[13px]"
-                >
-                  {m.displayName}
-                  {m.userId === myUserId ? ' (나)' : ''}
-                </Button>
-              ))}
-            </div>
+          {payMode === 'names' ? (
+            <>
+              <div className="flex flex-wrap gap-1.5">
+                {active.map((m) => (
+                  <Button
+                    key={m.userId}
+                    // 결제자는 **낸 사람**이다 — 나눠 낼 사람(아래)과 구분되게 꽉 찬 색을 쓴다
+                    variant={payerIds.includes(m.userId) ? 'primary' : 'tonal'}
+                    size="sm"
+                    selected={payerIds.includes(m.userId)}
+                    onClick={() => togglePayer(m.userId)}
+                    className="text-[13px]"
+                  >
+                    {m.displayName}
+                    {m.userId === myUserId ? ' (나)' : ''}
+                  </Button>
+                ))}
+              </div>
+
+              {/*
+                여러 명이면 **1인당 얼마로 계산됐는지 바로 적는다.** 이름만 골랐을 때
+                금액이 어떻게 들어가는지 보이지 않으면, 사용자는 "똑같이 나눠진 게
+                맞나" 를 저장 후에 확인하러 가야 한다.
+              */}
+              {payerIds.length > 1 && amount > 0 && evenPayers && (
+                <p className="px-1 pt-2 text-[12px] tnum text-(--color-ink-soft)">
+                  {payerIds.length}명이 똑같이 나눠 결제 ·{' '}
+                  {formatMinor(Math.floor(amount / payerIds.length), baseCurrency)}씩
+                  {/*
+                    나누어 떨어지지 않으면 **누군가는 1원을 더 낸 것으로 기록된다.**
+                    합계가 총액과 정확히 같아야 하므로(DB 트리거) 피할 수 없다 —
+                    숨기지 않고 몇 명이 1원씩 더 내는지 적는다. 이름까지 적지 않는
+                    이유는, 그 1원을 누가 냈는지가 사용자에게 의미가 없고 줄만 길어져서다.
+                  */}
+                  {amount % payerIds.length > 0 &&
+                    ` · ${amount % payerIds.length}명은 1${
+                      baseCurrency === 'KRW' ? '원' : ''
+                    } 더 낸 것으로 기록`}
+                </p>
+              )}
+              {payerIds.length > 1 && amount > 0 && !evenPayers && (
+                <p className="px-1 pt-2 text-[12px] text-(--color-minus)">
+                  총액이 {payerIds.length}명으로 나눌 수 없을 만큼 작습니다. 금액 입력으로
+                  바꾸거나 인원을 줄여 주세요.
+                </p>
+              )}
+              {/* 금액이 다를 때 어디로 가야 하는지 알려준다 — 안 적으면 방식을 못 찾는다 */}
+              {payerIds.length > 1 && (
+                <p className="px-1 pt-1 text-[11px] text-(--color-ink-soft)">
+                  낸 금액이 서로 다르면 <strong>금액 입력</strong>으로 바꿔 주세요.
+                </p>
+              )}
+            </>
           ) : (
             <div className="space-y-1.5">
               {active.map((m) => (

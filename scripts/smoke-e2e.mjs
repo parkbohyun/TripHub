@@ -2161,6 +2161,58 @@ try {
     });
     check('쿨다운 중 재발송은 429', tooSoon.status === 429, `status=${tooSoon.status}`);
 
+    /**
+     * **미확인 주소에는 재설정 메일을 보내지 않는다** (0015).
+     *
+     * 이 계정은 지금 미확인이다. 그런데 응답은 **확인된 계정과 똑같아야** 한다 —
+     * 다르게 답하면 "이 주소는 가입돼 있고 확인까지 끝났다" 를 알려주는 셈이다.
+     * 그래서 응답(200)이 아니라 **토큰이 생기지 않았다**는 사실로 검사한다.
+     */
+    /**
+     * ── 확인 전에는 **쓰기가 막힌다** (운영자 결정 — `assertEmailVerified`) ──
+     *
+     * `0014` 는 "막지 않고 알리기만" 이었다. 사용자가 직접 써 보고 "인증 전에는
+     * 여행 만들기 같은 기능을 못 쓰게 해 달라" 고 해서 바꿨다.
+     *
+     * 여기서 확인해야 하는 것은 **막힌다**는 사실과 **빠져나올 길은 열려 있다**는
+     * 사실 둘 다다. 후자가 막히면 사용자가 계정에 갇힌다.
+     */
+    const lockedCreate = await fetch(`${BASE}/api/trips`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: signupCookie },
+      body: JSON.stringify({ name: '잠금테스트', baseCurrency: 'KRW', roundingUnit: 1 }),
+    });
+    const lockedBody = await lockedCreate.json();
+    check('확인 전에는 여행 만들기가 403', lockedCreate.status === 403,
+      `status=${lockedCreate.status}`);
+    check('  └ 이유를 문구로 알려준다', /이메일 확인/.test(lockedBody.error ?? ''),
+      lockedBody.error ?? '');
+    const [noTrip] = await sql`SELECT count(*)::int AS n FROM trips WHERE name = '잠금테스트'`;
+    check('  └ 여행이 만들어지지 않는다', noTrip.n === 0, `${noTrip.n}건`);
+
+    /** 읽기는 막지 않는다 — 아무것도 안 보이면 무엇을 확인하라는 건지 알 수 없다 */
+    const lockedRead = await fetch(`${BASE}/api/trips`, { headers: { Cookie: signupCookie } });
+    check('  └ 읽기(목록 조회)는 막지 않는다', lockedRead.status === 200,
+      `status=${lockedRead.status}`);
+    /** 잠긴 상태에서 빠져나오는 길 — 확인 메일 재발송은 막히면 안 된다 */
+    const lockedStatus = await fetch(`${BASE}/api/me/email-verification`, {
+      headers: { Cookie: signupCookie },
+    });
+    check('  └ 확인 상태 조회는 막지 않는다 (빠져나올 길)', lockedStatus.status === 200,
+      `status=${lockedStatus.status}`);
+    /** 홈 화면이 **왜 못 만드는지** 를 적어야 한다 — 눌러보고 알게 하면 안 된다 */
+    const lockedHome = await fetch(`${BASE}/`, { headers: { Cookie: signupCookie } });
+    const lockedHomeHtml = await lockedHome.text();
+    check('  └ 홈이 만들기 잠금 이유를 적는다',
+      /이메일 확인을 끝내면 만들 수 있습니다/.test(lockedHomeHtml));
+
+    const resetUnverified = await raw('/api/auth/password-reset', { email: mail });
+    check('미확인 주소의 재설정 요청도 200 (계정 상태를 숨긴다)',
+      resetUnverified.status === 200, `status=${resetUnverified.status}`);
+    const [noReset] = await sql`
+      SELECT count(*)::int AS n FROM password_resets WHERE email = ${mail}`;
+    check('  └ 미확인 주소에는 토큰을 만들지 않는다', noReset.n === 0, `토큰 ${noReset.n}개`);
+
     const badToken = await raw('/api/auth/verify-email', { token: 'not-a-real-token-value-xyz' });
     check('없는 토큰은 404', badToken.status === 404, `status=${badToken.status}`);
 
@@ -2208,6 +2260,19 @@ try {
     const [used] = await sql`
       SELECT consumed_at FROM email_verifications WHERE token_hash = ${myHash}`;
     check('  └ 토큰이 사용 처리된다', used?.consumed_at !== null);
+
+    /**
+     * **확인이 끝나면 잠금이 풀려야 한다.** 막는 것만 검사하면 "영원히 막혀 있는"
+     * 버그를 못 잡는다 — 그게 더 나쁜 고장이다.
+     */
+    const unlocked = await fetch(`${BASE}/api/trips`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: signupCookie },
+      body: JSON.stringify({ name: '잠금해제테스트', baseCurrency: 'KRW', roundingUnit: 1 }),
+    });
+    check('확인 후에는 여행 만들기가 된다', unlocked.status === 201, `status=${unlocked.status}`);
+    const unlockedBody = await unlocked.json().catch(() => ({}));
+    if (unlockedBody.id) extraTripIds.push(unlockedBody.id);
 
     /** 같은 링크를 다시 누르면 — 할 일이 없다고 말해야 한다 (다시 받으라고 하면 안 된다) */
     const replay = await raw('/api/auth/verify-email', { token: myToken });
@@ -2341,13 +2406,166 @@ try {
       email: mail, password: newPw, nickname: '재가입', agreedToTerms: true,
     });
     check('탈퇴한 주소로 재가입 가능', reSignup.status === 201, `status=${reSignup.status}`);
+    const reCookie = (reSignup.headers.get('set-cookie') ?? '').split(';')[0];
+
+    /* ──────────────── 비밀번호 재설정 (0015) ──────────────── */
+
+    /**
+     * 재가입한 계정으로 재설정 흐름을 돌린다. 앞의 계정은 이미 탈퇴시켰고,
+     * 재설정은 **비밀번호를 바꿔 모든 세션을 끊으므로** 위의 검사들 뒤에 둬야 한다.
+     *
+     * 확인 상태는 SQL 로 직접 만든다 — 확인 경로는 위에서 이미 끝까지 검사했고,
+     * 여기서 보려는 것은 **확인된 계정에서 재설정이 되는가** 다.
+     */
+    const [resetUser] = await sql`
+      SELECT id FROM users WHERE email = ${mail} AND deleted_at IS NULL`;
+    await sql`UPDATE users SET email_verified_at = now() WHERE id = ${resetUser.id}`;
+
+    const askReset = await raw('/api/auth/password-reset', { email: mail });
+    const askBody = await askReset.json();
+    check('재설정 요청 200', askReset.status === 200, `status=${askReset.status}`);
+    /** 문구가 "가입된 주소라면" 으로 조건부여야 한다 — 단정하면 존재를 알려준다 */
+    check('  └ 가입 여부를 단정하지 않는 문구', /가입된 주소/.test(askBody.message ?? ''),
+      askBody.message ?? '');
+
+    const [reset1] = await sql`
+      SELECT token_hash FROM password_resets
+       WHERE user_id = ${resetUser.id} AND consumed_at IS NULL AND invalidated_at IS NULL`;
+    check('  └ 확인된 주소에는 토큰이 발급된다', reset1 !== undefined);
+
+    /**
+     * 쿨다운 중 다시 요청해도 **429 가 아니라 200** 이어야 한다.
+     * 429 는 "그 주소에 계정이 있다" 는 뜻이 된다 — 없는 주소는 한도에 걸릴 일이 없다.
+     */
+    const askAgain = await raw('/api/auth/password-reset', { email: mail });
+    check('쿨다운 중 재요청도 200 (429 로 존재를 알려주지 않는다)',
+      askAgain.status === 200, `status=${askAgain.status}`);
+    const [reset2] = await sql`
+      SELECT token_hash FROM password_resets
+       WHERE user_id = ${resetUser.id} AND consumed_at IS NULL AND invalidated_at IS NULL`;
+    check('  └ 토큰이 새로 발급되지는 않는다 (쿨다운)',
+      reset2?.token_hash === reset1?.token_hash);
+
+    const askUnknown = await raw('/api/auth/password-reset', {
+      email: `nosuch-${Date.now()}@triphub.invalid`,
+    });
+    check('없는 주소의 재설정 요청도 200', askUnknown.status === 200, `status=${askUnknown.status}`);
+
+    /** 우리가 아는 토큰을 심어 공개 API 로 끝까지 돌린다 (운영 코드에 뒷문을 두지 않는다) */
+    const resetToken = `smoke-${randomBytes(24).toString('base64url')}`;
+    const resetHash = createHash('sha256').update(resetToken, 'utf8').digest('hex');
+    await sql`UPDATE password_resets SET invalidated_at = now()
+               WHERE user_id = ${resetUser.id} AND consumed_at IS NULL AND invalidated_at IS NULL`;
+    await sql`INSERT INTO password_resets (user_id, email, token_hash, expires_at)
+              VALUES (${resetUser.id}, ${mail}, ${resetHash}, now() + interval '1 hour')`;
+
+    const resetPage = await fetch(`${BASE}/reset-password?token=${encodeURIComponent(resetToken)}`);
+    const resetHtml = await resetPage.text();
+    check('재설정 페이지가 열린다', resetPage.status === 200, `status=${resetPage.status}`);
+    check('  └ 새 비밀번호 입력이 있다', /비밀번호 바꾸기/.test(resetHtml));
+    /** 모든 기기 로그아웃은 **누르기 전에** 알려야 한다 */
+    check('  └ 모든 기기 로그아웃을 미리 알린다', /모든 기기/.test(resetHtml));
+
+    const deadPage = await fetch(`${BASE}/reset-password?token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`);
+    const deadHtml = await deadPage.text();
+    check('죽은 링크는 입력 전에 알려준다',
+      deadPage.status === 200 && /쓸 수 없습니다/.test(deadHtml) && !/비밀번호 바꾸기/.test(deadHtml),
+      `status=${deadPage.status}`);
+
+    /**
+     * **길이 규칙이 재설정에도 적용된다.** 가입은 10자 이상인데 재설정만 짧은 값을
+     * 받아주면, 재설정이 비밀번호 정책을 우회하는 경로가 된다.
+     *
+     * "약한 비밀번호" 는 **거부 대상이 아니다** — 전부 막으면 기억 못 하는 값을 만들고
+     * 결국 어딘가에 적어둔다(`password-strength.ts`). 등급은 안내로만 쓴다.
+     */
+    const shortReset = await raw('/api/auth/password-reset/confirm', {
+      token: resetToken, password: 'short',
+    });
+    check('재설정도 10자 미만을 거부한다', shortReset.status === 400, `status=${shortReset.status}`);
+    const [survived] = await sql`
+      SELECT consumed_at FROM password_resets WHERE token_hash = ${resetHash}`;
+    /** 거부된 요청이 **토큰을 태워버리면 안 된다** — 사용자는 다시 입력하면 되어야 한다 */
+    check('  └ 거부된 요청은 토큰을 소비하지 않는다', survived?.consumed_at === null,
+      String(survived?.consumed_at));
+
+    const resetPw = 'smoke-rjvbdlqwzx-3';
+    const didReset = await raw('/api/auth/password-reset/confirm', {
+      token: resetToken, password: resetPw,
+    });
+    const didBody = await didReset.json();
+    check('토큰으로 비밀번호를 바꾼다', didReset.status === 200, `status=${didReset.status}`);
+    check('  └ 어느 주소인지 돌려준다', didBody.email === mail, didBody.email ?? 'null');
+
+    /**
+     * **모든 기기에서 로그아웃**돼야 한다. 재설정을 하는 이유 중 하나가 "누가 내
+     * 계정에 들어왔다" 이고, 그때 다른 기기 세션이 살아 있으면 의미가 없다.
+     */
+    const afterReset = await fetch(`${BASE}/api/me`, { headers: { Cookie: reCookie } });
+    const afterResetBody = await afterReset.json();
+    check('  └ 기존 세션이 전부 끊긴다', afterResetBody.user === null,
+      afterResetBody.user ? '아직 유효' : 'null');
+
+    const newLogin = await raw('/api/auth/login', { email: mail, password: resetPw });
+    check('  └ 새 비밀번호로 로그인된다', newLogin.status === 200, `status=${newLogin.status}`);
+    const resetCookie = (newLogin.headers.get('set-cookie') ?? '').split(';')[0];
+
+    const replayReset = await raw('/api/auth/password-reset/confirm', {
+      token: resetToken, password: 'smoke-another-pw-91',
+    });
+    check('같은 재설정 토큰 재사용은 410', replayReset.status === 410, `status=${replayReset.status}`);
+
+    /**
+     * **설정에서 비밀번호를 바꾸면 살아있는 재설정 링크가 죽어야 한다.**
+     *
+     * 안 죽이면: 공격자가 재설정을 요청해 둔다 → 주인이 눈치채고 비밀번호를 바꾼다
+     * → **공격자의 링크가 아직 살아 있어서** 그걸로 다시 바꿔 계정을 가져간다.
+     * 주인이 할 수 있는 조치를 무력화하는 경로다.
+     */
+    const pendingToken = `smoke-${randomBytes(24).toString('base64url')}`;
+    const pendingHash = createHash('sha256').update(pendingToken, 'utf8').digest('hex');
+    await sql`INSERT INTO password_resets (user_id, email, token_hash, expires_at)
+              VALUES (${resetUser.id}, ${mail}, ${pendingHash}, now() + interval '1 hour')`;
+    const selfChange = await fetch(`${BASE}/api/me/password`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: resetCookie },
+      body: JSON.stringify({ password: 'smoke-pwchange-7731', currentPassword: resetPw }),
+    });
+    check('설정에서 비밀번호 변경 200', selfChange.status === 200, `status=${selfChange.status}`);
+    const [killed] = await sql`
+      SELECT invalidated_at FROM password_resets WHERE token_hash = ${pendingHash}`;
+    check('  └ 대기 중인 재설정 링크가 무효화된다', killed?.invalidated_at !== null,
+      String(killed?.invalidated_at));
+    const useKilled = await raw('/api/auth/password-reset/confirm', {
+      token: pendingToken, password: 'smoke-takeover-4412',
+    });
+    check('  └ 그 링크로는 비밀번호를 바꿀 수 없다', useKilled.status === 410,
+      `status=${useKilled.status}`);
+
+    const forgotPage = await fetch(`${BASE}/forgot-password`);
+    const forgotHtml = await forgotPage.text();
+    check('비밀번호 찾기 화면이 열린다', forgotPage.status === 200, `status=${forgotPage.status}`);
+    /** 확인된 주소만 받는다는 조건을 **누르기 전에** 적어야 한다 */
+    check('  └ 확인된 주소만 가능하다고 미리 알린다',
+      /확인을 끝낸 주소/.test(forgotHtml) || /확인된 주소/.test(forgotHtml));
+    check('  └ 카카오 가입자를 위한 안내가 있다', /카카오로 시작하셨다면/.test(forgotHtml));
 
     const signupPage = await fetch(`${BASE}/signup`);
     const signupHtml = await signupPage.text();
     check('가입 화면이 열린다 (비로그인)', signupPage.status === 200);
-    /** 재설정 메일이 없다는 사실을 **가입 화면에서** 알려야 한다 */
-    check('  └ 재설정 메일이 없다고 미리 알린다', /재설정 메일/.test(signupHtml));
+    /**
+     * **복구의 전제 조건을 가입 화면에서 알려야 한다.**
+     *
+     * 전에는 "재설정 메일이 없다" 를 알렸고 그게 사실이었다(`0013`). 이제는 있지만
+     * **확인된 주소에만** 보낸다(`0015`) — 확인 메일을 미뤄 둔 사람이 비밀번호를
+     * 잊은 뒤에 알게 되면 늦는다. 그래서 검사 대상이 "없다는 안내" 에서
+     * "확인이 필요하다는 안내" 로 바뀌었다.
+     */
+    check('  └ 확인 메일을 열어야 한다고 미리 알린다', /확인 메일을 꼭 열어/.test(signupHtml));
+    check('  └ 재설정이 확인된 주소에만 간다고 알린다', /확인된 주소에만/.test(signupHtml));
     check('  └ 복구 경로(카카오 연결)를 안내한다', /카카오 연결/.test(signupHtml));
+    /** 입력 전에 "이 주소로 확인 메일이 간다" 를 알려야 한다 (아무 주소나 적지 않게) */
+    check('  └ 이메일 칸에 확인 메일 발송을 적는다', /확인 메일<\/strong>이 갑니다/.test(signupHtml));
 
     const loginPage = await fetch(`${BASE}/login`);
     const loginHtml = await loginPage.text();
@@ -2479,7 +2697,12 @@ try {
       (SELECT count(*) FROM email_verifications e
          WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = e.user_id))::int orphan_verifications,
       (SELECT count(*) FROM email_verifications
-        WHERE email LIKE 'smoke-%@triphub.invalid')::int smoke_verifications`;
+        WHERE email LIKE 'smoke-%@triphub.invalid')::int smoke_verifications,
+      -- 재설정 토큰도 같다 (0015) — 계정이 사라졌는데 남으면 지웠다고 한 주소가 남는다
+      (SELECT count(*) FROM password_resets p
+         WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p.user_id))::int orphan_resets,
+      (SELECT count(*) FROM password_resets
+        WHERE email LIKE 'smoke-%@triphub.invalid')::int smoke_resets`;
 
   const clean = Object.values(residue).every((v) => v === 0);
   check(

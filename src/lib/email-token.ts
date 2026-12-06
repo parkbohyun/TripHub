@@ -46,6 +46,18 @@ export const RESEND_COOLDOWN_MS = 60 * 1000;
 export const MAX_SENDS_PER_DAY = 5;
 export const SEND_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * 비밀번호 재설정 링크의 유효기간 — **1시간.** 확인 메일(24시간)보다 짧다.
+ *
+ * 둘의 힘이 다르다: 확인 링크는 "이 주소가 내 것" 을 말할 뿐이지만, 재설정 링크는
+ * **계정 자체를 넘긴다.** 메일함이 열려 있는 시간, 전달된 메일이 돌아다니는 시간,
+ * 공용 PC 에 로그인된 메일 계정 — 노출 창을 짧게 두는 것이 그대로 이득이다.
+ *
+ * 1시간으로 잡은 이유: 비밀번호를 잊은 사람은 **지금 들어가려는 중**이라 메일을 바로
+ * 연다. 24시간이 필요한 상황이 떠오르지 않고, 만료되면 화면에서 바로 다시 받을 수 있다.
+ */
+export const RESET_TTL_MS = 60 * 60 * 1000;
+
 /** 새 토큰. 메일 링크에 들어가는 **원본**이고, 이 값은 저장하지 않는다. */
 export function newToken(): string {
   return randomBytes(TOKEN_BYTES).toString('base64url');
@@ -112,17 +124,26 @@ export function tokenState(row: TokenRow, now: Date = new Date()): TokenState {
   return 'live';
 }
 
-/** 지금 다시 보낼 수 있는가. 못 보내면 **언제부터 되는지**를 함께 돌려준다. */
+/**
+ * 지금 다시 보낼 수 있는가. 못 보내면 **언제부터 되는지**를 함께 돌려준다.
+ *
+ * 한도를 인자로 받는 이유: 확인 메일과 재설정 메일이 **같은 규칙을 쓰지만 같은 상수를
+ * 쓸 이유는 없다.** 기본값은 확인 메일 기준이라 기존 호출부는 그대로 동작한다.
+ */
 export function resendGate(
   last: { sentAt: Date | null; sentInWindow: number },
   now: Date = new Date(),
+  limits: { cooldownMs: number; maxInWindow: number } = {
+    cooldownMs: RESEND_COOLDOWN_MS,
+    maxInWindow: MAX_SENDS_PER_DAY,
+  },
 ): { allowed: true } | { allowed: false; retryAt: Date | null; reason: 'cooldown' | 'quota' } {
-  if (last.sentInWindow >= MAX_SENDS_PER_DAY) {
+  if (last.sentInWindow >= limits.maxInWindow) {
     // 하루 한도는 "언제" 를 말해주기 어렵다 (창이 미끄러진다) — null 로 두고 화면이 하루로 안내한다
     return { allowed: false, retryAt: null, reason: 'quota' };
   }
   if (last.sentAt) {
-    const next = last.sentAt.getTime() + RESEND_COOLDOWN_MS;
+    const next = last.sentAt.getTime() + limits.cooldownMs;
     if (next > now.getTime()) {
       return { allowed: false, retryAt: new Date(next), reason: 'cooldown' };
     }

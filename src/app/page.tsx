@@ -83,7 +83,14 @@ export default async function Home() {
       )}
 
       <div className="pt-4">
-        <NewTripButton defaultName={user.nickname} />
+        <NewTripButton
+          defaultName={user.nickname}
+          /**
+           * 이메일 확인 전에는 **누를 수 없는 상태로 보여준다.** 서버도 403 으로
+           * 막지만(`assertEmailVerified`), 폼을 다 채운 뒤 거부되면 입력을 날린다.
+           */
+          locked={Boolean(user.email) && !user.emailVerified}
+        />
       </div>
 
       <div className="pt-4">

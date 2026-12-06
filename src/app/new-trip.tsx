@@ -63,7 +63,18 @@ const PICK_HINT: Record<TripKind, { title: string; hint: string }> = {
   },
 };
 
-export function NewTripButton({ defaultName }: { defaultName: string }) {
+export function NewTripButton({
+  defaultName,
+  /**
+   * 이메일 확인 전이면 **만들기 자체를 열지 않는다** (서버도 403 으로 막는다 —
+   * `assertEmailVerified`). 버튼을 눌러 폼을 다 채운 뒤 저장에서 거부되면,
+   * 사용자는 입력을 전부 날리고 나서야 이유를 알게 된다.
+   */
+  locked = false,
+}: {
+  defaultName: string;
+  locked?: boolean;
+}) {
   const router = useRouter();
   /**
    * `null` = 닫힘, `'pick'` = 무엇을 만들지 고르는 중, 그 외 = 그 종류의 폼.
@@ -152,6 +163,20 @@ export function NewTripButton({ defaultName }: { defaultName: string }) {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (locked) {
+    return (
+      <div className="space-y-2">
+        <Button variant="primary" size="lg" block disabled>
+          + 만들기
+        </Button>
+        {/* 왜 못 누르는지와 **무엇을 하면 되는지**를 버튼 바로 아래에 둔다 */}
+        <p className="text-center text-[12px] leading-relaxed text-(--color-ink-soft)">
+          이메일 확인을 끝내면 만들 수 있습니다. 위의 확인 안내를 따라 주세요.
+        </p>
+      </div>
+    );
   }
 
   if (step === 'closed') {

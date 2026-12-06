@@ -81,6 +81,44 @@ export async function requireUser(): Promise<CurrentUser> {
   return user;
 }
 
+/**
+ * 403 응답의 **문구를 한 곳에 둔다.** 화면이 이 문구로 "확인 화면으로 보내기" 를
+ * 판단하므로(`fetch` 응답의 `error`), 라우트마다 다르게 쓰면 어떤 곳에서는 안내가
+ * 안 뜬다.
+ */
+export const EMAIL_VERIFY_REQUIRED = '이메일 확인이 필요합니다';
+
+/**
+ * **이메일 확인을 끝낸 계정인가** — 끝내지 않았으면 쓰기 동작을 막는다 (0014/0015).
+ *
+ * ## 왜 막는 쪽으로 바꿨나
+ *
+ * `0014` 는 "확인은 로그인 조건이 아니다" 였다(부드러운 게이트). 배너로만 알리고
+ * 전부 쓸 수 있게 뒀는데, **사용자가 직접 써 보고 "인증 전에는 여행 만들기 같은
+ * 기능을 못 쓰게 해 달라" 고 요청**했다. 운영자의 결정이므로 막는다.
+ *
+ * ## 다만 **막는 범위를 좁힌다** — 아래 셋은 그대로 둔다
+ *
+ * 1. **읽기.** 초대받아 들어온 사람이 여행 내용을 볼 수는 있어야 한다. 아무것도
+ *    안 보이면 무엇을 확인하라는 건지 알 수 없다.
+ * 2. **카카오로만 쓰는 계정.** 이메일이 **없다** — 확인할 주소가 없으므로 영원히
+ *    막히게 된다. `user.email` 이 있을 때만 검사한다.
+ * 3. **계정 관리 경로.** 확인 메일 재발송·비밀번호·로그아웃·탈퇴는 막지 않는다 —
+ *    막으면 잠긴 상태에서 빠져나올 방법이 사라진다.
+ */
+export function assertEmailVerified(user: CurrentUser): void {
+  if (user.email && !user.emailVerified) {
+    throw forbidden(EMAIL_VERIFY_REQUIRED);
+  }
+}
+
+/** 로그인 + 이메일 확인까지 요구한다. 쓰기 경로의 입구에서 쓴다. */
+export async function requireVerifiedUser(): Promise<CurrentUser> {
+  const user = await requireUser();
+  assertEmailVerified(user);
+  return user;
+}
+
 /* ────────────────────────── 여행 권한 ────────────────────────── */
 
 export type Role = 'owner' | 'editor' | 'viewer';
@@ -105,6 +143,19 @@ export const requireMember = cache(async function requireMember(
   min: Role = 'viewer',
 ): Promise<TripContext> {
   const user = await requireUser();
+
+  /**
+   * **쓰기 권한을 요구하는 호출에서만 이메일 확인을 본다.**
+   *
+   * `min` 이 `viewer` 면 조회다 — 거기서 막으면 초대받은 사람이 여행을 열지도 못한다.
+   * `editor`·`owner` 를 요구하는 호출은 전부 변경 작업이고, 이 한 곳을 지나므로
+   * 라우트 51개를 각각 손대지 않아도 된다.
+   *
+   * 예외 둘은 `viewer` 로도 쓰기를 한다 — 정산 "보냈다/받았다" 표시
+   * (`api/settlements/[sid]/*`). 그쪽은 라우트에서 직접 `requireVerifiedUser()` 를
+   * 부른다. 여기서 메서드를 볼 수 없어서(요청 객체가 없다) 그게 유일한 방법이다.
+   */
+  if (min !== 'viewer') assertEmailVerified(user);
 
   const [row] = await db
     .select({ role: tripMembers.role, displayName: tripMembers.displayName })

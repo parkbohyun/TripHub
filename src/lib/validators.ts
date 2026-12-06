@@ -264,6 +264,27 @@ export const verifyEmailSchema = z.object({
   token: z.string().trim().min(1, '확인 링크가 올바르지 않습니다').max(256),
 });
 
+/**
+ * 비밀번호 재설정 **요청** (0015).
+ *
+ * 이메일 모양만 본다. **"가입된 주소인가" 는 보지 않는다** — 그 판단이 응답에
+ * 드러나면 계정 열거가 된다(`repo/password-reset.ts`). 모양이 틀린 값에만 400 을
+ * 주는 것은 안전하다: 모양 검사는 가입 화면에서도 같은 규칙으로 하므로 새로 새는
+ * 정보가 없다.
+ */
+export const passwordResetRequestSchema = z.object({ email });
+
+/**
+ * 비밀번호 재설정 **확정** (0015).
+ *
+ * 길이 제한은 `password` 와 같다 — 재설정도 결국 비밀번호를 정하는 일이고,
+ * 여기만 규칙이 다르면 "가입은 통과하는데 재설정은 거부되는" 값이 생긴다.
+ */
+export const passwordResetConfirmSchema = z.object({
+  token: z.string().trim().min(1, '재설정 링크가 올바르지 않습니다').max(256),
+  password,
+});
+
 /* ── 준비물 (Phase 5) ── */
 
 export const packingItemSchema = z.object({
