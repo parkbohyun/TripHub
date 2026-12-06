@@ -68,6 +68,18 @@ export function EmailLogin({ next }: { next?: string }) {
             이메일로 가입
           </Link>
         </p>
+        {/*
+          **비밀번호 찾기도 접힌 상태에서 보여야 한다.**
+
+          폼 안에만 두면, 비밀번호를 잊은 사람은 "이메일로 로그인" 을 눌러 틀린
+          비밀번호를 한 번 넣어 본 다음에야 찾기 링크를 보게 된다. 가입 입구를
+          폼 안에만 뒀던 것과 **같은 종류의 누락**이다 (사용자가 그걸 지적했다).
+        */}
+        <p className="text-center text-[12px] text-(--color-ink-soft)">
+          <Link href="/forgot-password" className="underline">
+            비밀번호를 잊으셨나요?
+          </Link>
+        </p>
       </div>
     );
   }
