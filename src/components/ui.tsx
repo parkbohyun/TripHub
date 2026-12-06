@@ -136,9 +136,15 @@ function buttonTone(a: {
 
 const BUTTON_BASE = [
   'inline-flex shrink-0 items-center justify-center gap-1.5 font-semibold',
-  // 색 전환만 준다. 모든 속성을 전환하면 폭이 변할 때 글자가 출렁인다.
-  'transition-[color,background-color,border-color,filter,transform] duration-100',
-  // 눌림 — 터치에서 "받았다" 는 신호가 색보다 확실하다
+  /**
+   * 바꿀 속성을 **이름으로 적는다.** `transition-all` 로 두면 폭·높이까지 전환돼
+   * 글자 수가 바뀔 때 버튼이 출렁인다.
+   *
+   * 150ms + `--ease-out`: 누른 직후 바로 움직여야 "받았다" 로 읽힌다. `ease-in` 은
+   * 그 순간에 아무 일도 안 일어나서 같은 시간인데도 굼떠 보인다.
+   */
+  'transition-[color,background-color,border-color,filter,transform] duration-150 ease-(--ease-out)',
+  // 눌림 — 터치에서는 색보다 확실한 신호다. 모든 변형이 같은 방식으로 눌린다.
   'active:scale-[0.97]',
   FOCUS_RING,
   'disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100',
