@@ -1,3 +1,4 @@
+import { Icon, type IconName } from '@/components/icons';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { InstallButton } from '@/components/install';
@@ -64,9 +65,7 @@ export default async function SettingsPage({
                   className="size-11 shrink-0 rounded-full object-cover"
                 />
               ) : (
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-(--color-muted) text-lg">
-                  🙂
-                </span>
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-(--color-muted) text-(--color-ink-soft)"><Icon name="user" size={22} /></span>
               )}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-body font-medium">{user.nickname}</p>
@@ -141,9 +140,7 @@ export default async function SettingsPage({
             href="/privacy"
             className="flex items-center gap-3 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) px-4 py-3.5"
           >
-            <span aria-hidden className="text-lg">
-              🔒
-            </span>
+            <Icon name="lock" size={20} className="text-(--color-ink-soft)" />
             <span className="min-w-0 flex-1">
               <span className="block text-body font-medium">개인정보처리방침</span>
               <span className="block text-caption leading-relaxed text-(--color-ink-soft)">

@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons';
 import Link from 'next/link';
 import { InstallButton } from '@/components/install';
 import { TopBar } from '@/components/top-bar';
@@ -157,7 +158,7 @@ function Landing() {
       <TopBar loggedIn={false} />
       <main className="mx-auto flex max-w-md flex-col justify-center gap-8 px-6 py-16">
       <div className="space-y-3">
-        <p className="text-5xl">🧳</p>
+        <Icon name="luggage" size={36} className="text-(--color-ink-soft) opacity-60" />
         <h1 className="text-heading font-bold tracking-tight">TripHub</h1>
         <p className="text-body leading-relaxed text-(--color-ink-soft)">
           같이 일정을 짜고, 지출은 자동으로 N분의 1.

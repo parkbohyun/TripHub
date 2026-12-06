@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { Button } from './ui';
 
@@ -113,9 +114,7 @@ export function VerifyEmailNotice({
       className="mb-5 rounded-(--radius-card) border border-(--color-brand)/30 bg-(--color-brand-soft) px-4 py-3.5"
     >
       <div className="flex items-start gap-2.5">
-        <span aria-hidden className="pt-0.5 text-body">
-          ✉️
-        </span>
+        <Icon name="mail" size={18} className="mt-0.5 text-(--color-brand-ink)" />
         <div className="min-w-0 flex-1">
           <p className="text-body font-semibold">{headline}</p>
           <p className="pt-1 text-meta leading-relaxed text-(--color-ink-soft)">

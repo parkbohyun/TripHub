@@ -124,7 +124,7 @@ export function PayRow({
           state={copied ? 'success' : 'idle'}
           className={`py-2.5 text-meta ${url ? '' : 'flex-1'}`}
         >
-          {copied ? '복사됨 ✓' : '계좌 복사'}
+          {copied ? '복사됨' : '계좌 복사'}
         </Button>
       </div>
 

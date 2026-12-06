@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { Button, Card, formatMinor, INPUT_CLASS, SectionTitle } from '@/components/ui';
@@ -129,7 +130,7 @@ export function DrinkBoard({
 
       {sessions.length === 0 && (
         <div className="py-8 text-center">
-          <p className="text-3xl">🍻</p>
+          <Icon name="utensils" size={36} className="text-(--color-ink-soft) opacity-60" />
           <p className="pt-2 text-body leading-relaxed text-(--color-ink-soft)">
             회식을 만들고 차수를 쌓아보세요.
             <br />
@@ -348,7 +349,12 @@ export function DrinkBoard({
                     className="flex items-center gap-3 px-4 py-2.5 text-body"
                   >
                     <span className="w-5 shrink-0 text-meta text-(--color-ink-soft)">
-                      {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}
+                      {/* 금·은·동을 아이콘 하나로 뭉뚱그리지 않는다 — 1위만 표시하고 나머지는 숫자다 */}
+                      {i === 0 ? (
+                        <Icon name="medal" size={16} className="text-(--color-brand-ink)" />
+                      ) : (
+                        i + 1
+                      )}
                     </span>
                     <span className="min-w-0 flex-1 truncate">
                       {nameOf.get(s.userId) ?? '?'}

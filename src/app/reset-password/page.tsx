@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons';
 import Link from 'next/link';
 import { TopBar } from '@/components/top-bar';
 import { checkResetToken } from '@/server/repo/password-reset';
@@ -33,7 +34,7 @@ export default async function ResetPasswordPage({
       <TopBar loggedIn={false} />
       <main className="mx-auto max-w-md px-6 py-12">
         <header className="pb-7">
-          <p className="text-4xl">🔑</p>
+          <Icon name="key" size={36} className="text-(--color-ink-soft) opacity-60" />
           <h1 className="pt-3 text-heading font-bold tracking-tight">새 비밀번호</h1>
         </header>
 

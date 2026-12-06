@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Icon, type IconName } from './icons';
 import { Button, FOCUS_RING } from './ui';
 
 interface Prefs {
@@ -31,13 +32,13 @@ type Category = Exclude<keyof Prefs, 'planLeadMinutes'>;
  * → 테두리를 넣어 OFF 도 형태가 보이게 하고, **켜짐/꺼짐 글자를 함께** 적고,
  *   줄 전체를 버튼으로 만들었다.
  */
-const CATEGORIES: { key: Category; icon: string; label: string; detail: string }[] = [
-  { key: 'settle', icon: '💰', label: '정산', detail: '확정 · 보냈어요 · 입금 확인' },
-  { key: 'expense', icon: '🧾', label: '지출', detail: '등록 · 금액 변경 · 삭제' },
-  { key: 'plan', icon: '📋', label: '일정', detail: '등록 · 시간 변경 · 삭제 · 시작 임박' },
-  { key: 'member', icon: '🙋', label: '멤버', detail: '참여 · 나감 · 권한 변경' },
-  { key: 'packing', icon: '🎒', label: '준비물', detail: '추가 · 내 담당 지정 · 전부 완료' },
-  { key: 'booking', icon: '🏨', label: '예약', detail: '등록 · 지출로 등록' },
+const CATEGORIES: { key: Category; icon: IconName; label: string; detail: string }[] = [
+  { key: 'settle', icon: 'wallet', label: '정산', detail: '확정 · 보냈어요 · 입금 확인' },
+  { key: 'expense', icon: 'receipt', label: '지출', detail: '등록 · 금액 변경 · 삭제' },
+  { key: 'plan', icon: 'calendar', label: '일정', detail: '등록 · 시간 변경 · 삭제 · 시작 임박' },
+  { key: 'member', icon: 'users', label: '멤버', detail: '참여 · 나감 · 권한 변경' },
+  { key: 'packing', icon: 'backpack', label: '준비물', detail: '추가 · 내 담당 지정 · 전부 완료' },
+  { key: 'booking', icon: 'bed', label: '예약', detail: '등록 · 지출로 등록' },
 ];
 
 const LEADS = [
@@ -117,7 +118,7 @@ export function NotifyPrefs() {
                 onClick={() => save({ [cat.key]: !on } as Partial<Prefs>)}
                 className={`flex w-full items-center gap-3 rounded-(--radius-chip) py-3 text-left disabled:opacity-50 ${FOCUS_RING}`}
               >
-                <span className="text-lg">{cat.icon}</span>
+                <Icon name={cat.icon} size={20} className="text-(--color-ink-soft)" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-body font-medium">{cat.label}</span>
                   <span className="block text-caption leading-relaxed text-(--color-ink-soft)">

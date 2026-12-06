@@ -174,7 +174,7 @@ export function PayoutAccount() {
           onClick={() => save({ bankName, accountNo: digits })}
           className="flex-1"
         >
-          {saved ? '저장됨 ✓' : account ? '변경' : '등록'}
+          {saved ? '저장됨' : account ? '변경' : '등록'}
         </Button>
         {account && (
           <Button

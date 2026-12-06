@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useUndoableDelete } from '@/components/snackbar';
@@ -282,7 +283,7 @@ export function PackBoard({
                         : 'border-(--color-control-line)'
                     }`}
                   >
-                    {item.checked ? '✓' : ''}
+                    {item.checked && <Icon name="check" size={14} strokeWidth={2.5} />}
                   </button>
 
                   <div className="min-w-0 flex-1">

@@ -819,10 +819,15 @@ export function MapBoard({
 
 /* ────────────────────────── 외부 지도 앱 선택 ────────────────────────── */
 
-const PROVIDER_ICON: Record<MapProvider, string> = {
-  kakao: '🟡',
-  naver: '🟢',
-  tmap: '🔵',
+/**
+ * 외부 지도 앱의 **브랜드 색**. 아이콘이 아니라 색 점이다 — 세 앱을 구분하는 건
+ * 모양이 아니라 색이고(카카오 노랑·네이버 초록·티맵 파랑), 그건 그려서 대신할 수 없다.
+ * 카카오·토스 버튼과 같은 성격의 예외다: 타사 브랜드 가이드가 값을 정한다.
+ */
+const PROVIDER_COLOR: Record<MapProvider, string> = {
+  kakao: '#FEE500',
+  naver: '#03C75A',
+  tmap: '#0E86F5',
 };
 
 /**
@@ -894,9 +899,11 @@ function ProviderRow({ link, remembered }: { link: RouteLink; remembered: boolea
         onClick={() => rememberProvider(link.provider)}
         className="flex items-center gap-3 px-4 py-3"
       >
-        <span aria-hidden className="text-lg">
-          {PROVIDER_ICON[link.provider]}
-        </span>
+        <span
+          aria-hidden
+          className="size-4 shrink-0 rounded-full border border-(--color-line)"
+          style={{ background: PROVIDER_COLOR[link.provider] }}
+        />
         <span className="min-w-0 flex-1">
           <span className="block text-body font-medium">
             {link.label}

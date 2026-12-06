@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/server/auth';
@@ -28,7 +29,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   } catch {
     return (
       <Shell>
-        <p className="text-5xl">🔗</p>
+        <Icon name="link" size={36} className="text-(--color-ink-soft) opacity-60" />
         <h1 className="text-heading font-bold">초대 링크가 올바르지 않습니다</h1>
         <p className="text-body text-(--color-ink-soft)">
           링크가 잘렸을 수 있습니다. 보내주신 분께 다시 요청해 주세요.

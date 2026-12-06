@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { PayRow } from '@/components/pay-row';
@@ -237,7 +238,7 @@ function DuesCard({
   const p = dues.progress;
 
   /** 수령 대상 표시 — **모임통장과 개인을 분명히 구분한다** (요청 항목) */
-  const payeeIcon = dues.account.source === 'pot' ? '🏦' : '👤';
+  const payeeIcon: IconName = dues.account.source === 'pot' ? 'bank' : 'user';
   const payeeName =
     dues.account.source === 'pot'
       ? dues.account.holderName
@@ -331,7 +332,7 @@ function DuesCard({
       {/* ── 수령 대상 (모임통장 / 개인 구분) ── */}
       <div className="rounded-(--radius-control) bg-(--color-muted) px-3 py-2.5">
         <p className="text-caption">
-          <span aria-hidden>{payeeIcon}</span>{' '}
+          <Icon name={payeeIcon} size={14} className="inline" />{' '}
           <strong className="font-semibold">{payeeName}</strong>
           <span className="text-(--color-ink-soft)">
             {' · '}
@@ -952,7 +953,7 @@ function CreateDuesForm({
               onClick={() => setSource('pot')}
               className="text-caption"
             >
-              🏦 모임통장
+              <Icon name="bank" size={14} /> 모임통장
             </Button>
             <Button
               variant="tonal"
@@ -961,7 +962,7 @@ function CreateDuesForm({
               onClick={() => setSource('member')}
               className="text-caption"
             >
-              👤 내 계좌
+              <Icon name="user" size={14} /> 내 계좌
             </Button>
             <Button
               variant="tonal"

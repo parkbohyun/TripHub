@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons';
 import Link from 'next/link';
 import { TopBar } from '@/components/top-bar';
 import { getCurrentUser } from '@/server/auth';
@@ -37,7 +38,7 @@ export default async function VerifyEmailPage({
       <TopBar loggedIn={user !== null} />
       <main className="mx-auto max-w-md px-6 py-12">
         <header className="pb-7">
-          <p className="text-4xl">✉️</p>
+          <Icon name="mail" size={36} className="text-(--color-ink-soft) opacity-60" />
           <h1 className="pt-3 text-heading font-bold tracking-tight">이메일 확인</h1>
         </header>
 

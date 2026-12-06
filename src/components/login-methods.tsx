@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useEffect, useId, useState } from 'react';
 import { passwordStrength } from '@/lib/password-strength';
 import { PasswordField } from './password-field';
@@ -69,7 +70,7 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
       ) : (
         <>
           <Row
-            icon="💬"
+            icon="chat"
             title="카카오"
             value={methods.kakao ? '연결됨' : '연결 안 됨'}
             on={methods.kakao}
@@ -89,7 +90,7 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
             }
           />
           <Row
-            icon="🔑"
+            icon="key"
             title="비밀번호"
             value={
               methods.password
@@ -213,7 +214,7 @@ function VerifyRow({
   return (
     <>
       <Row
-        icon="✉️"
+        icon="mail"
         title="이메일 확인"
         value={verified ? `${email} 확인됨` : `${email} · 미확인`}
         on={verified}
@@ -259,7 +260,7 @@ function Row({
   on,
   action,
 }: {
-  icon: string;
+  icon: IconName;
   title: string;
   value: string;
   on: boolean;
@@ -268,7 +269,7 @@ function Row({
   return (
     <div className="flex items-center gap-3">
       <span aria-hidden className="text-lg">
-        {icon}
+        <Icon name={icon} size={20} />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-body font-medium">

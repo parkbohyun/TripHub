@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { TopBar } from '@/components/top-bar';
@@ -32,7 +33,7 @@ export default async function ForgotPasswordPage() {
       <TopBar loggedIn={false} />
       <main className="mx-auto max-w-md px-6 py-12">
         <header className="pb-7">
-          <p className="text-4xl">🔑</p>
+          <Icon name="key" size={36} className="text-(--color-ink-soft) opacity-60" />
           <h1 className="pt-3 text-heading font-bold tracking-tight">비밀번호 찾기</h1>
           <p className="pt-2 text-body leading-relaxed text-(--color-ink-soft)">
             가입하신 이메일로 재설정 링크를 보냅니다.

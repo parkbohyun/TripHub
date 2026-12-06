@@ -110,7 +110,7 @@ export function ExpenseBoard({
 
       {expenses.length === 0 ? (
         <div className="py-12 text-center">
-          <p className="text-3xl">🧾</p>
+          <Icon name="receipt" size={36} className="text-(--color-ink-soft) opacity-60" />
           <p className="pt-2 text-body leading-relaxed text-(--color-ink-soft)">
             첫 지출을 입력해 보세요.
             <br />

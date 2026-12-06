@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useEffect, useRef, useState } from 'react';
 import { isStaleResponse, placeQueryDecision } from '@/lib/place-query';
 import {
@@ -310,7 +311,7 @@ export function PlaceSearch({
       {results && results.length === 0 && (
         <div className="rounded-(--radius-control) border border-(--color-line) px-3.5 py-4 text-center">
           <p className="text-meta">
-            <span aria-hidden>🔍</span> &lsquo;{emptyQuery ?? value.trim()}&rsquo; 에 대한 결과가
+            <Icon name="search" size={14} className="inline" /> &lsquo;{emptyQuery ?? value.trim()}&rsquo; 에 대한 결과가
             없습니다
           </p>
           <p className="pt-1 text-caption leading-relaxed text-(--color-ink-soft)">

@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useRouter } from 'next/navigation';
 import { useId, useState } from 'react';
 import { PushToggle } from '@/components/push-toggle';
@@ -72,7 +73,7 @@ function Welcome({ nickname, onNext }: { nickname: string; onNext: () => void })
   return (
     <section className="space-y-5">
       <div className="space-y-2">
-        <p className="text-5xl">🧳</p>
+        <Icon name="luggage" size={36} className="text-(--color-ink-soft) opacity-60" />
         <h1 className="text-heading font-bold tracking-tight">{nickname}님, 반갑습니다</h1>
         <p className="text-body leading-relaxed text-(--color-ink-soft)">
           여행이나 모임을 만들고 초대 링크를 보내면, 지출은 자동으로 나눠지고 마지막에
@@ -82,17 +83,15 @@ function Welcome({ nickname, onNext }: { nickname: string; onNext: () => void })
 
       <ul className="space-y-2.5">
         {[
-          ['🧾', '지출을 넣으면', '금액과 결제자만 넣으면 N분의 1이 자동으로 계산됩니다'],
-          ['💰', '정산은 최소 송금으로', '여럿이 얽혀도 송금 건수를 가장 적게 정리합니다'],
-          ['🔗', '초대는 링크 하나로', '카톡·QR로 보내면 받은 사람이 바로 참여합니다'],
+          ['receipt', '지출을 넣으면', '금액과 결제자만 넣으면 N분의 1이 자동으로 계산됩니다'],
+          ['wallet', '정산은 최소 송금으로', '여럿이 얽혀도 송금 건수를 가장 적게 정리합니다'],
+          ['link', '초대는 링크 하나로', '카톡·QR로 보내면 받은 사람이 바로 참여합니다'],
         ].map(([icon, title, body]) => (
           <li
             key={title}
             className="flex items-start gap-3 rounded-(--radius-control) border border-(--color-line) px-4 py-3"
           >
-            <span aria-hidden className="text-lg">
-              {icon}
-            </span>
+            <Icon name={icon as IconName} size={20} className="mt-0.5 text-(--color-brand-ink)" />
             <span className="min-w-0">
               <span className="block text-body font-medium">{title}</span>
               <span className="block pt-0.5 text-caption leading-relaxed text-(--color-ink-soft)">

@@ -1,3 +1,4 @@
+import { Icon, type IconName } from '@/components/icons';
 import { dayLabel, todayInSeoul } from '@/lib/dates';
 import type { WeatherResult } from '@/server/weather';
 
@@ -60,7 +61,7 @@ export function WeatherStrip({ weather }: { weather: WeatherResult }) {
                   rainy ? 'font-semibold text-(--color-brand-ink)' : 'text-(--color-ink-soft)'
                 }`}
               >
-                💧 {day.rainChance}%
+                <Icon name="droplet" size={12} className="inline" /> {day.rainChance}%
               </span>
             </div>
           );
@@ -116,7 +117,7 @@ function WeatherWarnings({ warnings }: { warnings: WeatherResult['warnings'] }) 
     <div className="mb-2 rounded-(--radius-card) border border-(--color-minus) bg-(--color-card) p-3">
       {warnings.map((w) => (
         <div key={w.title} className="flex items-start gap-2 py-0.5">
-          <span aria-hidden>⚠️</span>
+          <Icon name="alert" size={16} className="mt-0.5 text-(--color-minus)" />
           <div className="min-w-0">
             <p className="text-meta font-semibold text-(--color-minus)">
               {w.title} <span className="font-normal text-(--color-ink-soft)">· {w.region}</span>

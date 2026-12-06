@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Icon, type IconName } from '@/components/icons';
 import { Button } from '@/components/ui';
 
 export type ThemeChoice = 'light' | 'dark' | 'system';
@@ -31,10 +32,10 @@ const NEXT: Record<ThemeChoice, ThemeChoice> = {
   dark: 'system',
 };
 
-const LABEL: Record<ThemeChoice, { icon: string; text: string }> = {
-  system: { icon: '🖥️', text: '시스템' },
-  light: { icon: '☀️', text: '라이트' },
-  dark: { icon: '🌙', text: '다크' },
+const LABEL: Record<ThemeChoice, { icon: IconName; text: string }> = {
+  system: { icon: 'monitor', text: '시스템' },
+  light: { icon: 'sun', text: '라이트' },
+  dark: { icon: 'moon', text: '다크' },
 };
 
 /**
@@ -64,7 +65,7 @@ export function ThemeChoicePicker() {
           onClick={() => pick(option)}
           className="flex-1 text-meta"
         >
-          {LABEL[option].icon} {LABEL[option].text}
+          <Icon name={LABEL[option].icon} size={16} /> {LABEL[option].text}
         </Button>
       ))}
     </div>
@@ -110,9 +111,7 @@ export function ThemeToggle({ showLabel = false }: { showLabel?: boolean }) {
       className="px-2.5 py-1.5 text-meta"
     >
       {/* 마운트 전에는 아이콘 자리만 잡아둔다 (하이드레이션 불일치 방지) */}
-      <span aria-hidden className="text-body leading-none">
-        {choice === null ? '🌗' : current.icon}
-      </span>
+      <Icon name={choice === null ? 'contrast' : current.icon} size={18} />
       {showLabel && <span>{choice === null ? '테마' : current.text}</span>}
     </Button>
   );

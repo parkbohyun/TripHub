@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -468,7 +469,7 @@ export function MembersBoard({
                         state={copied === invite.token ? 'success' : 'idle'}
                         className="flex-1 py-2.5 text-meta"
                       >
-                        {copied === invite.token ? '완료 ✓' : '다른 앱으로 공유'}
+                        {copied === invite.token ? '완료' : '다른 앱으로 공유'}
                       </Button>
                       {/*
                         QR — **지금 눈앞에 있는 사람**에게 주는 방법이다. 공유 시트와
@@ -523,9 +524,7 @@ export function MembersBoard({
           href="/settings"
           className={`flex items-center gap-3 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) px-4 py-3.5 shadow-(--shadow-card) ${FOCUS_RING}`}
         >
-          <span aria-hidden className="text-lg">
-            ⚙️
-          </span>
+          <Icon name="settings" size={20} className="text-(--color-ink-soft)" />
           <span className="min-w-0 flex-1">
             <span className="block text-body font-medium">설정으로 이동</span>
             <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
@@ -573,7 +572,7 @@ export function MembersBoard({
               onClick={() => share(qrSheet)}
               state={copied === qrSheet.token ? 'success' : 'idle'}
             >
-              {copied === qrSheet.token ? '완료 ✓' : '링크 복사 / 공유'}
+              {copied === qrSheet.token ? '완료' : '링크 복사 / 공유'}
             </Button>
             {/*
               QR 은 화면 밝기가 낮으면 잘 안 읽힌다. 기기 밝기를 우리가 바꿀 수는 없으니
@@ -861,7 +860,7 @@ function TripEdit({
               loadingLabel="저장 중…"
               disabled={form.name.trim().length === 0}
             >
-              {saved ? '저장됨 ✓' : '저장'}
+              {saved ? '저장됨' : '저장'}
             </Button>
           </form>
         </Card>

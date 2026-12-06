@@ -177,9 +177,7 @@ export function PlanBoard({
               key={s.id}
               className="flex items-center gap-2.5 rounded-(--radius-control) bg-(--color-brand-soft) px-3.5 py-2.5"
             >
-              <span aria-hidden className="text-base">
-                🏨
-              </span>
+              <Icon name="bed" size={18} className="text-(--color-brand-ink)" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-body font-medium">{s.name}</p>
                 <p className="truncate text-caption text-(--color-ink-soft)">

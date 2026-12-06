@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { Icon, type IconName } from '@/components/icons';
 import { useUndoableDelete } from '@/components/snackbar';
 import { Button, Card, formatMinor, INPUT_CLASS, SectionTitle } from '@/components/ui';
 import { Sheet } from '../plan/plan-board';
@@ -38,14 +39,14 @@ interface Member {
 }
 
 const KINDS = [
-  { value: 'stay', label: '숙소', icon: '🏨' },
-  { value: 'flight', label: '항공', icon: '✈️' },
-  { value: 'train', label: '기차', icon: '🚄' },
-  { value: 'bus', label: '버스', icon: '🚌' },
-  { value: 'car', label: '렌터카', icon: '🚗' },
-  { value: 'ticket', label: '티켓', icon: '🎫' },
-  { value: 'etc', label: '기타', icon: '•' },
-] as const;
+  { value: 'stay', label: '숙소', icon: 'bed' },
+  { value: 'flight', label: '항공', icon: 'plane' },
+  { value: 'train', label: '기차', icon: 'train' },
+  { value: 'bus', label: '버스', icon: 'bus' },
+  { value: 'car', label: '렌터카', icon: 'car' },
+  { value: 'ticket', label: '티켓', icon: 'ticket' },
+  { value: 'etc', label: '기타', icon: 'dot' },
+] as const satisfies readonly { value: string; label: string; icon: IconName }[];
 
 const KIND_MAP = Object.fromEntries(KINDS.map((k) => [k.value, k]));
 
@@ -153,7 +154,7 @@ export function BookingBoard({
               <li key={b.id}>
                 <Card className="space-y-2">
                   <div className="flex items-start gap-3">
-                    <span className="text-lg">{KIND_MAP[b.kind]?.icon ?? '•'}</span>
+                    <Icon name={KIND_MAP[b.kind]?.icon ?? "dot"} size={20} className="text-(--color-ink-soft)" />
                     <div className="min-w-0 flex-1">
                       <p className="text-body font-medium">{b.name}</p>
                       <p className="text-caption text-(--color-ink-soft)">
@@ -206,7 +207,7 @@ export function BookingBoard({
                     )}
                     {b.expenseId ? (
                       <span className="rounded-(--radius-chip) bg-(--color-muted) px-2.5 py-1.5 text-caption text-(--color-plus)">
-                        지출 등록됨 ✓
+                        지출 등록됨 <Icon name="check" size={14} />
                       </span>
                     ) : (
                       canEdit && (
@@ -306,7 +307,7 @@ export function BookingBoard({
                     className="px-2 text-caption"
                     aria-label="링크 삭제"
                   >
-                    ✕
+                    <Icon name="close" size={16} />
                   </Button>
                 )}
               </div>
@@ -458,7 +459,7 @@ function BookingSheet({
               onClick={() => set('kind', k.value)}
               className="text-meta"
             >
-              {k.icon} {k.label}
+              <Icon name={k.icon} size={16} /> {k.label}
             </Button>
           ))}
         </div>

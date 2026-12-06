@@ -1,3 +1,5 @@
+import { Icon } from '@/components/icons';
+
 export const metadata = { title: '오프라인 — TripHub' };
 
 /**
@@ -7,7 +9,7 @@ export const metadata = { title: '오프라인 — TripHub' };
 export default function Offline() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 px-6 py-16 text-center">
-      <p className="text-5xl">📴</p>
+      <Icon name="wifiOff" size={36} className="text-(--color-ink-soft) opacity-60" />
       <div className="space-y-2">
         <h1 className="text-heading font-bold tracking-tight">연결이 끊겼습니다</h1>
         <p className="text-body leading-relaxed text-(--color-ink-soft)">

@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useUndoableDelete } from '@/components/snackbar';
@@ -155,7 +156,7 @@ export function SettleBoard({
 
       {summary.total === 0 ? (
         <div className="py-12 text-center">
-          <p className="text-3xl">💰</p>
+          <Icon name="wallet" size={36} className="text-(--color-ink-soft) opacity-60" />
           <p className="pt-2 text-body text-(--color-ink-soft)">
             지출을 입력하면 여기서 자동으로 정산됩니다
           </p>
@@ -270,8 +271,9 @@ export function SettleBoard({
             <SectionTitle>{finalized ? '최신 계산 (미확정)' : '보낼 돈'}</SectionTitle>
             {summary.transfers.length === 0 ? (
               <Card>
-                <p className="py-2 text-center text-body font-semibold text-(--color-plus)">
-                  정산 완료 🎉
+                <p className="flex items-center justify-center gap-1.5 py-2 text-center text-body font-semibold text-(--color-plus)">
+                  <Icon name="check" size={18} strokeWidth={2.25} />
+                  정산 완료
                 </p>
               </Card>
             ) : (
@@ -596,7 +598,7 @@ function ContributionSection({
                     }
                     className="px-2 py-1 text-caption"
                   >
-                    ✕
+                    <Icon name="close" size={16} />
                   </Button>
                 )}
               </div>
@@ -740,7 +742,7 @@ function TransferCard({
                 : status === 'sent'
                   ? '보냄 · 받은 사람 확인 대기'
                   : status === 'confirmed'
-                    ? '완료 ✓'
+                    ? '완료'
                     : '취소됨'}
             </p>
           )}

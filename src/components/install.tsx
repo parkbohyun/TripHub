@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { Sheet } from './sheet';
 import { Button } from './ui';
@@ -112,7 +113,7 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
     <>
       {variant === 'banner' ? (
         <div className="flex items-center gap-3 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) p-3.5">
-          <span className="text-xl">📲</span>
+          <Icon name="arrowUp" size={22} className="text-(--color-brand-ink)" />
           <div className="min-w-0 flex-1">
             <p className="text-body font-medium">홈 화면에 추가</p>
             <p className="text-caption leading-relaxed text-(--color-ink-soft)">
@@ -138,7 +139,7 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
             aria-label="닫기"
             className="px-1 text-meta"
           >
-            ✕
+            <Icon name="close" size={16} />
           </Button>
         </div>
       ) : (
@@ -148,7 +149,7 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
           state={busy ? 'loading' : 'idle'}
           loadingLabel="처리 중…"
         >
-          📲 홈 화면에 추가
+          <Icon name="arrowUp" size={16} /> 홈 화면에 추가
         </Button>
       )}
 
@@ -165,17 +166,17 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
             <ol className="space-y-2.5">
               {(mode === 'ios'
                 ? ([
-                    ['1', '사파리 하단(또는 상단)의 공유 버튼을 누릅니다', '⬆️'],
-                    ['2', '목록을 내려 “홈 화면에 추가”를 선택합니다', '➕'],
-                    ['3', '오른쪽 위 “추가”를 누릅니다', '✓'],
-                    ['4', '홈 화면에 생긴 TripHub 아이콘으로 여세요', '🧳'],
-                  ] as const)
+                    ['1', '사파리 하단(또는 상단)의 공유 버튼을 누릅니다', 'share'],
+                    ['2', '목록을 내려 “홈 화면에 추가”를 선택합니다', 'plus'],
+                    ['3', '오른쪽 위 “추가”를 누릅니다', 'check'],
+                    ['4', '홈 화면에 생긴 TripHub 아이콘으로 여세요', 'luggage'],
+                  ] as const satisfies readonly [string, string, IconName][])
                 : ([
-                    ['1', '브라우저 오른쪽 위 메뉴(⋮)를 누릅니다', '⋮'],
-                    ['2', '“앱 설치” 또는 “홈 화면에 추가”를 선택합니다', '➕'],
-                    ['3', '설치를 확인합니다', '✓'],
-                    ['4', '홈 화면에 생긴 TripHub 아이콘으로 여세요', '🧳'],
-                  ] as const)
+                    ['1', '브라우저 오른쪽 위 메뉴(⋮)를 누릅니다', 'settings'],
+                    ['2', '“앱 설치” 또는 “홈 화면에 추가”를 선택합니다', 'plus'],
+                    ['3', '설치를 확인합니다', 'check'],
+                    ['4', '홈 화면에 생긴 TripHub 아이콘으로 여세요', 'luggage'],
+                  ] as const satisfies readonly [string, string, IconName][])
               ).map(([step, text, icon]) => (
                 <li
                   key={step}
@@ -185,9 +186,7 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
                     {step}
                   </span>
                   <p className="flex-1 text-body leading-relaxed">{text}</p>
-                  <span aria-hidden className="text-body">
-                    {icon}
-                  </span>
+                  <Icon name={icon} size={18} className="mt-0.5 text-(--color-ink-soft)" />
                 </li>
               ))}
             </ol>
