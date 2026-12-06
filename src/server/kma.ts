@@ -248,6 +248,20 @@ async function gridForecast(
   if (napping('fcst', nowMs)) return { days: [], skipped: 'napping' };
 
   let items: Record<string, string>[];
+  /**
+   * **실패에 걸린 시간과 요청 조건을 함께 남긴다.**
+   *
+   * 왜 필요한가: 같은 호출이 **앱에서만** 8초 타임아웃이 나고, NAS 에서 새 프로세스로
+   * 직접 호출하면 1.6~3.0초에 성공한다(측정값). 연결 풀 오염을 의심했지만 한 프로세스
+   * 안에서 특보 타임아웃 뒤에도 예보가 멀쩡해서 **그 가설은 틀렸다.**
+   *
+   * 남은 후보는 앱 안에서만 생기는 것들이다 — 소켓/DNS 를 못 얻어 대기, 또는
+   * 이벤트 루프·libuv 스레드풀 포화(이 앱은 scrypt 를 쓴다). 둘은 **걸린 시간**으로
+   * 구분된다: 8초 꽉 채웠으면 응답을 기다린 것이고, 그보다 짧게 끝났으면 다른 이유다.
+   *
+   * 추측을 더 쌓지 않고, 다음 발생 때 로그가 답하게 둔다.
+   */
+  const startedAt = Date.now();
   try {
     items = await fetchJsonItems(
       vilageFcstUrl({
@@ -263,6 +277,13 @@ async function gridForecast(
     );
   } catch (e) {
     nap('fcst', nowMs);
+    console.error('[kma] 격자 예보 호출 실패', {
+      ms: Date.now() - startedAt,
+      limitMs: TIMEOUT_MS,
+      grid: `${nx},${ny}`,
+      base: `${baseDate}${baseTime}`,
+      err: e instanceof Error ? `${e.name}: ${e.message.split('\n')[0]}` : 'unknown',
+    });
     throw e;
   }
 
