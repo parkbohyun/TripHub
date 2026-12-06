@@ -150,9 +150,14 @@ const SMOKE_KAKAO_IDS = [-9001, -9002, -9003, -9004, -9005];
  * 익명화된 행을 못 찾는다 → `extraIds` 로 id 를 직접 넘긴다.
  */
 async function purgeSmokeLeftovers(extraIds = []) {
+  /**
+   * 이메일 가입 계정은 `kakao_id` 가 **없다**(0013) — 그 조건만으로는 못 찾는다.
+   * `.invalid` 는 RFC 2606 이 예약한 TLD 라 실제 주소와 절대 겹치지 않는다.
+   */
   const rows = await sql`
     SELECT id FROM users
      WHERE kakao_id = ANY(${SMOKE_KAKAO_IDS})
+        OR email LIKE 'smoke-%@triphub.invalid'
         OR id = ANY(${extraIds.length > 0 ? extraIds : [NO_UUID]})`;
   const ids = rows.map((r) => r.id);
   if (ids.length === 0) return 0;
@@ -2059,6 +2064,166 @@ try {
   }
 
   /* ────────────────────────────────────────────────────────────── */
+  console.log('\n── 15-2. 이메일·비밀번호 로그인 (0013)');
+  {
+    /**
+     * 매 실행마다 다른 주소를 쓴다 — 같은 주소면 이전 실행의 잔여물과 충돌하고,
+     * 그 충돌이 "중복 거부" 검사를 거짓 통과시킨다.
+     * `.invalid` 는 RFC 2606 예약 TLD 라 실제 주소가 아니다.
+     */
+    const mail = `smoke-${Date.now()}@triphub.invalid`;
+    const pw = 'smoke-xkvbmqwtzr-9';
+    const raw = (path, body, cookie) =>
+      fetch(`${BASE}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+        body: JSON.stringify(body),
+        redirect: 'manual',
+      });
+
+    const short = await raw('/api/auth/signup', {
+      email: mail, password: 'short1', nickname: '스모크메일', agreedToTerms: true,
+    });
+    check('짧은 비밀번호는 400', short.status === 400, `status=${short.status}`);
+
+    const noAgree = await raw('/api/auth/signup', {
+      email: mail, password: pw, nickname: '스모크메일', agreedToTerms: false,
+    });
+    check('약관 미동의는 400 (기본 동의 처리 없음)', noAgree.status === 400, `status=${noAgree.status}`);
+
+    const signup = await raw('/api/auth/signup', {
+      email: mail, password: pw, nickname: '스모크메일', agreedToTerms: true,
+    });
+    check('이메일 가입 201', signup.status === 201, `status=${signup.status}`);
+    const signupCookie = (signup.headers.get('set-cookie') ?? '').split(';')[0];
+    check('가입 직후 세션 쿠키가 내려온다', signupCookie.startsWith('th_session='));
+
+    const me = await fetch(`${BASE}/api/me`, { headers: { Cookie: signupCookie } });
+    const meBody = await me.json();
+    check('가입 계정으로 /api/me 가 열린다', meBody.user?.nickname === '스모크메일',
+      meBody.user?.nickname ?? 'null');
+
+    /**
+     * **정리 목록에 id 를 넣어 둔다.** 아래에서 이 계정을 탈퇴시키는데, 탈퇴하면
+     * `email`·`kakao_id` 가 모두 NULL 이 되어 정리 조건(`purgeSmokeLeftovers`)에
+     * 걸리지 않는다 — 그대로 두면 **실행마다 익명화된 행이 하나씩 쌓인다.**
+     * (실제로 두 번 쌓였다: 15 → 16 → 17)
+     */
+    if (meBody.user?.id) extraUserIds.push(meBody.user.id);
+
+    const dup = await raw('/api/auth/signup', {
+      email: mail, password: pw, nickname: '중복', agreedToTerms: true,
+    });
+    const dupBody = await dup.json();
+    check('같은 이메일 재가입 거부', dup.status === 409, `status=${dup.status}`);
+    check('중복이라고 알려주지 않는다 (계정 열거 방지)',
+      !/이미|가입돼|존재/.test(dupBody.error ?? ''), dupBody.error ?? '');
+
+    const wrongPw = await raw('/api/auth/login', { email: mail, password: `${pw}x` });
+    const wrongPwBody = await wrongPw.json();
+    check('틀린 비밀번호는 401', wrongPw.status === 401, `status=${wrongPw.status}`);
+
+    const noUser = await raw('/api/auth/login', {
+      email: `nobody-${Date.now()}@triphub.invalid`, password: pw,
+    });
+    const noUserBody = await noUser.json();
+    check('없는 이메일도 401', noUser.status === 401, `status=${noUser.status}`);
+    /** 두 실패가 **같은 문구**여야 한다 — 다르면 이메일 존재를 알려주는 신호가 된다 */
+    check('두 실패 문구가 동일하다 (어느 쪽이 틀렸는지 숨긴다)',
+      wrongPwBody.error === noUserBody.error, `${wrongPwBody.error} / ${noUserBody.error}`);
+
+    const login = await raw('/api/auth/login', { email: mail, password: pw });
+    check('올바른 자격증명은 200', login.status === 200, `status=${login.status}`);
+    const loginCookie = (login.headers.get('set-cookie') ?? '').split(';')[0];
+    check('로그인 세션 쿠키가 내려온다', loginCookie.startsWith('th_session='));
+
+    /** 대소문자가 달라도 같은 계정이다 (저장은 소문자, DB CHECK 가 강제) */
+    const upper = await raw('/api/auth/login', { email: mail.toUpperCase(), password: pw });
+    check('대문자 이메일로도 로그인된다', upper.status === 200, `status=${upper.status}`);
+
+    const methods = await fetch(`${BASE}/api/me/password`, { headers: { Cookie: loginCookie } });
+    const methodsBody = await methods.json();
+    check('로그인 수단 조회 200', methods.status === 200);
+    check('  └ 비밀번호 있음 · 카카오 없음',
+      methodsBody.password === true && methodsBody.kakao === false,
+      `pw=${methodsBody.password} kakao=${methodsBody.kakao}`);
+    check('  └ 이메일을 돌려준다', methodsBody.email === mail, methodsBody.email ?? 'null');
+
+    const noCurrent = await fetch(`${BASE}/api/me/password`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: loginCookie },
+      body: JSON.stringify({ password: 'another-xkvbmqwtzr-1' }),
+    });
+    check('현재 비밀번호 없이 변경하면 400 (세션 탈취 방어)',
+      noCurrent.status === 400, `status=${noCurrent.status}`);
+
+    const newPw = 'smoke-qzdjfhrptw-7';
+    const changed = await fetch(`${BASE}/api/me/password`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: loginCookie },
+      body: JSON.stringify({ password: newPw, currentPassword: pw }),
+    });
+    check('현재 비밀번호와 함께 변경하면 200', changed.status === 200, `status=${changed.status}`);
+    const rotated = (changed.headers.get('set-cookie') ?? '').split(';')[0];
+    check('변경 후 새 쿠키를 내려준다 (요청한 기기는 유지)', rotated.startsWith('th_session='));
+
+    /**
+     * `token_version` 이 올라가 **다른 기기 세션이 끊긴다.** 가입 때 받은 쿠키가
+     * 바로 그 "다른 기기" 다 — 그게 계속 통하면 비밀번호를 바꾼 의미가 없다.
+     */
+    const oldSession = await fetch(`${BASE}/api/me`, { headers: { Cookie: signupCookie } });
+    const oldBody = await oldSession.json();
+    check('변경 전 세션은 무효화된다 (다른 기기 로그아웃)', oldBody.user === null,
+      oldBody.user ? '아직 유효' : 'null');
+
+    const oldPwLogin = await raw('/api/auth/login', { email: mail, password: pw });
+    check('옛 비밀번호로는 로그인 안 된다', oldPwLogin.status === 401, `status=${oldPwLogin.status}`);
+    const newPwLogin = await raw('/api/auth/login', { email: mail, password: newPw });
+    check('새 비밀번호로 로그인된다', newPwLogin.status === 200, `status=${newPwLogin.status}`);
+    const finalCookie = (newPwLogin.headers.get('set-cookie') ?? '').split(';')[0];
+
+    const del = await fetch(`${BASE}/api/me`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json', Cookie: finalCookie },
+      body: JSON.stringify({ confirmName: '스모크메일' }),
+    });
+    check('이메일 계정 탈퇴 200', del.status === 200, `status=${del.status}`);
+
+    const afterDelete = await raw('/api/auth/login', { email: mail, password: newPw });
+    check('탈퇴 후에는 비밀번호로도 못 들어온다',
+      afterDelete.status === 401, `status=${afterDelete.status}`);
+
+    const [gone] = await sql`
+      SELECT email, password_hash FROM users
+       WHERE nickname = '탈퇴한 사용자' AND deleted_at IS NOT NULL
+       ORDER BY deleted_at DESC LIMIT 1`;
+    check('  └ 이메일·비밀번호가 DB 에서 비워진다',
+      gone?.email === null && gone?.password_hash === null,
+      `email=${gone?.email} pw=${gone?.password_hash}`);
+
+    /** 재가입이 가능해야 한다 — 전역 UNIQUE 였으면 그 주소는 영원히 못 쓴다 */
+    const reSignup = await raw('/api/auth/signup', {
+      email: mail, password: newPw, nickname: '재가입', agreedToTerms: true,
+    });
+    check('탈퇴한 주소로 재가입 가능', reSignup.status === 201, `status=${reSignup.status}`);
+
+    const signupPage = await fetch(`${BASE}/signup`);
+    const signupHtml = await signupPage.text();
+    check('가입 화면이 열린다 (비로그인)', signupPage.status === 200);
+    /** 재설정 메일이 없다는 사실을 **가입 화면에서** 알려야 한다 */
+    check('  └ 재설정 메일이 없다고 미리 알린다', /재설정 메일/.test(signupHtml));
+    check('  └ 복구 경로(카카오 연결)를 안내한다', /카카오 연결/.test(signupHtml));
+
+    const loginPage = await fetch(`${BASE}/login`);
+    const loginHtml = await loginPage.text();
+    check('로그인 화면에 이메일 경로가 있다', /이메일로 로그인/.test(loginHtml));
+    check('로그인 화면에 간편 로그인 설명이 있다', /무엇이 넘어가나요/.test(loginHtml));
+
+    const welcome = await fetch(`${BASE}/welcome`, { redirect: 'manual' });
+    check('온보딩은 비로그인이면 로그인으로 보낸다',
+      welcome.status === 307 || welcome.status === 302, `status=${welcome.status}`);
+  }
+
   console.log('\n── 16. 심사용 로그인 (구글 플레이 심사자 경로)');
   {
     /**

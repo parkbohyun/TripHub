@@ -21,6 +21,26 @@ export const notFound = (msg = '찾을 수 없습니다') => new HttpError(404, 
 export const conflict = (msg = '이미 처리되었습니다') => new HttpError(409, msg);
 export const tooLarge = (msg = '파일이 너무 큽니다') => new HttpError(413, msg);
 
+/**
+ * **UNIQUE 제약 위반인가 (Postgres `23505`).**
+ *
+ * 왜 함수로 두는가: **Drizzle 이 드라이버 오류를 감싼다.** 실제 오류는
+ * `DrizzleQueryError("Failed query: …")` 이고 Postgres 오류는 `cause` 에 들어 있다.
+ * 그래서 `err.code === '23505'` 로만 보면 **영원히 거짓**이다.
+ *
+ * 이걸로 실제 버그가 두 개 있었다.
+ *  - 이메일 중복 가입이 409 가 아니라 **500** 이 됐다 (스모크가 잡았다).
+ *  - 오프라인 큐의 멱등 복구 경로(`createExpense` 의 23505 처리)가 한 번도 동작하지
+ *    않고 있었다 — 사전 조회가 평소에 막아주니 드러나지 않았을 뿐이다.
+ *
+ * 두 겹만 보면 충분하지만(현재 Drizzle 구조), 혹시 더 감싸도 따라가게 재귀로 둔다.
+ */
+export function isUniqueViolation(err: unknown, depth = 3): boolean {
+  if (depth <= 0 || err === null || typeof err !== 'object') return false;
+  if ((err as { code?: unknown }).code === '23505') return true;
+  return isUniqueViolation((err as { cause?: unknown }).cause, depth - 1);
+}
+
 const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
 /** 어떤 예외든 안전한 JSON 응답으로 바꾼다. 내부 오류 메시지는 밖으로 내보내지 않는다. */
@@ -42,11 +62,42 @@ export function toResponse(err: unknown): Response {
     return Response.json({ error: err.message }, { status: 400, headers: NO_STORE });
   }
 
-  console.error('[unhandled]', err);
+  /**
+   * **쿼리 파라미터를 로그에 남기지 않는다.**
+   *
+   * Drizzle 의 오류 객체는 `query` 와 `params` 를 함께 들고 있어서, 그대로 찍으면
+   * INSERT 문의 **모든 값**이 로그로 간다 — 실제로 `users` INSERT 가 실패했을 때
+   * **비밀번호 해시가 로그 파일에 남았다.** 원문은 아니지만 오프라인 공격의 재료이고,
+   * 로그는 백업으로도 복사된다.
+   *
+   * 원인 파악에 필요한 것은 메시지 첫 줄과 오류 코드다. 쿼리 자체는 코드에 있다.
+   */
+  console.error('[unhandled]', safeErrorLog(err));
   return Response.json(
     { error: '처리 중 오류가 발생했습니다' },
     { status: 500, headers: NO_STORE },
   );
+}
+
+/**
+ * 로그에 남겨도 되는 모양으로 줄인다 — 메시지 첫 줄 + 오류 코드 + 원인 체인.
+ * `query`·`params` 는 **담지 않는다** (위 주석 참고).
+ */
+function safeErrorLog(err: unknown): Record<string, unknown> {
+  const chain: string[] = [];
+  let code: unknown;
+  let cursor: unknown = err;
+  for (let i = 0; i < 3 && cursor !== null && typeof cursor === 'object'; i += 1) {
+    const e = cursor as { message?: unknown; code?: unknown; cause?: unknown };
+    if (typeof e.message === 'string') chain.push(e.message.split('\n')[0]!.slice(0, 200));
+    if (code === undefined && e.code !== undefined) code = e.code;
+    cursor = e.cause;
+  }
+  return {
+    name: err instanceof Error ? err.name : typeof err,
+    ...(code !== undefined ? { code } : {}),
+    chain,
+  };
 }
 
 /**

@@ -1,0 +1,245 @@
+/**
+ * 이메일·비밀번호 자격증명.
+ *
+ * 카카오 로그인만 있던 시절에는 이 파일이 필요 없었다 — 신원 확인을 카카오가 했다.
+ * 직접 받기 시작하면 우리가 책임져야 하는 것이 생긴다. 이 파일이 그 경계다.
+ *
+ * ## 이 파일이 지키는 것
+ *
+ * 1. **계정 존재를 알려주지 않는다.** 로그인 실패도, 가입 중복도 같은 모양으로 답한다
+ *    (호출부가 그렇게 쓰도록 오류 문구를 맞춰 뒀다).
+ * 2. **응답 시간으로도 알려주지 않는다.** 이메일이 없을 때도 더미 해시로 scrypt 를
+ *    돌린다 — 건너뛰면 "없는 계정" 쪽이 눈에 띄게 빨라져 그게 신호가 된다.
+ * 3. **비밀번호를 바꾸면 다른 기기가 끊긴다.** `token_version` 을 올린다.
+ * 4. **탈퇴 계정은 비밀번호로도 들어올 수 없다.** 조회에서 `deleted_at` 을 보고,
+ *    탈퇴 처리가 `password_hash` 를 비운다(`account.ts`) — 두 겹으로 막는다.
+ */
+import { and, eq, isNull } from 'drizzle-orm';
+import { sql as raw } from 'drizzle-orm';
+import { db } from '@/db';
+import { users } from '@/db/schema';
+import { badRequest, conflict, isUniqueViolation, notFound } from '@/lib/errors';
+import { hashPassword, verifyPassword } from '@/lib/password-hash';
+import { MAX_LENGTH, MIN_LENGTH, passwordStrength } from '@/lib/password-strength';
+
+/**
+ * 이메일이 없을 때 비교에 쓰는 더미 해시.
+ *
+ * **모듈 로드 시점에 한 번 만든다.** 요청마다 만들면 그 생성 비용이 "없는 계정" 경로에만
+ * 붙어서 오히려 시간 차이가 생긴다. 값 자체는 아무도 모르는 무작위라 맞을 수 없다.
+ *
+ * `await` 를 쓰지 않는 이유: 모듈 최상위 await 는 이 모듈을 import 하는 모든 요청 경로를
+ * 지연시킨다. 프라미스를 들고 있다가 첫 비교 때 기다린다.
+ */
+const dummyHash = hashPassword(
+  // 길이만 실제 비밀번호 범위에 맞춘 무작위 문자열
+  Array.from({ length: 24 }, () => Math.random().toString(36).slice(2, 3)).join(''),
+);
+
+/** 저장·조회에 쓰는 정규형. DB CHECK 가 소문자를 강제하므로 여기서 맞춰 둔다. */
+export function normalizeEmail(input: string): string {
+  return input.trim().toLowerCase();
+}
+
+/**
+ * 비밀번호가 받아들일 수 있는 값인지. **클라이언트 판정을 믿지 않는다** —
+ * 강도 표시기는 같은 함수를 쓰지만 그건 안내이고, 거부는 서버가 다시 한다.
+ */
+export function assertUsablePassword(password: string, email?: string): void {
+  if (password.length < MIN_LENGTH) {
+    throw badRequest(`비밀번호는 ${MIN_LENGTH}자 이상이어야 합니다`);
+  }
+  if (password.length > MAX_LENGTH) {
+    throw badRequest(`비밀번호는 ${MAX_LENGTH}자까지 쓸 수 있습니다`);
+  }
+  // `blocked` 만 거부한다. 약한 것은 막지 않는다 —
+  // 전부 막으면 기억 못 하는 비밀번호를 만들고 결국 어딘가에 적어둔다.
+  const strength = passwordStrength(password, email);
+  if (strength.blocked) throw badRequest(strength.hint);
+}
+
+export interface SignupInput {
+  email: string;
+  password: string;
+  nickname: string;
+}
+
+/**
+ * 이메일 가입.
+ *
+ * **중복을 "이미 있는 이메일입니다" 로 알려주지 않는다.** 그러면 이 앱에 누가 가입했는지
+ * 확인하는 도구가 된다(계정 열거). 같은 이메일이 오면 가입 자체는 실패시키되 문구는
+ * 어느 쪽인지 알 수 없게 둔다 — 호출부(`/api/auth/signup`)가 그 문구를 만든다.
+ *
+ * 경쟁 조건은 **부분 유니크 인덱스**가 막는다(`users_email_active_uq`). 사전 조회로
+ * 걸러도 두 요청이 동시에 통과할 수 있어서, 거기서 나는 23505 를 잡아 같은 오류로 바꾼다.
+ */
+export async function signupWithEmail(
+  input: SignupInput,
+): Promise<{ id: string; tokenVersion: number }> {
+  const email = normalizeEmail(input.email);
+  const nickname = input.nickname.trim();
+  if (!nickname) throw badRequest('이름을 입력해 주세요');
+  assertUsablePassword(input.password, email);
+
+  const passwordHash = await hashPassword(input.password);
+  const now = new Date();
+
+  try {
+    const [row] = await db
+      .insert(users)
+      .values({
+        email,
+        passwordHash,
+        passwordUpdatedAt: now,
+        // 가입 화면에서 약관·개인정보처리방침에 동의해야 여기까지 온다
+        termsAgreedAt: now,
+        nickname,
+        lastSeenAt: now,
+      })
+      .returning({ id: users.id, tokenVersion: users.tokenVersion });
+
+    if (!row) throw new Error('계정 생성 실패');
+    return row;
+  } catch (err) {
+    // Drizzle 이 드라이버 오류를 감싸므로 `err.code` 만 보면 안 된다 (`isUniqueViolation` 주석)
+    if (isUniqueViolation(err)) throw conflict('가입할 수 없는 이메일입니다');
+    throw err;
+  }
+}
+
+/**
+ * 이메일 로그인.
+ *
+ * 실패 이유를 **구분해서 돌려주지 않는다.** `null` 하나다 — 호출부가 "이메일 또는
+ * 비밀번호가 올바르지 않습니다" 로 답한다. 구분해 주면 이메일을 먼저 맞추고
+ * 비밀번호만 공격할 수 있다.
+ */
+export async function verifyEmailLogin(
+  emailInput: string,
+  password: string,
+): Promise<{ id: string; tokenVersion: number } | null> {
+  const email = normalizeEmail(emailInput);
+
+  const [row] = await db
+    .select({
+      id: users.id,
+      tokenVersion: users.tokenVersion,
+      passwordHash: users.passwordHash,
+    })
+    .from(users)
+    .where(and(eq(users.email, email), isNull(users.deletedAt)))
+    .limit(1);
+
+  /**
+   * **해시 비교를 건너뛰지 않는다.** 계정이 없거나 비밀번호가 없는 계정(카카오 전용)이어도
+   * 더미 해시로 scrypt 를 돌린다. 건너뛰면 그 경로가 100ms 쯤 빨라지고, 그 차이로
+   * "이 이메일은 가입돼 있다" 를 알 수 있다.
+   */
+  const stored = row?.passwordHash ?? (await dummyHash);
+  const ok = await verifyPassword(password, stored);
+
+  if (!row || !row.passwordHash || !ok) return null;
+
+  await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, row.id));
+  return { id: row.id, tokenVersion: row.tokenVersion };
+}
+
+/**
+ * 비밀번호 설정 / 변경.
+ *
+ * - 카카오로만 쓰던 사람이 **비밀번호를 추가**하는 경우: 이메일을 함께 받는다
+ *   (이메일이 곧 아이디다 — DB CHECK `users_password_needs_email_chk`).
+ * - 이미 비밀번호가 있는 사람이 **바꾸는** 경우: **현재 비밀번호를 확인한다.**
+ *   확인 없이 바꾸게 하면 세션을 탈취한 사람이 비밀번호를 갈아 계정을 가져간다.
+ *
+ * 성공하면 `token_version` 을 올려 **다른 기기의 세션을 끊는다.** 비밀번호를 바꾸는
+ * 이유 중 하나가 "누가 내 계정에 들어왔다" 이고, 그때 다른 기기가 살아 있으면 의미가 없다.
+ * (호출한 기기는 새 쿠키를 받으므로 그대로 쓸 수 있다)
+ */
+export async function setPassword(
+  userId: string,
+  input: { email?: string; password: string; currentPassword?: string },
+): Promise<{ tokenVersion: number }> {
+  const [me] = await db
+    .select({
+      email: users.email,
+      passwordHash: users.passwordHash,
+      deletedAt: users.deletedAt,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!me || me.deletedAt) throw notFound('계정을 찾을 수 없습니다');
+
+  if (me.passwordHash) {
+    const current = input.currentPassword ?? '';
+    // 현재 비밀번호가 비어 있어도 비교는 한다 (시간 차이를 만들지 않는다)
+    const ok = await verifyPassword(current, me.passwordHash);
+    if (!ok) throw badRequest('현재 비밀번호가 올바르지 않습니다');
+  }
+
+  const email = input.email ? normalizeEmail(input.email) : me.email;
+  if (!email) throw badRequest('비밀번호를 쓰려면 이메일이 필요합니다');
+  assertUsablePassword(input.password, email);
+
+  const passwordHash = await hashPassword(input.password);
+
+  try {
+    const [row] = await db
+      .update(users)
+      .set({
+        email,
+        passwordHash,
+        passwordUpdatedAt: new Date(),
+        // 다른 기기 세션 무효화 — 이 값이 세션 토큰의 `ver` 와 비교된다
+        tokenVersion: raw`${users.tokenVersion} + 1`,
+      })
+      .where(eq(users.id, userId))
+      .returning({ tokenVersion: users.tokenVersion });
+
+    if (!row) throw notFound('계정을 찾을 수 없습니다');
+    return row;
+  } catch (err) {
+    if (isUniqueViolation(err)) throw conflict('사용할 수 없는 이메일입니다');
+    throw err;
+  }
+}
+
+export interface LoginMethods {
+  /** 카카오 연결이 있는가 */
+  kakao: boolean;
+  /** 비밀번호가 설정돼 있는가 */
+  password: boolean;
+  email: string | null;
+  passwordUpdatedAt: Date | null;
+}
+
+/**
+ * 내 로그인 수단. 설정 화면이 **무엇이 연결돼 있는지** 보여주는 데 쓴다.
+ *
+ * 왜 보여주는가: 비밀번호를 잊었을 때 복구 경로가 카카오 연결뿐이다. 그 사실을
+ * "지금 내 계정이 어떤 상태인지" 와 함께 보여주지 않으면 알 수가 없다.
+ */
+export async function loginMethods(userId: string): Promise<LoginMethods> {
+  const [row] = await db
+    .select({
+      kakaoId: users.kakaoId,
+      email: users.email,
+      passwordHash: users.passwordHash,
+      passwordUpdatedAt: users.passwordUpdatedAt,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  if (!row) throw notFound('계정을 찾을 수 없습니다');
+
+  return {
+    kakao: row.kakaoId !== null,
+    password: row.passwordHash !== null,
+    email: row.email,
+    passwordUpdatedAt: row.passwordUpdatedAt,
+  };
+}

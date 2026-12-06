@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { db } from '@/db';
 import { expensePayers, expenses, expenseShares, tripMembers, trips } from '@/db/schema';
-import { badRequest, forbidden, notFound } from '@/lib/errors';
+import { badRequest, forbidden, isUniqueViolation, notFound } from '@/lib/errors';
 import { formatAmount, toBase } from '@/lib/money';
 import {
   computeShares,
@@ -226,8 +226,12 @@ export async function createExpense(
     } catch (err) {
       // 두 탭이 동시에 같은 큐 항목을 보내면 위의 사전 조회를 둘 다 통과할 수 있다.
       // 그때는 유니크 인덱스가 막아주고, 여기서 이미 저장된 건을 찾아 돌려준다.
-      const code = (err as { code?: string } | null)?.code;
-      if (code === '23505' && input.clientRequestId) {
+      /**
+       * **`isUniqueViolation` 을 쓴다.** 전에는 `err.code === '23505'` 였는데
+       * Drizzle 이 드라이버 오류를 감싸서 그 비교가 **늘 거짓**이었다 — 이 복구 경로가
+       * 한 번도 동작하지 않고 있었다(사전 조회가 평소에 막아주니 드러나지 않았다).
+       */
+      if (isUniqueViolation(err) && input.clientRequestId) {
         const [existing] = await db
           .select({ id: expenses.id })
           .from(expenses)

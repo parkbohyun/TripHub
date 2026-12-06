@@ -159,7 +159,7 @@ console.log('\n── 1. 스키마 존재 확인');
   const partial = idx.map((i) => i.indexname);
   for (const name of [
     'expenses_alive_idx', 'itinerary_alive_idx', 'trip_members_active_idx',
-    'contributions_alive_idx',
+    'contributions_alive_idx', 'users_email_active_uq',
   ]) {
     partial.includes(name) ? ok(`부분 인덱스 ${name}`) : bad(`부분 인덱스 ${name}`, '없음');
   }
@@ -381,6 +381,72 @@ await scenario(async (tx, ids) => {
     'NULL 로 되돌리기 (전부 켜짐)',
     () => tx`UPDATE trips SET enabled_tabs = NULL WHERE id = ${ids.tripId}`,
   );
+});
+
+console.log('\n── 2-5. 이메일·비밀번호 로그인 (0013)');
+await scenario(async (tx) => {
+  /**
+   * `0010` 은 "살아있는 계정은 카카오가 있어야 한다" 였다. 경로가 둘이 되면서
+   * "**로그인 수단이 하나 이상**" 으로 넓혔다 — 지키려는 성질은 그대로다.
+   */
+  await expectPass('비밀번호만 있는 활성 계정 허용', () => tx`
+    INSERT INTO users (nickname, email, password_hash)
+    VALUES ('이메일가입', 'a@example.com', 'scrypt:32768:8:1:ab:cd')`);
+});
+await scenario(async (tx) => {
+  await expectReject('로그인 수단이 하나도 없는 활성 계정 거부', () => tx`
+    INSERT INTO users (nickname) VALUES ('수단없음')`);
+});
+await scenario(async (tx) => {
+  // 이메일이 곧 아이디다 — 없으면 로그인할 방법이 없는 비밀번호가 된다
+  await expectReject('이메일 없는 비밀번호 거부', () => tx`
+    INSERT INTO users (nickname, password_hash) VALUES ('이메일없음', 'scrypt:1:1:1:a:b')`);
+});
+await scenario(async (tx) => {
+  await expectReject('대문자 섞인 이메일 거부 (소문자로만 저장)', () => tx`
+    INSERT INTO users (nickname, email, password_hash)
+    VALUES ('대문자', 'A@example.com', 'scrypt:1:1:1:a:b')`);
+});
+await scenario(async (tx) => {
+  await expectReject('@ 없는 이메일 거부', () => tx`
+    INSERT INTO users (nickname, email, password_hash)
+    VALUES ('모양', 'not-an-email', 'scrypt:1:1:1:a:b')`);
+});
+await scenario(async (tx) => {
+  // 해시 형식이 깨지면 로그인이 조용히 실패한다 (`parseHash` 가 null 을 돌려준다)
+  await expectReject('scrypt 형식이 아닌 해시 거부', () => tx`
+    INSERT INTO users (nickname, email, password_hash)
+    VALUES ('형식', 'b@example.com', 'bcrypt:whatever')`);
+});
+await scenario(async (tx) => {
+  await tx`
+    INSERT INTO users (nickname, email, password_hash)
+    VALUES ('첫번째', 'dup@example.com', 'scrypt:1:1:1:a:b')`;
+  await expectReject('살아있는 계정끼리 이메일 중복 거부', () => tx`
+    INSERT INTO users (nickname, email, password_hash)
+    VALUES ('두번째', 'dup@example.com', 'scrypt:1:1:1:a:b')`);
+});
+await scenario(async (tx) => {
+  /**
+   * 탈퇴하면 이메일을 비우므로(`deleteAccount`) 그 주소로 다시 가입할 수 있어야 한다.
+   * 전역 UNIQUE 였으면 탈퇴 행이 주소를 쥐고 있어 **영원히 재가입 불가**가 된다.
+   */
+  const [gone] = await tx`
+    INSERT INTO users (nickname, email, password_hash)
+    VALUES ('탈퇴예정', 'reuse@example.com', 'scrypt:1:1:1:a:b') RETURNING id`;
+  await tx`UPDATE users SET email = NULL, password_hash = NULL, kakao_id = NULL,
+             deleted_at = now() WHERE id = ${gone.id}`;
+  await expectPass('탈퇴 후 같은 이메일로 재가입 가능', () => tx`
+    INSERT INTO users (nickname, email, password_hash)
+    VALUES ('재가입', 'reuse@example.com', 'scrypt:1:1:1:a:b')`);
+});
+await scenario(async (tx) => {
+  // 탈퇴 계정은 수단이 없어도 된다 (그게 탈퇴의 정의다)
+  const [u] = await tx`
+    INSERT INTO users (kakao_id, nickname) VALUES (-1009, '탈퇴') RETURNING id`;
+  await expectPass('탈퇴 계정은 로그인 수단 없이 남을 수 있다', () => tx`
+    UPDATE users SET kakao_id = NULL, email = NULL, password_hash = NULL,
+           deleted_at = now() WHERE id = ${u.id}`);
 });
 
 console.log('\n── 3. CHECK 제약');

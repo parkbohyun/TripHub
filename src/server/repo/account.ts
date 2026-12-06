@@ -16,6 +16,7 @@ import { audit } from './audit';
  * | | 처리 |
  * |---|---|
  * | 카카오 연결(`kakao_id`) | **NULL** — 다시는 이 계정으로 로그인되지 않는다 |
+ * | 이메일 · 비밀번호(`0013`) | **NULL** — 두 번째 로그인 경로도 함께 끊는다 |
  * | 닉네임 · 프로필 사진 | 지운다 |
  * | 송금받을 계좌 | 지운다 |
  * | 알림 구독 · 알림 설정 | 지운다 |
@@ -233,11 +234,20 @@ export async function deleteAccount(userId: string): Promise<{ deletedTrips: num
      * 4) 개인정보를 지우고 로그인을 끊는다.
      *    `kakao_id = NULL` 이 핵심 — 이후 같은 카카오로 로그인하면 **새 계정**이 만들어진다.
      *    `token_version` 을 올려 다른 기기의 세션도 즉시 무효화한다.
+     *
+     *    **`email`·`password_hash` 도 함께 비운다 (0013).** 안 비우면 로그인 경로가
+     *    하나 더 열린 채로 남는다 — 카카오는 끊겼는데 비밀번호로는 계속 들어올 수 있다.
+     *    조회 쪽에서도 `deleted_at` 을 보지만(`verifyEmailLogin`), 자격증명 자체를
+     *    남겨두는 것은 "지웠다" 는 약속과 다르다. 이메일은 개인정보이기도 하다.
+     *    비운 이메일은 **다시 가입에 쓸 수 있다** (부분 유니크 인덱스가 활성 행만 본다).
      */
     await tx
       .update(users)
       .set({
         kakaoId: null,
+        email: null,
+        passwordHash: null,
+        passwordUpdatedAt: null,
         nickname: '탈퇴한 사용자',
         avatarUrl: null,
         bankName: null,

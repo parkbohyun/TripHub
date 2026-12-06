@@ -1,7 +1,10 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { TopBar } from '@/components/top-bar';
+import { FOCUS_RING } from '@/components/ui';
 import { getCurrentUser } from '@/server/auth';
 import { env } from '@/server/env';
+import { EmailLogin } from './email-login';
 import { ReviewLogin } from './review-login';
 
 const MESSAGES: Record<string, string> = {
@@ -51,9 +54,42 @@ export default async function LoginPage({
         카카오로 계속하기
       </a>
 
-      <p className="text-[13px] leading-relaxed text-(--color-ink-soft)">
-        닉네임과 프로필 사진만 받아옵니다. 카카오 토큰은 저장하지 않습니다.
-      </p>
+      {/*
+        **간편 로그인이 무엇인지 적는다.** "카카오로 계속하기" 만 두면 처음 보는 사람은
+        무엇이 넘어가는지 모른 채 누르거나, 모르니까 안 누른다. 둘 다 좋지 않다.
+        접어두고 원하는 사람만 펼친다 — 버튼 위에 긴 글을 두면 버튼을 가린다.
+      */}
+      <details className="rounded-(--radius-control) border border-(--color-line) px-4 py-3">
+        <summary
+          className={`cursor-pointer list-none text-[13px] font-medium ${FOCUS_RING} rounded-(--radius-chip)`}
+        >
+          카카오 로그인, 무엇이 넘어가나요? <span aria-hidden>›</span>
+        </summary>
+        <div className="space-y-2 pt-3 text-[13px] leading-relaxed text-(--color-ink-soft)">
+          <p>
+            <strong>받는 것</strong> — 닉네임과 프로필 사진뿐입니다. 이름·전화번호·이메일·
+            친구 목록은 받지 않습니다.
+          </p>
+          <p>
+            <strong>저장하지 않는 것</strong> — 카카오 로그인 토큰입니다. 프로필을 한 번 읽고
+            버립니다. 그래서 이 앱이 나중에 카카오에 접근할 수 없습니다.
+          </p>
+          <p>
+            <strong>연결 끊기</strong> — 설정에서 계정을 삭제하면 카카오 연결이 끊어집니다.
+            같은 카카오로 다시 로그인하면 <strong>새 계정</strong>이 만들어집니다.
+          </p>
+          <p>
+            자세한 내용은{' '}
+            <Link href="/privacy" className="text-(--color-brand) underline">
+              개인정보처리방침
+            </Link>
+            에 코드 기준으로 적어 두었습니다.
+          </p>
+        </div>
+      </details>
+
+      {/* 카카오 계정이 없는 사람을 위한 두 번째 경로 (0013) */}
+      <EmailLogin {...(next ? { next } : {})} />
 
       {/*
         심사용 로그인은 환경변수가 있을 때만 존재한다. 값이 없으면 입구도, 라우트도 없다.

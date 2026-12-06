@@ -1,4 +1,7 @@
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { db } from '@/db';
+import { users } from '@/db/schema';
 import { handler, json } from '@/lib/errors';
 import { parseBody } from '@/lib/validators';
 import { getCurrentUser, requireUser } from '@/server/auth';
@@ -14,6 +17,27 @@ export const GET = handler(async () => {
 
   const trips = await listMyTrips(user.id);
   return json({ user, trips });
+});
+
+/**
+ * 내 이름(닉네임) 변경.
+ *
+ * **여행 내 표시명은 바뀌지 않는다.** 그건 `trip_members.display_name` 이고 여행마다
+ * 따로 정한다 — 멤버들이 그 이름으로 알고 있으므로 계정 이름을 바꿨다고 과거 정산표의
+ * 이름이 조용히 달라져서는 안 된다.
+ *
+ * 카카오로 로그인하면 카카오 닉네임이 덮어쓴다(`upsertUserByKakao`). 그게 싫으면
+ * 여행 내 표시명을 쓰는 것이 맞다 — 이 값은 "계정의 기본 이름" 이다.
+ */
+const patchSchema = z.object({
+  nickname: z.string().trim().min(1, '이름을 입력해 주세요').max(20),
+});
+
+export const PATCH = handler(async (req: Request) => {
+  const user = await requireUser();
+  const { nickname } = await parseBody(req, patchSchema);
+  await db.update(users).set({ nickname }).where(eq(users.id, user.id));
+  return json({ ok: true, nickname });
 });
 
 /**

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { InstallButton } from '@/components/install';
 import { DeleteAccount } from '@/components/delete-account';
+import { LoginMethods } from '@/components/login-methods';
 import { NotifyPrefs } from '@/components/notify-prefs';
 import { PayoutAccount } from '@/components/payout-account';
 import { PushToggle } from '@/components/push-toggle';
@@ -24,7 +25,13 @@ export const dynamic = 'force-dynamic';
  * 알림 구독은 여행별이 아니라 **계정과 기기**에 붙는 값이라 여행 안에 있으면 오해를 부른다
  * ("이 여행만 알림 끄기"로 보인다).
  */
-export default async function SettingsPage() {
+export default async function SettingsPage({
+  searchParams,
+}: {
+  /** 카카오 연결 결과 — 콜백이 `?kakao=linked|already|taken` 으로 돌려준다 */
+  searchParams: Promise<{ kakao?: string }>;
+}) {
+  const { kakao } = await searchParams;
   const user = await getCurrentUser();
   if (!user) redirect('/login?next=/settings');
 
@@ -73,6 +80,16 @@ export default async function SettingsPage() {
               따로 정할 수 있습니다(여행 → 설정 → 멤버).
             </p>
           </Card>
+        </section>
+
+        {/*
+          로그인 수단 — **계정 바로 아래**에 둔다. 비밀번호를 잊었을 때 복구 경로가
+          카카오 연결뿐이라(재설정 메일이 없다 — `0013`), 그 사실을 찾아 들어가야
+          알게 되면 늦는다.
+        */}
+        <section className="pb-6">
+          <SectionTitle>로그인 수단</SectionTitle>
+          <LoginMethods {...(kakao ? { kakaoLinkResult: kakao } : {})} />
         </section>
 
         <section className="pb-6">

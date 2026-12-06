@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MAX_LENGTH as PASSWORD_MAX, MIN_LENGTH as PASSWORD_MIN } from './password-strength';
 import { OPTIONAL_TAB_KEYS } from './trip-tabs';
 
 /** 서버·클라이언트가 같은 스키마를 쓴다. 금액 파싱 실수는 여기서 한 번에 막는다. */
@@ -197,6 +198,58 @@ export const contributionSchema = z.object({
   amount: z.number().int().positive('금액을 입력해 주세요'),
   /** "8/1 회비" 처럼 왜 보냈는지. 금액만 남으면 나중에 그 줄을 설명할 수 없다. */
   memo: z.string().trim().max(200).nullable().optional(),
+});
+
+/* ── 이메일·비밀번호 로그인 (0013) ── */
+
+/**
+ * 이메일. **저장은 소문자**이고 DB CHECK 가 그걸 강제한다 — 여기서 미리 맞춰 둔다.
+ *
+ * 정규식을 느슨하게 두는 이유: 이메일의 정확한 문법(RFC 5322)은 괄호 주석까지 허용하고,
+ * 엄격하게 막으면 **실제로 쓰는 주소를 거부**한다. 여기서 막아야 하는 것은 공백·`@` 누락
+ * 처럼 분명히 잘못된 값이다. (마이그레이션 `0013` 의 CHECK 와 같은 모양)
+ */
+const email = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(6, '이메일을 입력해 주세요')
+  .max(254, '이메일이 너무 깁니다')
+  .regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, '이메일 형식이 올바르지 않습니다');
+
+/**
+ * 비밀번호는 **길이만** 본다. 대문자·숫자·특수문자를 요구하지 않는다 —
+ * 그런 규칙은 `Password1!` 을 통과시키고 `말을타고달리는기분이좋다` 를 막는다.
+ * 약한 값 판정은 `lib/password-strength.ts` 가 하고, 서버가 저장 전에 다시 본다.
+ */
+const password = z
+  .string()
+  .min(PASSWORD_MIN, `비밀번호는 ${PASSWORD_MIN}자 이상이어야 합니다`)
+  .max(PASSWORD_MAX, `비밀번호는 ${PASSWORD_MAX}자까지 쓸 수 있습니다`);
+
+export const signupSchema = z.object({
+  email,
+  password,
+  nickname: z.string().trim().min(1, '이름을 입력해 주세요').max(20),
+  /**
+   * 약관·개인정보처리방침 동의. **`true` 만 받는다** — 선택이 아니라 전제다.
+   * 기본값을 두지 않는 이유: 빠뜨린 요청이 조용히 동의한 것으로 처리되면 안 된다.
+   */
+  agreedToTerms: z.literal(true, { message: '약관에 동의해야 가입할 수 있습니다' }),
+});
+
+export const loginSchema = z.object({
+  email,
+  /** 로그인에서는 길이 제한을 두지 않는다 — 기존 비밀번호 규칙이 달랐을 수 있다 */
+  password: z.string().min(1, '비밀번호를 입력해 주세요').max(512),
+});
+
+export const setPasswordSchema = z.object({
+  /** 카카오로만 쓰던 사람이 비밀번호를 추가할 때 함께 받는다 (이메일이 곧 아이디다) */
+  email: email.optional(),
+  password,
+  /** 이미 비밀번호가 있으면 필수 — 세션 탈취만으로 계정을 가져가지 못하게 한다 */
+  currentPassword: z.string().max(512).optional(),
 });
 
 /* ── 준비물 (Phase 5) ── */

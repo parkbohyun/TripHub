@@ -1,0 +1,33 @@
+import { redirect } from 'next/navigation';
+import { TopBar } from '@/components/top-bar';
+import { getCurrentUser } from '@/server/auth';
+import { WelcomeSteps } from './welcome-steps';
+
+export const dynamic = 'force-dynamic';
+
+/**
+ * 온보딩. 가입·첫 로그인 직후 한 번 보여준다.
+ *
+ * **"봤는지" 를 저장하지 않는다.** 여기 있는 것은 전부 건너뛸 수 있고 설정에서 다시
+ * 할 수 있어서, 컬럼을 하나 더 두고 지키는 값이 없다. 가입 응답이 이 경로로 보내고
+ * (`/api/auth/signup` 의 `next`), 끝내면 홈으로 `replace` 해서 뒤로 가기로 돌아오지
+ * 않는다 — 그걸로 "한 번" 이 된다.
+ *
+ * 로그인은 필요하다 — 여기서 이름을 바꾸고 알림을 켠다. 다만 `requireUser()` 를
+ * **쓰지 않는다** — 그건 `HttpError` 를 던지고, 페이지 렌더에는 `handler()` 래퍼가 없어서
+ * 그대로 올라가 **500** 이 된다(스모크가 잡았다). 화면에서 올바른 응답은 예외가 아니라
+ * **이동**이다 — 설정 화면도 같은 방식이다.
+ */
+export default async function WelcomePage() {
+  const user = await getCurrentUser();
+  if (!user) redirect('/login?next=/welcome');
+
+  return (
+    <>
+      <TopBar loggedIn />
+      <main className="mx-auto max-w-md px-6 py-12">
+        <WelcomeSteps nickname={user.nickname} />
+      </main>
+    </>
+  );
+}

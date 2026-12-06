@@ -63,6 +63,25 @@ export const users = pgTable('users', {
   kakaoId: bigint('kakao_id', { mode: 'number' }).unique(),
   nickname: text('nickname').notNull(),
   avatarUrl: text('avatar_url'),
+
+  /* ── 이메일·비밀번호 로그인 (0013) ── 카카오 외 두 번째 경로 ── */
+  /**
+   * **항상 소문자로 저장한다** (DB CHECK 가 강제). 대소문자만 다른 두 계정이 생기면
+   * 사용자는 `A@x.com` 으로 가입하고 `a@x.com` 으로 로그인을 시도한다.
+   *
+   * **검증된 주소가 아니다.** 메일 발송 수단이 없어 확인 메일을 보내지 않는다 —
+   * 사실상 "이메일처럼 보이는 아이디" 다. 비밀번호 재설정도 그래서 없다
+   * (복구 경로는 카카오 연결뿐이고, 가입 화면이 그 사실을 먼저 알린다).
+   *
+   * 탈퇴 시 **비운다** — 안 비우면 비밀번호 경로로 탈퇴 계정에 계속 들어올 수 있다.
+   */
+  email: text('email'),
+  /** `scrypt:<N>:<r>:<p>:<salt>:<key>` — 형식 근거는 `lib/password-hash.ts` 주석 */
+  passwordHash: text('password_hash'),
+  /** 마지막 변경 시각. 변경 시 `token_version` 을 올려 다른 기기를 끊은 근거가 된다. */
+  passwordUpdatedAt: timestamp('password_updated_at', { withTimezone: true }),
+  /** 약관·개인정보처리방침 동의 시각 (이메일 가입 경로에서만 채운다) */
+  termsAgreedAt: timestamp('terms_agreed_at', { withTimezone: true }),
   /** 세션 일괄 무효화용. 로그아웃-전체 / 키 유출 시 증가시킨다. */
   tokenVersion: integer('token_version').notNull().default(1),
 
