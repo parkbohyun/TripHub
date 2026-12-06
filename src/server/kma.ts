@@ -59,12 +59,61 @@ const BACKOFF_MS = 10 * 60 * 1000;
 type Feature = 'fcst' | 'fcstReg' | 'warn';
 const sleepUntil: Record<Feature, number> = { fcst: 0, fcstReg: 0, warn: 0 };
 
+/**
+ * **쉬는 중임을 한 번은 로그에 남긴다.**
+ *
+ * 왜 필요한가: 쉬는 동안 이 함수는 조용히 `[]` 를 돌려줬다. 사용자에게는 모델 예보가
+ * 정상 표시되므로 결함은 아니지만, **"기상청이 죽었다" 와 "우리가 쉬는 중이다" 를
+ * 구분할 수 없었다.** 스모크의 "국내 임박 예보는 기상청 값이다" 가 실패할 때마다
+ * 기상청 API 를 직접 찔러보는 조사를 손으로 해야 했다 (실제로 그렇게 했다).
+ *
+ * 매 요청 로그는 남기지 않는다 — 여행 화면을 열 때마다 찍히면 10분간 로그가 그걸로
+ * 덮인다. **쉬기 시작할 때 한 번만** 남긴다.
+ */
+const napLoggedFor: Record<Feature, number> = { fcst: 0, fcstReg: 0, warn: 0 };
+
 function napping(which: Feature, nowMs: number): boolean {
-  return nowMs < sleepUntil[which];
+  if (nowMs >= sleepUntil[which]) return false;
+
+  // 이 쉬는 구간에 대해 아직 안 남겼으면 한 번 남긴다
+  if (napLoggedFor[which] !== sleepUntil[which]) {
+    napLoggedFor[which] = sleepUntil[which];
+    const secs = Math.ceil((sleepUntil[which] - nowMs) / 1000);
+    console.warn(
+      `[kma] ${which} 백오프 중 — 호출을 건너뛰고 모델 예보를 씁니다 (${secs}초 남음)`,
+    );
+  }
+  return true;
 }
 
 function nap(which: Feature, nowMs: number): void {
   sleepUntil[which] = nowMs + BACKOFF_MS;
+}
+
+/**
+ * 기상청 호출을 **왜 건너뛰었는지.** `null` 이면 건너뛰지 않았다.
+ *
+ * 이 값이 있는 이유는 진단뿐이다 — 날씨 자체는 모델 예보로 정상 표시된다.
+ * 응답에 담아 두면 스모크가 실패할 때 **실패 문구가 원인을 말해준다.**
+ */
+export type KmaSkipReason =
+  /** `KMA_API_KEY` 가 없다 — 기상청 연동이 꺼진 상태 */
+  | 'disabled'
+  /** 국내가 아니다 (격자 변환이 한반도 밖에서도 숫자를 뱉으므로 미리 막는다) */
+  | 'overseas'
+  /** 직전 실패로 쉬는 중 */
+  | 'napping'
+  /** 주소에서 예보구역을 찾지 못했다 (격자 예보도 비어 있을 때만 여기까지 온다) */
+  | 'no-region'
+  /** 호출은 했는데 쓸 수 있는 날짜가 없었다 */
+  | 'empty'
+  /** 호출이 실패했다 (호출부가 로그를 남긴다) */
+  | 'error';
+
+export interface KmaShortTermResult {
+  days: KmaDay[];
+  /** 비어 있는 이유. 데이터가 있으면 `null` */
+  skipped: KmaSkipReason | null;
 }
 
 export interface KmaWarning {
@@ -157,32 +206,46 @@ export async function kmaShortTerm(
   lng: number,
   addressName: string | null,
   nowMs: number,
-): Promise<KmaDay[]> {
-  if (!kmaEnabled() || !isDomestic(lat, lng)) return [];
+): Promise<KmaShortTermResult> {
+  if (!kmaEnabled()) return { days: [], skipped: 'disabled' };
+  if (!isDomestic(lat, lng)) return { days: [], skipped: 'overseas' };
 
   // 1순위: 격자(5km·시간별·강수량 mm). 미승인이면 403 → 백오프하고 구역 예보로 넘어간다.
   const grid = await gridForecast(lat, lng, nowMs).catch((e) => {
     console.error('[kma] 격자 단기예보 실패 (구역 예보로 대체)', e);
-    return [];
+    return { days: [] as KmaDay[], skipped: 'error' as KmaSkipReason };
   });
-  if (grid.length > 0) return grid;
+  if (grid.days.length > 0) return grid;
 
   // 2순위: 예보구역(12시간 구간). apihub 는 API 별로 활용신청이 갈려서 한쪽만 열릴 수 있다.
-  return regionForecast(addressName, nowMs).catch((e) => {
+  const region = await regionForecast(addressName, nowMs).catch((e) => {
     console.error('[kma] 구역 단기예보 실패', e);
-    return [];
+    return { days: [] as KmaDay[], skipped: 'error' as KmaSkipReason };
   });
+  if (region.days.length > 0) return region;
+
+  /**
+   * 둘 다 비었다. **격자 쪽 이유를 우선 돌려준다** — 1순위가 왜 안 됐는지가
+   * 조사할 때 더 중요한 정보다 (구역 예보는 애초에 대체 경로다).
+   */
+  return { days: [], skipped: grid.skipped ?? region.skipped ?? 'empty' };
 }
 
 /** 격자 기반 `getVilageFcst` */
-async function gridForecast(lat: number, lng: number, nowMs: number): Promise<KmaDay[]> {
+async function gridForecast(
+  lat: number,
+  lng: number,
+  nowMs: number,
+): Promise<KmaShortTermResult> {
   const { nx, ny } = toGrid(lat, lng);
   const { baseDate, baseTime } = baseSlot(nowMs);
   const key = `${nx},${ny},${baseDate}${baseTime}`;
 
   const cached = fcstCache.get(key);
-  if (cached && nowMs - cached.at < FCST_TTL_MS) return cached.days;
-  if (napping('fcst', nowMs)) return [];
+  if (cached && nowMs - cached.at < FCST_TTL_MS) {
+    return { days: cached.days, skipped: cached.days.length > 0 ? null : 'empty' };
+  }
+  if (napping('fcst', nowMs)) return { days: [], skipped: 'napping' };
 
   let items: Record<string, string>[];
   try {
@@ -205,7 +268,7 @@ async function gridForecast(lat: number, lng: number, nowMs: number): Promise<Km
 
   const days = foldDays(items as unknown as KmaFcstItem[]);
   fcstCache.set(key, { at: nowMs, days });
-  return days;
+  return { days, skipped: days.length > 0 ? null : 'empty' };
 }
 
 /**
@@ -217,7 +280,26 @@ const REGION_LIST_TTL_MS = 24 * 60 * 60 * 1000;
 let regionList: { at: number; rows: RegionRow[] } | null = null;
 
 async function fetchEucKrText(url: string, which: 'fcstReg' | 'warn', nowMs: number): Promise<string> {
-  const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  /**
+   * **네트워크 실패에도 쉰다.**
+   *
+   * 전에는 응답 본문이 JSON 오류일 때만(아래) 백오프를 걸었다. 그래서 **타임아웃은
+   * 백오프를 걸지 않았고**, 그 결과:
+   *  - 특보 엔드포인트가 멈춰 있는 동안 **여행 날씨 요청마다 8초를 기다렸다.**
+   *    `getWeather` 가 `Promise.all` 로 묶어 부르므로 그 8초가 응답 시간에 그대로 더해진다
+   *    (사용자에게는 날씨 탭이 8초 도는 것으로 보인다).
+   *  - 같은 오류가 요청마다 로그에 쌓였다 (실제로 `triphub.log` 가 그걸로 덮였다).
+   *
+   * 백오프의 목적이 바로 이것이다 — 안 되는 것을 반복해서 기다리지 않는다.
+   */
+  let res: Response;
+  try {
+    res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (e) {
+    nap(which, nowMs);
+    throw e;
+  }
+
   const bytes = new Uint8Array(await res.arrayBuffer());
 
   // 오류는 UTF-8 JSON 으로 온다. 정상 응답은 EUC-KR 텍스트다.
@@ -230,10 +312,13 @@ async function fetchEucKrText(url: string, which: 'fcstReg' | 'warn', nowMs: num
   return decodeEucKr(bytes);
 }
 
-async function regionForecast(addressName: string | null, nowMs: number): Promise<KmaDay[]> {
+async function regionForecast(
+  addressName: string | null,
+  nowMs: number,
+): Promise<KmaShortTermResult> {
   const keys = regionKeys(addressName);
-  if (!keys.city && !keys.province) return [];
-  if (napping('fcstReg', nowMs)) return [];
+  if (!keys.city && !keys.province) return { days: [], skipped: 'no-region' };
+  if (napping('fcstReg', nowMs)) return { days: [], skipped: 'napping' };
 
   if (!regionList || nowMs - regionList.at > REGION_LIST_TTL_MS) {
     const text = await fetchEucKrText(
@@ -245,10 +330,13 @@ async function regionForecast(addressName: string | null, nowMs: number): Promis
   }
 
   const regId = pickRegionId(regionList.rows, keys);
-  if (!regId) return [];
+  // 구역 목록은 받았는데 그 주소에 맞는 구역이 없다 — 조용히 비우지 않고 이유를 남긴다
+  if (!regId) return { days: [], skipped: 'no-region' };
 
   const cached = fcstCache.get(regId);
-  if (cached && nowMs - cached.at < FCST_TTL_MS) return cached.days;
+  if (cached && nowMs - cached.at < FCST_TTL_MS) {
+    return { days: cached.days, skipped: cached.days.length > 0 ? null : 'empty' };
+  }
 
   const text = await fetchEucKrText(
     `${TYP01}/fct_afs_dl.php?reg=${regId}&tmfc=0&disp=1&help=1&mode=0&authKey=${apiKey()}`,
@@ -257,7 +345,7 @@ async function regionForecast(addressName: string | null, nowMs: number): Promis
   );
   const days = foldAfsDays(parseAfsDl(text));
   fcstCache.set(regId, { at: nowMs, days });
-  return days;
+  return { days, skipped: days.length > 0 ? null : 'empty' };
 }
 
 /**

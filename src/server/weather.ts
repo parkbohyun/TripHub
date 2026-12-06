@@ -4,7 +4,7 @@ import { trips } from '@/db/schema';
 import { diffDays, todayInSeoul } from '@/lib/dates';
 import { notFound } from '@/lib/errors';
 import type { TripContext } from './auth';
-import { type KmaWarning, kmaShortTerm, kmaWarnings } from './kma';
+import { type KmaSkipReason, type KmaWarning, kmaShortTerm, kmaWarnings } from './kma';
 
 /**
  * 여행지 날씨.
@@ -55,6 +55,17 @@ export interface WeatherResult {
   reason: string | null;
   /** 현재 발효 중인 기상특보 (국내·여행이 임박했을 때만) */
   warnings: KmaWarning[];
+  /**
+   * 기상청 단기예보를 **왜 쓰지 못했는지** (`null` = 썼다).
+   *
+   * 진단용이다 — 날씨 자체는 모델 예보로 정상 표시되고, 각 날짜의 출처는 이미
+   * `day.source` 에 있다. 없는 것은 **"왜 기상청이 아닌가"** 였다. 그게 없어서
+   * 스모크의 "국내 임박 예보는 기상청 값이다" 가 실패할 때마다 기상청 API 를 직접
+   * 찔러보는 조사를 손으로 해야 했다.
+   *
+   * 화면에는 쓰지 않는다. 사용자에게 "napping" 같은 말을 보여줄 이유가 없다.
+   */
+  kmaSkipped: KmaSkipReason | null;
 }
 
 /**
@@ -375,6 +386,7 @@ export async function tripWeather(ctx: TripContext): Promise<WeatherResult> {
       timezone: null,
       reason: '목적지를 입력하면 날씨를 보여드립니다',
       warnings: [],
+      kmaSkipped: null,
     };
   }
 
@@ -389,6 +401,7 @@ export async function tripWeather(ctx: TripContext): Promise<WeatherResult> {
         ? '날씨 위치를 확인하지 못했습니다. 잠시 후 다시 열어보세요.'
         : `“${trip.destination}” 위치를 찾지 못했습니다. 목적지를 도시 이름으로 적어보세요.`,
       warnings: [],
+      kmaSkipped: null,
     };
   }
 
@@ -399,7 +412,7 @@ export async function tripWeather(ctx: TripContext): Promise<WeatherResult> {
     fetchForecast(hit).catch(() => null),
     kmaShortTerm(hit.lat, hit.lng, hit.name, now).catch((e) => {
       console.error('[weather] 기상청 단기예보 실패', e);
-      return [];
+      return { days: [], skipped: 'error' as const };
     }),
     warningsIfSoon(hit.name, trip.startDate, trip.endDate, now),
   ]);
@@ -411,10 +424,11 @@ export async function tripWeather(ctx: TripContext): Promise<WeatherResult> {
       timezone: hit.timezone,
       reason: '날씨를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.',
       warnings,
+      kmaSkipped: kma.skipped,
     };
   }
 
-  const merged = mergeKma(all, kma);
+  const merged = mergeKma(all, kma.days);
 
   // 여행 기간과 겹치는 날만 남긴다
   const days =
@@ -435,10 +449,18 @@ export async function tripWeather(ctx: TripContext): Promise<WeatherResult> {
           ? '이미 지난 여행이라 예보가 없습니다'
           : `예보는 ${last ?? ''} 까지만 제공됩니다. 여행이 가까워지면 표시됩니다.`,
       warnings,
+      kmaSkipped: kma.skipped,
     };
   }
 
-  return { days, placeName: hit.name || null, timezone: hit.timezone, reason: null, warnings };
+  return {
+    days,
+    placeName: hit.name || null,
+    timezone: hit.timezone,
+    reason: null,
+    warnings,
+    kmaSkipped: kma.skipped,
+  };
 }
 
 /**

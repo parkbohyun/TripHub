@@ -1417,12 +1417,33 @@ try {
     domesticSoon.body.days.every((d) => d.source === 'kma' || d.source === 'model'),
   );
   if (process.env.KMA_API_KEY) {
-    // 키가 있으면 국내 임박 구간은 기상청에서 와야 한다. 여기서 실패하면
-    // (1) 우리 연동이 깨졌거나 (2) 기상청 API 가 지금 죽었다는 신호다 — 둘 다 알아야 한다.
+    /**
+     * 키가 있으면 국내 임박 구간은 기상청에서 와야 한다.
+     *
+     * **실패 문구가 원인을 말해야 한다.** 전에는 `12-07:model …` 만 찍혀서, 실패할
+     * 때마다 "우리 연동이 깨졌나 / 기상청이 죽었나" 를 손으로 조사했다(실제로 그랬다).
+     * 이제 서버가 `kmaSkipped` 로 이유를 돌려주므로 그걸 함께 적는다:
+     *   `napping`  직전 실패로 쉬는 중 (10분) — 기다리면 낫는다
+     *   `error`    지금 호출이 실패했다 — 앱 로그에 원인이 있다
+     *   `empty`    응답은 왔는데 쓸 날짜가 없었다 — 발표 시각 경계일 수 있다
+     *   `no-region` 주소에서 예보구역을 못 찾았다 — 우리 쪽 문제다
+     *   `overseas`·`disabled` 는 이 검사에 오지 않는다 (국내 + 키 있음)
+     */
+    const sources = domesticSoon.body.days.map((d) => `${d.date.slice(5)}:${d.source}`).join(' ');
+    const why = domesticSoon.body.kmaSkipped;
     check(
       '국내 임박 예보는 기상청 값이다 (KMA_API_KEY 있을 때)',
       domesticSoon.body.days.some((d) => d.source === 'kma'),
-      domesticSoon.body.days.map((d) => `${d.date.slice(5)}:${d.source}`).join(' '),
+      why ? `${sources} · 건너뛴 이유=${why}` : sources,
+    );
+    /**
+     * 기상청 값을 썼다면 이유가 없어야 하고, 안 썼다면 이유가 있어야 한다.
+     * **둘 다 null 이면 진단 값이 쓸모없다** — 이유를 채우지 않은 경로가 생긴 것이다.
+     */
+    check(
+      '  └ 기상청을 못 쓴 경우 이유가 함께 온다',
+      domesticSoon.body.days.some((d) => d.source === 'kma') ? why === null : typeof why === 'string',
+      `kmaSkipped=${String(why)}`,
     );
   }
   check(
