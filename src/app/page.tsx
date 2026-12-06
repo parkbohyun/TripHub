@@ -45,7 +45,7 @@ export default async function Home() {
       )}
 
       {active.length === 0 && (
-        <Empty icon="🧳">
+        <Empty icon="luggage">
           첫 여행이나 모임을 만들어 보세요.
           <br />
           만들고 나면 초대 링크로 친구를 부를 수 있습니다.

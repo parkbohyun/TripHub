@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { Icon } from '@/components/icons';
 import { useUndoableDelete } from '@/components/snackbar';
 import {
   Button,
@@ -140,7 +141,7 @@ export function ExpenseBoard({
                       // 줄 전체가 탭 영역 — 포커스 표시만 공통으로 가져온다
                       className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-(--color-muted) ${FOCUS_RING}`}
                     >
-                      <span className="text-lg">{CATEGORY_ICON[e.category] ?? '•'}</span>
+                      <Icon name={CATEGORY_ICON[e.category] ?? 'dot'} size={20} className="text-(--color-ink-soft)" />
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-body">{e.title}</p>
                         <p className="text-caption text-(--color-ink-soft)">
@@ -547,7 +548,7 @@ function ExpenseSheet({
               onClick={() => setCategory(c)}
               className="text-meta"
             >
-              {CATEGORY_ICON[c]} {CATEGORY_LABEL[c]}
+              <Icon name={CATEGORY_ICON[c] ?? 'dot'} size={16} /> {CATEGORY_LABEL[c]}
             </Button>
           ))}
         </div>

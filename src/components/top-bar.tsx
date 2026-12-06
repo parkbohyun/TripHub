@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Icon } from './icons';
 import { ThemeToggle } from './theme';
 
 /**
@@ -13,7 +14,7 @@ export function TopBar({ loggedIn }: { loggedIn: boolean }) {
     <header className="sticky top-0 z-10 border-b border-(--color-line) bg-(--color-card)/95 backdrop-blur">
       <div className="mx-auto flex h-12 max-w-md items-center gap-1 px-3">
         <Link href="/" className="flex items-center gap-1.5 rounded-(--radius-chip) px-2 py-1.5">
-          <span aria-hidden>🧳</span>
+          <Icon name="luggage" size={18} className="text-(--color-brand-ink)" />
           <span className="text-body font-bold tracking-tight">TripHub</span>
         </Link>
 
@@ -27,7 +28,7 @@ export function TopBar({ loggedIn }: { loggedIn: boolean }) {
             href="/settings"
             className="flex shrink-0 items-center gap-1 rounded-(--radius-control) px-2.5 py-1.5 text-meta text-(--color-ink-soft)"
           >
-            <span aria-hidden>⚙️</span> 설정
+            <Icon name="settings" size={16} /> 설정
           </Link>
         )}
       </div>

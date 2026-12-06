@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { PlaceSearch, type FoundPlace } from '@/components/place-search';
 import { useUndoableDelete } from '@/components/snackbar';
+import { Icon } from '@/components/icons';
 import { Button, Card, FOCUS_RING, KIND_ICON, SectionTitle } from '@/components/ui';
 import { dayLabel } from '@/lib/dates';
 import { ALL_DAYS, pickInitialDay } from '@/lib/map-day';
@@ -653,7 +654,7 @@ export function MapBoard({
           <Card className="divide-y divide-(--color-line) p-0">
             {unmapped.map((item) => (
               <div key={item.id} className="flex items-center gap-2 px-4 py-3">
-                <span aria-hidden>{KIND_ICON[item.kind] ?? '📍'}</span>
+                <Icon name={KIND_ICON[item.kind] ?? 'pin'} size={16} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-body">{item.title}</p>
                   <p className="truncate text-caption text-(--color-ink-soft)">
@@ -714,7 +715,7 @@ export function MapBoard({
             <div className="space-y-3">
               <div>
                 <p className="text-body font-semibold">
-                  {KIND_ICON[openItem.kind] ?? '📍'} {openItem.title}
+                  <Icon name={KIND_ICON[openItem.kind] ?? 'pin'} size={18} /> {openItem.title}
                 </p>
                 <p className="pt-0.5 text-caption text-(--color-ink-soft)">
                   {[
@@ -1098,7 +1099,7 @@ function ItemForm({
             onClick={() => set('kind', k)}
             className="px-2.5 py-1.5 text-caption"
           >
-            {KIND_ICON[k]} {KIND_LABEL[k]}
+            <Icon name={KIND_ICON[k] ?? 'dot'} size={16} /> {KIND_LABEL[k]}
           </Button>
         ))}
       </div>

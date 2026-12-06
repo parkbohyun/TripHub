@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { Icon, type IconName } from '@/components/icons';
 import { Avatar, Card, Empty, KIND_ICON, Money, SectionTitle } from '@/components/ui';
 import { enabledTabs, type OptionalTab } from '@/lib/trip-tabs';
 import { ddayLabel, dayLabel, periodLabel, todayInSeoul } from '@/lib/dates';
@@ -40,6 +41,13 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
   const me = settlement.members.find((m) => m.userId === ctx.userId);
   const todayItems = items.filter((i) => i.dayDate === today);
   const nextItems = items.filter((i) => i.dayDate && i.dayDate > today).slice(0, 3);
+
+  /** 하단 탭바에 없는 화면들. `tab: null` 은 끌 수 없다는 뜻이다. */
+  const moreLinks: { href: string; icon: IconName; label: string; tab: string | null }[] = [
+    { href: `/t/${id}/pack`, icon: 'backpack', label: '준비물', tab: 'pack' },
+    { href: `/t/${id}/booking`, icon: 'bed', label: '예약·링크', tab: 'booking' },
+    { href: `/t/${id}/drink`, icon: 'utensils', label: '모임', tab: null },
+  ];
 
   return (
     <>
@@ -120,11 +128,11 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
         </SectionTitle>
         <Card className="divide-y divide-(--color-line) p-0">
           {(todayItems.length > 0 ? todayItems : nextItems).length === 0 ? (
-            <Empty icon="📋">아직 일정이 없습니다</Empty>
+            <Empty icon="calendar">아직 일정이 없습니다</Empty>
           ) : (
             (todayItems.length > 0 ? todayItems : nextItems).map((item) => (
               <div key={item.id} className="flex items-center gap-3 px-4 py-3">
-                <span className="text-lg">{KIND_ICON[item.kind] ?? '•'}</span>
+                <Icon name={KIND_ICON[item.kind] ?? 'dot'} size={20} className="text-(--color-ink-soft)" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-body">{item.title}</p>
                   <p className="text-caption text-(--color-ink-soft)">
@@ -184,11 +192,7 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
           모임(차수)은 끌 수 없다 — 여행 안에서 회식을 적는 경로다.
         */}
         <div className="grid grid-cols-3 gap-2">
-          {[
-            { href: `/t/${id}/pack`, icon: '🎒', label: '준비물', tab: 'pack' },
-            { href: `/t/${id}/booking`, icon: '🏨', label: '예약·링크', tab: 'booking' },
-            { href: `/t/${id}/drink`, icon: '🍽️', label: '모임', tab: null },
-          ]
+          {moreLinks
             .filter((entry) => entry.tab === null || onTabs.has(entry.tab as OptionalTab))
             .map((entry) => (
             <Link
@@ -196,7 +200,7 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
               href={entry.href}
               className="flex flex-col items-center gap-1 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) py-3.5"
             >
-              <span className="text-xl">{entry.icon}</span>
+              <Icon name={entry.icon} size={22} className="text-(--color-ink-soft)" />
               <span className="text-caption font-medium">{entry.label}</span>
             </Link>
           ))}

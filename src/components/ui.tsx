@@ -1,6 +1,7 @@
 /** 화면 전반에서 재사용하는 최소 단위들. 서버·클라이언트 양쪽에서 쓸 수 있게 순수하게 둔다. */
 
 import { avatarColor } from '@/lib/avatar-color';
+import { Icon, type IconName } from './icons';
 
 export function Card({
   children,
@@ -363,10 +364,14 @@ export function SectionTitle({
   );
 }
 
-export function Empty({ icon, children }: { icon: string; children: React.ReactNode }) {
+/**
+ * 빈 상태. 아이콘은 **연하게** 둔다 — 여기서 읽어야 할 것은 "무엇을 하면 되는지" 이지
+ * 그림이 아니다. 전에는 32px 짜리 총천연색 이모지라 안내 문구보다 먼저 보였다.
+ */
+export function Empty({ icon, children }: { icon: IconName; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 py-10 text-center">
-      <span className="text-3xl">{icon}</span>
+    <div className="flex flex-col items-center gap-3 py-10 text-center">
+      <Icon name={icon} size={28} className="text-(--color-ink-soft) opacity-60" />
       <p className="text-body leading-relaxed text-(--color-ink-soft)">{children}</p>
     </div>
   );
@@ -448,14 +453,20 @@ export const CATEGORY_LABEL: Record<string, string> = {
   etc: '기타',
 };
 
-export const CATEGORY_ICON: Record<string, string> = {
-  food: '🍽️',
-  drink: '☕',
-  stay: '🏨',
-  move: '🚌',
-  ticket: '🎫',
-  shop: '🛍️',
-  etc: '•',
+/**
+ * 분류 아이콘. 이모지가 아니라 **이름**이다 — 그리는 건 `Icon` 이 한다.
+ *
+ * 전에는 `etc` 만 `•` 였다. 다른 여섯 개는 총천연색 이모지인데 혼자 점이라,
+ * 같은 자리에 오는데도 무게가 전혀 달랐다. 이제 일곱 개가 같은 선 굵기로 그려진다.
+ */
+export const CATEGORY_ICON: Record<string, IconName> = {
+  food: 'utensils',
+  drink: 'coffee',
+  stay: 'bed',
+  move: 'bus',
+  ticket: 'ticket',
+  shop: 'shoppingBag',
+  etc: 'dot',
 };
 
 export const KIND_LABEL: Record<string, string> = {
@@ -467,11 +478,11 @@ export const KIND_LABEL: Record<string, string> = {
   etc: '기타',
 };
 
-export const KIND_ICON: Record<string, string> = {
-  move: '🚌',
-  stay: '🏨',
-  eat: '🍽️',
-  see: '📸',
-  play: '🎡',
-  etc: '•',
+export const KIND_ICON: Record<string, IconName> = {
+  move: 'bus',
+  stay: 'bed',
+  eat: 'utensils',
+  see: 'camera',
+  play: 'sparkles',
+  etc: 'dot',
 };

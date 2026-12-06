@@ -6,6 +6,7 @@ import { PlaceSearch } from '@/components/place-search';
 import { Sheet } from '@/components/sheet';
 import { useUndoableDelete } from '@/components/snackbar';
 import { ShareButton } from '../share-button';
+import { Icon } from '@/components/icons';
 import { Button, INPUT_CLASS, KIND_ICON, KIND_LABEL } from '@/components/ui';
 import { dayLabel, tripDays } from '@/lib/dates';
 import { stayLabel, staysOnDay, type StayInput } from '@/lib/stay-days';
@@ -220,7 +221,7 @@ export function PlanBoard({
             }`}
           >
             <div className="flex items-start gap-3 p-3.5">
-              <span className="pt-0.5 text-lg">{KIND_ICON[item.kind] ?? '•'}</span>
+              <Icon name={KIND_ICON[item.kind] ?? 'dot'} size={20} className="mt-0.5 text-(--color-ink-soft)" />
               <div className="min-w-0 flex-1">
                 <p className="text-body font-medium">{item.title}</p>
                 <p className="text-caption text-(--color-ink-soft)">
@@ -405,7 +406,7 @@ function ItemSheet({
               onClick={() => set('kind', k)}
               className="text-meta"
             >
-              {KIND_ICON[k]} {KIND_LABEL[k]}
+              <Icon name={KIND_ICON[k] ?? 'dot'} size={16} /> {KIND_LABEL[k]}
             </Button>
           ))}
         </div>
