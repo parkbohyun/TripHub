@@ -9,6 +9,7 @@ interface Methods {
   kakao: boolean;
   password: boolean;
   email: string | null;
+  emailVerified: boolean;
   passwordUpdatedAt: string | null;
 }
 
@@ -108,6 +109,21 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
           />
 
           {/*
+            **이메일 확인은 별도 줄로 둔다.** 비밀번호 줄에 "확인됨" 을 끼워 넣으면
+            무엇이 확인된 것인지(비밀번호? 주소?) 모호해진다. 여기서 확인하는 것은
+            **주소의 소유**다.
+
+            주소가 없는 계정(카카오 전용)에는 이 줄이 아예 없다 — 확인할 것이 없다.
+          */}
+          {methods.email && (
+            <VerifyRow
+              email={methods.email}
+              verified={methods.emailVerified}
+              onVerified={() => void load()}
+            />
+          )}
+
+          {/*
             **복구 경로가 하나뿐일 때 경고한다.** 비밀번호만 있고 카카오가 없으면
             잊는 순간 들어올 방법이 없다. 반대로 카카오만 있으면 아무 문제가 없다
             (카카오가 계정 복구를 해 준다) — 그때는 조용히 둔다.
@@ -133,6 +149,100 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
         </>
       )}
     </Card>
+  );
+}
+
+/**
+ * 이메일 확인 줄.
+ *
+ * 쿨다운·하루 한도는 **서버가 판단한다** (`/api/me/email-verification` 의 `canSend`).
+ * 화면이 따로 세면 기준이 두 벌이 되고, 어긋나면 눌렀는데 429 가 나는 버튼이 생긴다.
+ *
+ * 확인된 상태에서는 버튼이 없다 — 더 할 일이 없는 자리에 누를 것을 두지 않는다.
+ */
+function VerifyRow({
+  email,
+  verified,
+  onVerified,
+}: {
+  email: string;
+  verified: boolean;
+  onVerified: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [canSend, setCanSend] = useState(true);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  /** 보낼 수 있는 상태인지 먼저 받아 온다 (쿨다운 중이면 버튼이 꺼진 채로 보인다) */
+  useEffect(() => {
+    if (verified) return;
+    fetch('/api/me/email-verification', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { canSend?: boolean } | null) => setCanSend(d?.canSend ?? false))
+      .catch(() => setCanSend(true));
+  }, [verified]);
+
+  async function send() {
+    setBusy(true);
+    setResult(null);
+    try {
+      const res = await fetch('/api/me/email-verification', { method: 'POST' });
+      const data = (await res.json()) as { sent?: boolean; message?: string; error?: string };
+      if (!res.ok) {
+        setResult({ ok: false, text: data.error ?? '보내지 못했습니다' });
+      } else if (data.sent) {
+        setResult({ ok: true, text: '확인 메일을 보냈습니다. 메일함(스팸함도) 확인해 주세요.' });
+      } else {
+        setResult({ ok: false, text: data.message ?? '보내지 못했습니다' });
+      }
+    } catch {
+      setResult({ ok: false, text: '네트워크 상태를 확인해 주세요' });
+    } finally {
+      setBusy(false);
+      setCanSend(false);
+      onVerified();
+    }
+  }
+
+  return (
+    <>
+      <Row
+        icon="✉️"
+        title="이메일 확인"
+        value={verified ? `${email} 확인됨` : `${email} · 미확인`}
+        on={verified}
+        action={
+          verified ? null : (
+            <Button
+              size="sm"
+              onClick={send}
+              state={busy ? 'loading' : 'idle'}
+              loadingLabel="보내는 중…"
+              disabled={!canSend}
+              className="text-[12px]"
+            >
+              {canSend ? '확인 메일' : '잠시 후'}
+            </Button>
+          )
+        }
+      />
+      {result && (
+        <p
+          role="status"
+          className={`rounded-(--radius-control) px-3.5 py-2.5 text-[12px] leading-relaxed ${
+            result.ok ? 'bg-(--color-plus)/10 text-(--color-plus)' : 'bg-(--color-minus)/10 text-(--color-minus)'
+          }`}
+        >
+          {result.text}
+        </p>
+      )}
+      {!verified && !result && (
+        <p className="px-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          확인하지 않아도 지금처럼 쓸 수 있습니다. 다만 나중에 비밀번호 재설정을 쓰려면
+          확인된 주소가 필요합니다.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -254,7 +364,7 @@ function PasswordForm({
             placeholder="you@example.com"
           />
           <p className="px-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
-            로그인에 쓰는 아이디입니다. 확인 메일은 보내지 않습니다.
+            로그인에 쓰는 아이디입니다. 저장하면 이 주소로 <strong>확인 메일</strong>이 갑니다.
           </p>
         </div>
       )}

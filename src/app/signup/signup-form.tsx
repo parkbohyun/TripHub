@@ -73,7 +73,7 @@ export function SignupForm({ next }: { next?: string }) {
           agreedToTerms: true,
         }),
       });
-      const data = (await res.json()) as { error?: string; next?: string };
+      const data = (await res.json()) as { error?: string; next?: string; mailed?: boolean };
 
       if (!res.ok) {
         /**
@@ -91,8 +91,19 @@ export function SignupForm({ next }: { next?: string }) {
         return;
       }
 
-      // 가입 직후 온보딩으로 — 서버가 알려준 경로를 쓴다
-      const dest = next && next.startsWith('/') ? next : (data.next ?? '/welcome');
+      /**
+       * 가입 직후 온보딩으로 — 서버가 알려준 경로를 쓴다.
+       *
+       * **확인 메일이 나갔는지를 함께 넘긴다** (`?mail=sent|failed`). 다음 화면이
+       * "확인 메일을 보냈습니다" 와 "보내지 못했습니다 · 다시 보내기" 를 구분해
+       * 띄운다 — 안 넘기면 보내지 못한 경우에도 보냈다고 적게 된다.
+       */
+      const base = next && next.startsWith('/') ? next : (data.next ?? '/welcome');
+      /**
+       * 온보딩으로 갈 때만 붙인다. `next` 는 초대 링크(`/i/…`)처럼 **남이 만든
+       * 주소**일 수 있어서, 거기에 우리 쿼리를 끼워 넣지 않는다.
+       */
+      const dest = base === '/welcome' ? `/welcome?mail=${data.mailed ? 'sent' : 'failed'}` : base;
       router.replace(dest);
     } catch {
       setServerError({ message: '네트워크 상태를 확인해 주세요' });
@@ -127,12 +138,12 @@ export function SignupForm({ next }: { next?: string }) {
           <p className="px-1 text-[12px] text-(--color-minus)">{emailError}</p>
         ) : (
           /*
-            **확인 메일을 보내지 않는다는 사실을 미리 적는다.** 메일 발송 수단이 없어
-            이메일은 사실상 아이디다. 적지 않으면 사용자는 "메일로 재설정하면 되겠지"
-            라고 믿고, 그게 가장 나쁜 오해다.
+            **확인 메일이 간다는 사실을 미리 적는다** (0014). 받을 수 있는 주소를
+            적어야 하는 이유가 생겼으므로, 입력 전에 알려야 한다 — 가입 후에
+            "메일을 확인하세요" 를 처음 보면 아무 주소나 적은 사람이 막힌다.
           */
           <p className="px-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
-            로그인에 쓰는 아이디입니다. 확인 메일은 보내지 않습니다.
+            로그인에 쓰는 아이디입니다. 이 주소로 <strong>확인 메일</strong>이 갑니다.
           </p>
         )}
       </div>
@@ -217,8 +228,9 @@ export function SignupForm({ next }: { next?: string }) {
 
       {/*
         **비밀번호를 잊으면 복구할 수 없다는 사실을 가입 화면에 적는다.**
-        메일 발송 수단이 없어 재설정 링크를 보낼 수 없다(`0013` 주석).
-        나중에 알리면 늦는 종류의 정보다.
+        확인 메일은 보내지만(0014) **재설정 메일은 아직 없다** — 둘은 다른 기능이다.
+        확인 메일이 가기 시작했다고 이 안내를 지우면, 사용자는 "메일이 오니까
+        재설정도 되겠지" 라고 믿는다. 그게 가장 나쁜 오해다.
       */}
       <div className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-3 text-[12px] leading-relaxed text-(--color-ink-soft)">
         <p>

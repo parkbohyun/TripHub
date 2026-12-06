@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { TopBar } from '@/components/top-bar';
+import { VerifyEmailNotice } from '@/components/verify-email-notice';
 import { getCurrentUser } from '@/server/auth';
 import { WelcomeSteps } from './welcome-steps';
 
@@ -18,14 +19,34 @@ export const dynamic = 'force-dynamic';
  * 그대로 올라가 **500** 이 된다(스모크가 잡았다). 화면에서 올바른 응답은 예외가 아니라
  * **이동**이다 — 설정 화면도 같은 방식이다.
  */
-export default async function WelcomePage() {
+export default async function WelcomePage({
+  searchParams,
+}: {
+  /** 가입 응답이 넘겨준 확인 메일 발송 결과 (`?mail=sent|failed`) */
+  searchParams: Promise<{ mail?: string }>;
+}) {
   const user = await getCurrentUser();
   if (!user) redirect('/login?next=/welcome');
+
+  const { mail } = await searchParams;
 
   return (
     <>
       <TopBar loggedIn />
       <main className="mx-auto max-w-md px-6 py-12">
+        {/*
+          **가입 직후가 메일을 확인할 가장 좋은 시점이다** — 메일함을 열어 볼 이유가
+          지금 가장 분명하고, 여기서 놓치면 다음은 홈 배너를 우연히 볼 때다.
+          그래서 온보딩 단계 **위에** 둔다.
+
+          발송 결과(`?mail=`)를 그대로 전달한다. 못 보낸 경우에 "보냈습니다" 라고
+          적으면, 오지 않는 메일을 기다리게 된다.
+        */}
+        {user.email && !user.emailVerified && (
+          <VerifyEmailNotice
+            {...(mail === 'sent' || mail === 'failed' ? { initialMail: mail } : {})}
+          />
+        )}
         <WelcomeSteps nickname={user.nickname} />
       </main>
     </>

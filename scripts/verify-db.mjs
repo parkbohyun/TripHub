@@ -449,6 +449,127 @@ await scenario(async (tx) => {
            deleted_at = now() WHERE id = ${u.id}`);
 });
 
+console.log('\n── 2-6. 메일 확인 (0014)');
+
+/** 확인 토큰 테스트에 쓸 계정 하나를 만든다 */
+async function makeEmailUser(tx, email) {
+  const [u] = await tx`
+    INSERT INTO users (nickname, email, password_hash)
+    VALUES ('확인테스트', ${email}, 'scrypt:1:1:1:a:b') RETURNING id`;
+  return u.id;
+}
+/** 64자 16진수 해시 (앞에 라벨을 넣고 나머지를 0 으로 채운다) */
+const hash64 = (label) => (label + '0'.repeat(64)).slice(0, 64);
+
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v1@example.com');
+  await expectPass('확인 토큰 삽입', () => tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'v1@example.com', ${hash64('aa')}, now() + interval '1 day')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v2@example.com');
+  // 16진수 64자가 아니면 거부 — 저장 형태를 한 가지로 고정한다
+  await expectReject('토큰 해시 모양이 틀리면 거부 (짧음)', () => tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'v2@example.com', 'abc', now() + interval '1 day')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v3@example.com');
+  await expectReject('토큰 해시 대문자 거부', () => tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'v3@example.com', ${'A'.repeat(64)}, now() + interval '1 day')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v4@example.com');
+  await expectReject('대문자 섞인 이메일 거부 (조회 형태 고정)', () => tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'V4@example.com', ${hash64('bb')}, now() + interval '1 day')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v5@example.com');
+  // 이미 만료된 토큰을 만들 수 있으면 "유효기간" 이라는 말이 의미를 잃는다
+  await expectReject('만료가 생성보다 앞서면 거부', () => tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'v5@example.com', ${hash64('cc')}, now() - interval '1 day')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v6@example.com');
+  await tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'v6@example.com', ${hash64('dd')}, now() + interval '1 day')`;
+  /**
+   * **한 계정에 살아있는 토큰은 하나.** 이게 "새로 보내면 이전 링크가 죽는다" 를
+   * 구조로 강제한다 — 코드에만 두면 무효화를 빠뜨린 경로가 생기는 순간
+   * 메일함의 옛 링크가 전부 살아 있는 상태가 되고, 증상이 없다.
+   */
+  await expectReject('살아있는 토큰 두 개 거부', () => tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'v6@example.com', ${hash64('ee')}, now() + interval '1 day')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v7@example.com');
+  await tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at, consumed_at)
+    VALUES (${uid}, 'v7@example.com', ${hash64('ff')}, now() + interval '1 day', now())`;
+  // 쓴 토큰은 자리를 비켜 준다 (재발송이 가능해야 한다)
+  await expectPass('사용된 토큰이 있으면 새 토큰 허용', () => tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'v7@example.com', ${hash64('ab')}, now() + interval '1 day')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v8@example.com');
+  await tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at, invalidated_at)
+    VALUES (${uid}, 'v8@example.com', ${hash64('ac')}, now() + interval '1 day', now())`;
+  await expectPass('무효화된 토큰이 있으면 새 토큰 허용', () => tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'v8@example.com', ${hash64('ad')}, now() + interval '1 day')`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v9@example.com');
+  // 둘 다 찍히면 사용자에게 "확인됐다" 와 "죽었다" 중 무엇을 말할지 알 수 없다
+  await expectReject('사용됨과 무효화를 동시에 찍으면 거부', () => tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at, consumed_at, invalidated_at)
+    VALUES (${uid}, 'v9@example.com', ${hash64('ae')}, now() + interval '1 day', now(), now())`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v10@example.com');
+  await tx`
+    INSERT INTO email_verifications (user_id, email, token_hash, expires_at)
+    VALUES (${uid}, 'v10@example.com', ${hash64('af')}, now() + interval '1 day')`;
+  /**
+   * 계정 행을 **정말로 지우면** 토큰도 함께 지워진다. 탈퇴는 행을 남기므로
+   * 이 경로를 타지 않고 `deleteAccount` 가 직접 지운다 — 그래서 둘 다 필요하다.
+   */
+  await tx`DELETE FROM users WHERE id = ${uid}`;
+  const [left] = await tx`SELECT count(*)::int AS n FROM email_verifications WHERE user_id = ${uid}`;
+  if (left.n === 0) ok('계정 삭제 시 토큰도 삭제 (CASCADE)');
+  else bad('계정 삭제 시 토큰도 삭제 (CASCADE)', `남은 토큰 ${left.n}개`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v11@example.com');
+  await expectPass('확인 시각 기록 허용', () => tx`
+    UPDATE users SET email_verified_at = now() WHERE id = ${uid}`);
+});
+await scenario(async (tx) => {
+  /**
+   * **주소가 없는데 확인됨은 있을 수 없다.** 이 제약이 실제로 잡는 것은 탈퇴다 —
+   * 탈퇴가 `email` 만 비우고 `email_verified_at` 을 남기면 여기서 막힌다.
+   */
+  const uid = await makeEmailUser(tx, 'v12@example.com');
+  await tx`UPDATE users SET email_verified_at = now() WHERE id = ${uid}`;
+  await expectReject('확인된 상태로 이메일만 비우면 거부', () => tx`
+    UPDATE users SET email = NULL WHERE id = ${uid}`);
+});
+await scenario(async (tx) => {
+  const uid = await makeEmailUser(tx, 'v13@example.com');
+  await tx`UPDATE users SET email_verified_at = now() WHERE id = ${uid}`;
+  await expectPass('이메일과 확인 시각을 함께 비우면 허용 (탈퇴 경로)', () => tx`
+    UPDATE users SET email = NULL, email_verified_at = NULL, password_hash = NULL,
+           kakao_id = NULL, deleted_at = now() WHERE id = ${uid}`);
+});
+
 console.log('\n── 3. CHECK 제약');
 await scenario(async (tx, ids) => {
   await expectReject('금액 0 이하 거부', () => insertExpense(tx, ids.tripId, ids.a, 0));

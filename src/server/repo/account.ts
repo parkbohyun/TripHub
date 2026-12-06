@@ -1,6 +1,13 @@
 import { and, eq, isNull, sql as raw } from 'drizzle-orm';
 import { db } from '@/db';
-import { notificationPrefs, pushSubscriptions, tripMembers, trips, users } from '@/db/schema';
+import {
+  emailVerifications,
+  notificationPrefs,
+  pushSubscriptions,
+  tripMembers,
+  trips,
+  users,
+} from '@/db/schema';
 import { badRequest, notFound } from '@/lib/errors';
 import { audit } from './audit';
 
@@ -231,6 +238,19 @@ export async function deleteAccount(userId: string): Promise<{ deletedTrips: num
     await tx.delete(notificationPrefs).where(eq(notificationPrefs.userId, userId));
 
     /**
+     * 3-1) 메일 확인 토큰도 지운다 (0014).
+     *
+     * `ON DELETE CASCADE` 는 `users` 행이 **남으므로** 걸리지 않는다. 남겨 두면
+     * 탈퇴 직전에 보낸 확인 링크가 살아 있고, 그걸 누르면 탈퇴한 계정의
+     * `email_verified_at` 을 채우려 한다 — `users_verified_needs_email_chk`
+     * (이메일이 비었으므로)에 걸려 **500** 이 된다.
+     *
+     * 무효화가 아니라 삭제인 이유: 토큰 행에는 **이메일 주소가 들어 있다.**
+     * "지웠다" 는 약속은 그것까지 포함한다 (`email` 을 비우는 것과 같은 이유다).
+     */
+    await tx.delete(emailVerifications).where(eq(emailVerifications.userId, userId));
+
+    /**
      * 4) 개인정보를 지우고 로그인을 끊는다.
      *    `kakao_id = NULL` 이 핵심 — 이후 같은 카카오로 로그인하면 **새 계정**이 만들어진다.
      *    `token_version` 을 올려 다른 기기의 세션도 즉시 무효화한다.
@@ -246,6 +266,11 @@ export async function deleteAccount(userId: string): Promise<{ deletedTrips: num
       .set({
         kakaoId: null,
         email: null,
+        /**
+         * 주소를 비우면서 **확인 기록도 비운다** (0014). 주소가 없는데 확인됨은
+         * 있을 수 없는 상태이고, `users_verified_needs_email_chk` 가 빠뜨림을 막는다.
+         */
+        emailVerifiedAt: null,
         passwordHash: null,
         passwordUpdatedAt: null,
         nickname: '탈퇴한 사용자',

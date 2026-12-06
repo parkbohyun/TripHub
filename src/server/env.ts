@@ -34,6 +34,24 @@ export const env = {
     return process.env.NODE_ENV === 'production';
   },
   /**
+   * 메일 발송 (Postmark) — **없으면 꺼진 것으로 다룬다.**
+   *
+   * `required()` 를 쓰지 않는 이유: 로컬 개발에 Postmark 토큰을 요구하면 안 된다.
+   * 토큰이 없어도 가입·로그인은 전부 동작해야 하고, 확인 메일만 "보내지 못했습니다"
+   * 로 끝난다 (`server/mail/postmark.ts` 의 `reason: 'disabled'`).
+   */
+  get postmarkToken(): string | null {
+    return process.env.POSTMARK_SERVER_TOKEN?.trim() || null;
+  },
+  /**
+   * 발신 주소. **기본값이 실제로 동작하는 주소**여야 한다 — 틀리면 Postmark 가
+   * 서명되지 않은 발신자로 거절하고, 그 사실은 발송 시점에야 드러난다.
+   * `dhub@d-hub.kr` 는 이 Postmark 서버에 서명·DKIM 이 이미 설정된 주소다.
+   */
+  get mailFrom(): string {
+    return process.env.MAIL_FROM?.trim() || 'TripHub <dhub@d-hub.kr>';
+  },
+  /**
    * 심사용 로그인 (구글 플레이 심사자 전용).
    *
    * **둘 다 있어야 켜진다.** 하나만 설정하면 꺼진 것으로 다룬다 — 반쪽 설정으로

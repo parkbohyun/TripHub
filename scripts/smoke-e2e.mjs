@@ -10,7 +10,7 @@
  *
  *   node scripts/smoke-e2e.mjs [--base http://127.0.0.1:3040]
  */
-import { createECDH, createHmac, randomBytes } from 'node:crypto';
+import { createECDH, createHash, createHmac, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -2111,6 +2111,131 @@ try {
      */
     if (meBody.user?.id) extraUserIds.push(meBody.user.id);
 
+    /* ──────────────── 메일 확인 (0014) ──────────────── */
+
+    const signupBody = await signup.json();
+    /**
+     * **예약 도메인(`.invalid`)으로는 메일을 보내지 않는다.**
+     *
+     * 이게 이 블록에서 가장 중요한 검사다. 보내면 매 실행마다 하드 반송 1건이
+     * 쌓이고, 반송이 쌓이면 발송 평판이 깎여 **진짜 사용자 메일이 스팸함으로 간다.**
+     * 테스트가 운영 발송 평판을 깎는 구조는 만들지 않는다 (`lib/mail-address.ts`).
+     */
+    check('가입 응답이 메일 발송 여부를 알려준다', typeof signupBody.mailed === 'boolean',
+      `mailed=${signupBody.mailed}`);
+    check('예약 도메인(.invalid)으로는 메일을 보내지 않는다', signupBody.mailed === false,
+      `mailed=${signupBody.mailed}`);
+
+    const [fresh] = await sql`
+      SELECT email_verified_at FROM users WHERE email = ${mail} AND deleted_at IS NULL`;
+    check('가입 직후는 미확인 상태다', fresh?.email_verified_at === null,
+      String(fresh?.email_verified_at));
+
+    /** 메일은 못 보냈지만 **토큰은 발급돼야 한다** — 재발송 한도 계산의 근거다 */
+    const [issued] = await sql`
+      SELECT count(*)::int AS n FROM email_verifications
+       WHERE email = ${mail} AND consumed_at IS NULL AND invalidated_at IS NULL`;
+    check('확인 토큰이 발급된다 (발송 실패와 무관하게)', issued.n === 1, `살아있는 토큰 ${issued.n}개`);
+
+    const vStatus = await fetch(`${BASE}/api/me/email-verification`, {
+      headers: { Cookie: signupCookie },
+    });
+    const vBody = await vStatus.json();
+    check('확인 상태 조회 200', vStatus.status === 200, `status=${vStatus.status}`);
+    check('  └ 미확인으로 보고한다', vBody.verified === false, `verified=${vBody.verified}`);
+    check('  └ 방금 보냈으므로 재발송이 막혀 있다', vBody.canSend === false, `canSend=${vBody.canSend}`);
+
+    /** 쿨다운(60초)은 **서버가** 판정한다 — 화면이 따로 세면 기준이 두 벌이 된다 */
+    const tooSoon = await fetch(`${BASE}/api/me/email-verification`, {
+      method: 'POST', headers: { Cookie: signupCookie },
+    });
+    check('쿨다운 중 재발송은 429', tooSoon.status === 429, `status=${tooSoon.status}`);
+
+    const badToken = await raw('/api/auth/verify-email', { token: 'not-a-real-token-value-xyz' });
+    check('없는 토큰은 404', badToken.status === 404, `status=${badToken.status}`);
+
+    /**
+     * 확인 흐름을 끝까지 돌린다.
+     *
+     * 원본 토큰은 **어디에도 저장되지 않으므로**(SHA-256 해시만 남는다) 발급된 것을
+     * 꺼내 쓸 수 없다. 그래서 **우리가 아는 토큰의 해시를 직접 심고** 공개 API 로
+     * 확인한다 — 소비 경로는 운영 코드 그대로 지나간다. 운영 코드에 테스트용
+     * 뒷문(토큰을 응답에 담는 등)을 만들지 않기 위한 방법이다.
+     */
+    const myToken = `smoke-${randomBytes(24).toString('base64url')}`;
+    const myHash = createHash('sha256').update(myToken, 'utf8').digest('hex');
+    const [owner] = await sql`SELECT id FROM users WHERE email = ${mail} AND deleted_at IS NULL`;
+    // 살아있는 토큰은 계정당 하나뿐이다 → 기존 것을 먼저 죽인다 (운영 코드와 같은 순서)
+    await sql`UPDATE email_verifications SET invalidated_at = now()
+               WHERE user_id = ${owner.id} AND consumed_at IS NULL AND invalidated_at IS NULL`;
+    await sql`INSERT INTO email_verifications (user_id, email, token_hash, expires_at)
+              VALUES (${owner.id}, ${mail}, ${myHash}, now() + interval '1 day')`;
+
+    /**
+     * **페이지를 여는 것만으로는 확인되지 않아야 한다.**
+     *
+     * 메일 보안 검사기(Outlook SafeLinks·백신·메신저 미리보기)가 링크를 먼저 열어
+     * 본다. GET 에서 소비하면 사용자가 누르기 전에 토큰이 쓰여서, 정작 사용자는
+     * "이미 사용된 링크" 를 본다 — 가장 흔한 실제 고장이다.
+     */
+    const verifyPage = await fetch(`${BASE}/verify-email?token=${encodeURIComponent(myToken)}`);
+    const verifyHtml = await verifyPage.text();
+    check('확인 페이지가 열린다', verifyPage.status === 200, `status=${verifyPage.status}`);
+    check('  └ 누를 버튼이 있다', /이메일 확인하기/.test(verifyHtml));
+    const [stillLive] = await sql`
+      SELECT consumed_at FROM email_verifications WHERE token_hash = ${myHash}`;
+    check('  └ 페이지를 열어도 토큰이 소비되지 않는다 (메일 검사기 방어)',
+      stillLive?.consumed_at === null, String(stillLive?.consumed_at));
+
+    const confirmed = await raw('/api/auth/verify-email', { token: myToken });
+    const confirmedBody = await confirmed.json();
+    check('토큰으로 확인하면 200', confirmed.status === 200, `status=${confirmed.status}`);
+    check('  └ 확인된 주소를 돌려준다', confirmedBody.email === mail, confirmedBody.email ?? 'null');
+
+    const [verified] = await sql`
+      SELECT email_verified_at FROM users WHERE id = ${owner.id}`;
+    check('  └ DB 에 확인 시각이 기록된다', verified?.email_verified_at !== null);
+    const [used] = await sql`
+      SELECT consumed_at FROM email_verifications WHERE token_hash = ${myHash}`;
+    check('  └ 토큰이 사용 처리된다', used?.consumed_at !== null);
+
+    /** 같은 링크를 다시 누르면 — 할 일이 없다고 말해야 한다 (다시 받으라고 하면 안 된다) */
+    const replay = await raw('/api/auth/verify-email', { token: myToken });
+    const replayBody = await replay.json();
+    check('같은 토큰 재사용은 410', replay.status === 410, `status=${replay.status}`);
+    check('  └ "이미 확인" 이라고 알려준다 (재발송을 권하지 않는다)',
+      /이미 확인/.test(replayBody.error ?? ''), replayBody.error ?? '');
+
+    /** 만료 토큰 — 생성 시각도 과거로 둬야 `expires_at > created_at` 을 지킨다 */
+    const oldToken = `smoke-${randomBytes(24).toString('base64url')}`;
+    const oldHash = createHash('sha256').update(oldToken, 'utf8').digest('hex');
+    await sql`INSERT INTO email_verifications (user_id, email, token_hash, created_at, expires_at)
+              VALUES (${owner.id}, ${mail}, ${oldHash},
+                      now() - interval '2 days', now() - interval '1 day')`;
+    const expired = await raw('/api/auth/verify-email', { token: oldToken });
+    const expiredBody = await expired.json();
+    check('만료된 토큰은 410', expired.status === 410, `status=${expired.status}`);
+    check('  └ 만료라고 알려준다 (새로 받으면 된다)',
+      /만료/.test(expiredBody.error ?? ''), expiredBody.error ?? '');
+
+    const afterVerify = await fetch(`${BASE}/api/me/email-verification`, {
+      headers: { Cookie: signupCookie },
+    });
+    const afterBody = await afterVerify.json();
+    check('확인 후에는 확인됨으로 보고한다', afterBody.verified === true,
+      `verified=${afterBody.verified}`);
+    /** 확인이 끝난 계정에 확인 메일을 또 보낼 이유가 없다 */
+    const resendDone = await fetch(`${BASE}/api/me/email-verification`, {
+      method: 'POST', headers: { Cookie: signupCookie },
+    });
+    check('확인된 계정의 재발송은 409', resendDone.status === 409, `status=${resendDone.status}`);
+
+    const noTokenPage = await fetch(`${BASE}/verify-email`);
+    const noTokenHtml = await noTokenPage.text();
+    check('토큰 없이 확인 페이지를 열면 안내가 나온다',
+      noTokenPage.status === 200 && /올바르지 않습니다/.test(noTokenHtml),
+      `status=${noTokenPage.status}`);
+
     const dup = await raw('/api/auth/signup', {
       email: mail, password: pw, nickname: '중복', agreedToTerms: true,
     });
@@ -2338,7 +2463,13 @@ try {
       (SELECT count(*) FROM push_subscriptions p
          WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p.user_id))::int orphan_push,
       (SELECT count(*) FROM notification_prefs n
-         WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = n.user_id))::int orphan_prefs`;
+         WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = n.user_id))::int orphan_prefs,
+      -- 확인 토큰에는 **이메일 주소가 들어 있다** (0014). 계정이 사라졌는데 남으면
+      -- 지웠다고 한 주소가 그대로 남는다. CASCADE 가 걸려 있지만 확인은 따로 한다.
+      (SELECT count(*) FROM email_verifications e
+         WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = e.user_id))::int orphan_verifications,
+      (SELECT count(*) FROM email_verifications
+        WHERE email LIKE 'smoke-%@triphub.invalid')::int smoke_verifications`;
 
   const clean = Object.values(residue).every((v) => v === 0);
   check(

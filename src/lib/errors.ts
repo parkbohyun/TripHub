@@ -19,7 +19,16 @@ export const unauthorized = (msg = '로그인이 필요합니다') => new HttpEr
 export const forbidden = (msg = '권한이 없습니다') => new HttpError(403, msg);
 export const notFound = (msg = '찾을 수 없습니다') => new HttpError(404, msg);
 export const conflict = (msg = '이미 처리되었습니다') => new HttpError(409, msg);
+/**
+ * **있었지만 지금은 없다** (410). 404 와 구분하는 이유: 메일 확인 링크처럼
+ * "유효했다가 만료·사용되어 죽은 것" 은 사용자가 할 일이 다르다 —
+ * 404 는 "주소가 틀렸다"(다시 확인), 410 은 "다시 받아라"(재발송)다.
+ */
+export const gone = (msg = '만료되었습니다') => new HttpError(410, msg);
 export const tooLarge = (msg = '파일이 너무 큽니다') => new HttpError(413, msg);
+/** 횟수 제한 (429). 재시도 시점을 알 수 있으면 `detail` 에 담는다. */
+export const tooMany = (msg = '잠시 후 다시 시도해 주세요', detail?: unknown) =>
+  new HttpError(429, msg, detail);
 
 /**
  * **UNIQUE 제약 위반인가 (Postgres `23505`).**
@@ -83,7 +92,7 @@ export function toResponse(err: unknown): Response {
  * 로그에 남겨도 되는 모양으로 줄인다 — 메시지 첫 줄 + 오류 코드 + 원인 체인.
  * `query`·`params` 는 **담지 않는다** (위 주석 참고).
  */
-function safeErrorLog(err: unknown): Record<string, unknown> {
+export function safeErrorLog(err: unknown): Record<string, unknown> {
   const chain: string[] = [];
   let code: unknown;
   let cursor: unknown = err;

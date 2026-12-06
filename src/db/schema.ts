@@ -69,13 +69,28 @@ export const users = pgTable('users', {
    * **항상 소문자로 저장한다** (DB CHECK 가 강제). 대소문자만 다른 두 계정이 생기면
    * 사용자는 `A@x.com` 으로 가입하고 `a@x.com` 으로 로그인을 시도한다.
    *
-   * **검증된 주소가 아니다.** 메일 발송 수단이 없어 확인 메일을 보내지 않는다 —
-   * 사실상 "이메일처럼 보이는 아이디" 다. 비밀번호 재설정도 그래서 없다
-   * (복구 경로는 카카오 연결뿐이고, 가입 화면이 그 사실을 먼저 알린다).
+   * **검증 여부는 `email_verified_at` 가 말한다** (0014). 이 컬럼만 있을 때는
+   * "이메일처럼 보이는 아이디" 였고, 지금은 확인 메일을 보낸다 — 다만 확인은
+   * 로그인 조건이 아니라서 **미확인 주소도 여기 들어온다.** 주소를 신뢰해야 하는
+   * 코드는 반드시 `email_verified_at` 를 함께 봐야 한다.
+   *
+   * 비밀번호 재설정은 아직 없다 (복구 경로는 카카오 연결뿐이고, 가입 화면이 그 사실을
+   * 먼저 알린다). 재설정을 붙이려면 **확인된 주소** 를 전제로 해야 한다.
    *
    * 탈퇴 시 **비운다** — 안 비우면 비밀번호 경로로 탈퇴 계정에 계속 들어올 수 있다.
    */
   email: text('email'),
+  /**
+   * 이 주소가 본인 것임을 **확인한 시각** (0014). NULL = 아직 확인 안 됨.
+   *
+   * 확인은 **로그인 조건이 아니다** — 메일이 스팸함에 들어간 사람이 자기 계정에서
+   * 잠기면 안 된다. 화면에 배너를 띄워 재촉하는 정도로 쓴다(부드러운 게이트).
+   * 실제로 전제 조건이 되는 자리는 **비밀번호 재설정**이다 (아직 없다).
+   *
+   * 탈퇴 시 `email` 과 함께 **비운다** — 주소가 없는데 확인됨은 있을 수 없는 상태이고
+   * DB CHECK(`users_verified_needs_email_chk`)가 그걸 막는다.
+   */
+  emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
   /** `scrypt:<N>:<r>:<p>:<salt>:<key>` — 형식 근거는 `lib/password-hash.ts` 주석 */
   passwordHash: text('password_hash'),
   /** 마지막 변경 시각. 변경 시 `token_version` 을 올려 다른 기기를 끊은 근거가 된다. */
@@ -491,6 +506,38 @@ export const pushSubscriptions = pgTable(
     failCount: integer('fail_count').notNull().default(0),
   },
   (t) => [index('push_subscriptions_user_idx').on(t.userId)],
+);
+
+/**
+ * 메일 확인 토큰 (0014).
+ *
+ * **원본 토큰은 없다** — SHA-256 해시만 있다. DB 가 유출되거나 로그에 쿼리가 찍혀도
+ * 그걸로 확인 링크를 만들 수 없다 (근거는 `lib/email-token.ts`).
+ *
+ * 행을 지우지 않고 남기는 이유: 재발송 쿨다운(60초)과 하루 한도(5회)를 세려면
+ * **발송 이력**이 필요하다. 지우면 그 계산이 불가능해진다.
+ */
+export const emailVerifications = pgTable(
+  'email_verifications',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /**
+     * 발급 **시점의** 주소. `users.email` 을 다시 읽지 않는다 — 확인 중에 이메일을
+     * 바꾸면 옛 주소로 간 링크가 새 주소를 확인해 주면 안 된다.
+     */
+    email: text('email').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    /** 확인에 **사용된** 시각 */
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    /** 더 새 토큰에 밀렸거나 이메일이 바뀌어 **죽은** 시각 */
+    invalidatedAt: timestamp('invalidated_at', { withTimezone: true }),
+  },
+  (t) => [index('email_verifications_user_created_idx').on(t.userId, t.createdAt)],
 );
 
 /**

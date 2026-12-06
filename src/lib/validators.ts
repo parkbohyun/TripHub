@@ -252,6 +252,18 @@ export const setPasswordSchema = z.object({
   currentPassword: z.string().max(512).optional(),
 });
 
+/**
+ * 메일 확인 토큰 (0014).
+ *
+ * `base64url` 43자가 정상이지만 **길이를 딱 맞추지 않는다** — 메일 클라이언트가
+ * 링크 끝에 문자를 붙이는 경우가 있고, 그때 맞는 응답은 400(형식 오류)이 아니라
+ * 404(그런 토큰 없음)다. 거부는 `looksLikeToken` 이 하고, 여기서는 **길이 폭주만**
+ * 막는다 (긴 값으로 해시 계산을 반복시키지 않는다).
+ */
+export const verifyEmailSchema = z.object({
+  token: z.string().trim().min(1, '확인 링크가 올바르지 않습니다').max(256),
+});
+
 /* ── 준비물 (Phase 5) ── */
 
 export const packingItemSchema = z.object({

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { InstallButton } from '@/components/install';
 import { TopBar } from '@/components/top-bar';
 import { Empty, FOCUS_RING, Money } from '@/components/ui';
+import { VerifyEmailNotice } from '@/components/verify-email-notice';
 import { ddayLabel, periodLabel } from '@/lib/dates';
 import { getCurrentUser } from '@/server/auth';
 import { listMyTrips } from '@/server/repo/trips';
@@ -29,6 +30,13 @@ export default async function Home() {
         <p className="text-[13px] text-(--color-ink-soft)">{user.nickname}님</p>
         <h1 className="text-xl font-bold tracking-tight">내 여행 · 모임</h1>
       </header>
+
+      {/*
+        미확인 이메일 안내. **이메일 로그인을 쓰는 사람에게만** 띄운다 — 카카오만
+        쓰는 계정에는 확인할 주소가 없다. 서버에서 판단해 필요한 사람에게만
+        컴포넌트를 심는다(그래야 나머지 방문에 상태 조회 요청이 붙지 않는다).
+      */}
+      {user.email && !user.emailVerified && <VerifyEmailNotice />}
 
       {owed < 0 && (
         <p className="mb-5 rounded-xl bg-(--color-brand-soft) px-4 py-3 text-[14px]">

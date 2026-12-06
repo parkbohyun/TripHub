@@ -11,6 +11,17 @@ export interface CurrentUser {
   id: string;
   nickname: string;
   avatarUrl: string | null;
+  /** 이메일 로그인을 쓰는 계정만 값이 있다 (카카오 전용이면 null) */
+  email: string | null;
+  /**
+   * 그 주소가 **확인된** 주소인가 (0014).
+   *
+   * 여기까지 올리는 이유: 미확인 안내 배너를 **필요한 사람에게만** 띄워야 하는데,
+   * 그 판단을 화면에서 하면 모든 방문에 상태 조회 요청이 한 번씩 더 붙는다
+   * (카카오만 쓰는 사람에게도). 이 쿼리는 어차피 매 요청에 한 번 돌고
+   * `cache()` 로 감싸져 있어서 컬럼 두 개는 공짜다.
+   */
+  emailVerified: boolean;
 }
 
 /**
@@ -32,6 +43,8 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       id: users.id,
       nickname: users.nickname,
       avatarUrl: users.avatarUrl,
+      email: users.email,
+      emailVerifiedAt: users.emailVerifiedAt,
       tokenVersion: users.tokenVersion,
       deletedAt: users.deletedAt,
     })
@@ -53,7 +66,13 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     await trySetSessionCookie({ sub: row.id, ver: row.tokenVersion });
   }
 
-  return { id: row.id, nickname: row.nickname, avatarUrl: row.avatarUrl };
+  return {
+    id: row.id,
+    nickname: row.nickname,
+    avatarUrl: row.avatarUrl,
+    email: row.email,
+    emailVerified: row.emailVerifiedAt !== null,
+  };
 });
 
 export async function requireUser(): Promise<CurrentUser> {

@@ -21,6 +21,7 @@ import { users } from '@/db/schema';
 import { badRequest, conflict, isUniqueViolation, notFound } from '@/lib/errors';
 import { hashPassword, verifyPassword } from '@/lib/password-hash';
 import { MAX_LENGTH, MIN_LENGTH, passwordStrength } from '@/lib/password-strength';
+import { invalidateVerifications } from './email-verification';
 
 /**
  * 이메일이 없을 때 비교에 쓰는 더미 해시.
@@ -160,11 +161,12 @@ export async function verifyEmailLogin(
 export async function setPassword(
   userId: string,
   input: { email?: string; password: string; currentPassword?: string },
-): Promise<{ tokenVersion: number }> {
+): Promise<{ tokenVersion: number; emailChanged: boolean }> {
   const [me] = await db
     .select({
       email: users.email,
       passwordHash: users.passwordHash,
+      emailVerifiedAt: users.emailVerifiedAt,
       deletedAt: users.deletedAt,
     })
     .from(users)
@@ -186,21 +188,45 @@ export async function setPassword(
 
   const passwordHash = await hashPassword(input.password);
 
-  try {
-    const [row] = await db
-      .update(users)
-      .set({
-        email,
-        passwordHash,
-        passwordUpdatedAt: new Date(),
-        // 다른 기기 세션 무효화 — 이 값이 세션 토큰의 `ver` 와 비교된다
-        tokenVersion: raw`${users.tokenVersion} + 1`,
-      })
-      .where(eq(users.id, userId))
-      .returning({ tokenVersion: users.tokenVersion });
+  /**
+   * **이메일이 바뀌면 확인 상태를 되돌린다** (0014).
+   *
+   * 안 되돌리면 "A 를 확인했다" 는 기록이 **B 에 그대로 붙는다** — 확인한 적 없는
+   * 주소가 확인된 것으로 보이고, 나중에 비밀번호 재설정이 그 기록을 믿는다.
+   *
+   * 옛 주소로 간 확인 링크도 함께 죽인다. 안 죽이면 A 를 쥔 사람이 그 링크로
+   * **B 를 확인된 상태로 만들 수 있다.** 두 작업은 **한 트랜잭션**이어야 한다 —
+   * 따로 커밋되면 그 틈에 옛 링크가 통과한다.
+   */
+  const emailChanged = email !== me.email;
 
-    if (!row) throw notFound('계정을 찾을 수 없습니다');
-    return row;
+  try {
+    const row = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(users)
+        .set({
+          email,
+          passwordHash,
+          passwordUpdatedAt: new Date(),
+          ...(emailChanged ? { emailVerifiedAt: null } : {}),
+          // 다른 기기 세션 무효화 — 이 값이 세션 토큰의 `ver` 와 비교된다
+          tokenVersion: raw`${users.tokenVersion} + 1`,
+        })
+        .where(eq(users.id, userId))
+        .returning({ tokenVersion: users.tokenVersion });
+
+      if (!updated) throw notFound('계정을 찾을 수 없습니다');
+      if (emailChanged) await invalidateVerifications(tx, userId);
+      return updated;
+    });
+
+    /**
+     * `emailChanged` 를 돌려주는 이유: 주소가 새로 생겼거나 바뀌었으면 **확인 메일을
+     * 보내야 한다.** 그 발송을 여기서 하지 않는 것은 이 함수가 트랜잭션을 막 닫았고,
+     * 메일 발송(네트워크 왕복)을 저장소 함수 안에 두면 DB 작업과 외부 호출의 경계가
+     * 흐려지기 때문이다. 호출부(`api/me/password`)가 보낸다.
+     */
+    return { ...row, emailChanged };
   } catch (err) {
     if (isUniqueViolation(err)) throw conflict('사용할 수 없는 이메일입니다');
     throw err;
@@ -213,6 +239,8 @@ export interface LoginMethods {
   /** 비밀번호가 설정돼 있는가 */
   password: boolean;
   email: string | null;
+  /** 그 주소가 **확인된** 주소인가 (0014). 미확인이면 화면이 확인을 재촉한다. */
+  emailVerified: boolean;
   passwordUpdatedAt: Date | null;
 }
 
@@ -227,6 +255,7 @@ export async function loginMethods(userId: string): Promise<LoginMethods> {
     .select({
       kakaoId: users.kakaoId,
       email: users.email,
+      emailVerifiedAt: users.emailVerifiedAt,
       passwordHash: users.passwordHash,
       passwordUpdatedAt: users.passwordUpdatedAt,
     })
@@ -240,6 +269,7 @@ export async function loginMethods(userId: string): Promise<LoginMethods> {
     kakao: row.kakaoId !== null,
     password: row.passwordHash !== null,
     email: row.email,
+    emailVerified: row.emailVerifiedAt !== null,
     passwordUpdatedAt: row.passwordUpdatedAt,
   };
 }
