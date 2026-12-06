@@ -111,11 +111,11 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
   return (
     <>
       {variant === 'banner' ? (
-        <div className="flex items-center gap-3 rounded-2xl border border-(--color-line) bg-(--color-card) p-3.5">
+        <div className="flex items-center gap-3 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) p-3.5">
           <span className="text-xl">📲</span>
           <div className="min-w-0 flex-1">
-            <p className="text-[14px] font-medium">홈 화면에 추가</p>
-            <p className="text-[12px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-body font-medium">홈 화면에 추가</p>
+            <p className="text-caption leading-relaxed text-(--color-ink-soft)">
               앱처럼 바로 열 수 있고, 알림도 받을 수 있습니다.
             </p>
           </div>
@@ -124,7 +124,7 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
             size="sm"
             onClick={action}
             state={busy ? 'loading' : 'idle'}
-            className="text-[12px]"
+            className="text-caption"
           >
             추가
           </Button>
@@ -136,7 +136,7 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
               setDismissed(true);
             }}
             aria-label="닫기"
-            className="px-1 text-[13px]"
+            className="px-1 text-meta"
           >
             ✕
           </Button>
@@ -155,7 +155,7 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
       {guide && (
         <Sheet title="홈 화면에 추가하기" onClose={() => setGuide(false)}>
           <div className="space-y-4">
-            <p className="text-[14px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-body leading-relaxed text-(--color-ink-soft)">
               {mode === 'ios'
                 ? 'iPhone·iPad 는 브라우저가 자동 설치를 제공하지 않아 직접 추가해야 합니다.'
                 : '이 브라우저는 아직 설치 버튼을 내주지 않았습니다. 메뉴에서 직접 추가할 수 있습니다.'}{' '}
@@ -179,20 +179,20 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
               ).map(([step, text, icon]) => (
                 <li
                   key={step}
-                  className="flex items-start gap-3 rounded-xl bg-(--color-muted) px-3.5 py-3"
+                  className="flex items-start gap-3 rounded-(--radius-control) bg-(--color-muted) px-3.5 py-3"
                 >
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-(--color-card) text-[12px] font-semibold">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-(--color-card) text-caption font-semibold">
                     {step}
                   </span>
-                  <p className="flex-1 text-[14px] leading-relaxed">{text}</p>
-                  <span aria-hidden className="text-[15px]">
+                  <p className="flex-1 text-body leading-relaxed">{text}</p>
+                  <span aria-hidden className="text-body">
                     {icon}
                   </span>
                 </li>
               ))}
             </ol>
 
-            <p className="text-[12px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-caption leading-relaxed text-(--color-ink-soft)">
               {mode === 'ios'
                 ? '크롬 앱으로 보고 있다면 사파리로 이 페이지를 다시 열어야 “홈 화면에 추가”가 나타납니다. 알림은 이렇게 추가한 아이콘으로 열었을 때만 동작합니다(iOS 16.4 이상).'
                 : '메뉴에 항목이 없으면 이 페이지를 몇 번 더 사용한 뒤 다시 확인해 주세요 — 크롬은 어느 정도 사용한 사이트에만 설치를 제안합니다.'}

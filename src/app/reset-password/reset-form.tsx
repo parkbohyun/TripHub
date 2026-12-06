@@ -54,7 +54,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
   if (done) {
     return (
       <div className="space-y-5">
-        <div className="rounded-(--radius-card) bg-(--color-plus)/10 px-4 py-3.5 text-[14px] leading-relaxed text-(--color-plus)">
+        <div className="rounded-(--radius-card) bg-(--color-plus)/10 px-4 py-3.5 text-body leading-relaxed text-(--color-plus)">
           비밀번호를 바꿨습니다.
           {done.email && (
             <>
@@ -64,7 +64,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
             </>
           )}
         </div>
-        <p className="text-[13px] leading-relaxed text-(--color-ink-soft)">
+        <p className="text-meta leading-relaxed text-(--color-ink-soft)">
           보안을 위해 <strong>로그인된 모든 기기에서 로그아웃</strong>했습니다. 다른 기기에서도
           새 비밀번호로 다시 로그인해 주세요.
         </p>
@@ -93,10 +93,10 @@ export function ResetPasswordForm({ token }: { token: string }) {
         hint="10자 이상. 기호를 섞는 것보다 길게 쓰는 것이 더 안전합니다."
       />
 
-      {error && <p className="text-[13px] leading-relaxed text-(--color-minus)">{error}</p>}
+      {error && <p className="text-meta leading-relaxed text-(--color-minus)">{error}</p>}
 
       {/* 누르기 전에 결과를 알려준다 */}
-      <p className="text-[12px] leading-relaxed text-(--color-ink-soft)">
+      <p className="text-caption leading-relaxed text-(--color-ink-soft)">
         바꾸면 <strong>로그인된 모든 기기에서 로그아웃</strong>됩니다. 다른 기기에서도 새
         비밀번호로 다시 로그인해야 합니다.
       </p>
@@ -113,7 +113,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
         비밀번호 바꾸기
       </Button>
 
-      <p className="text-center text-[13px] text-(--color-ink-soft)">
+      <p className="text-center text-meta text-(--color-ink-soft)">
         <Link href="/login" className="underline">
           취소하고 로그인으로
         </Link>

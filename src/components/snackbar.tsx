@@ -188,7 +188,7 @@ export function SnackbarProvider({ children }: { children: React.ReactNode }) {
           */}
           <div className="flex w-full max-w-md items-center gap-3 rounded-(--radius-control) border border-(--color-line) bg-(--color-card) px-4 py-3 shadow-(--shadow-pop)">
             <p
-              className={`flex-1 text-[13px] leading-snug ${
+              className={`flex-1 text-meta leading-snug ${
                 snack.tone === 'error' ? 'text-(--color-minus)' : ''
               }`}
             >

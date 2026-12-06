@@ -61,7 +61,7 @@ export function WelcomeSteps({ nickname }: { nickname: string }) {
       {step === 'profile' && <Profile nickname={nickname} onNext={goNext} />}
       {step === 'notify' && <Notify onFinish={finish} />}
 
-      <p className="text-center text-[12px] text-(--color-ink-soft)">
+      <p className="text-center text-caption text-(--color-ink-soft)">
         {index + 1} / {ORDER.length}
       </p>
     </div>
@@ -73,8 +73,8 @@ function Welcome({ nickname, onNext }: { nickname: string; onNext: () => void })
     <section className="space-y-5">
       <div className="space-y-2">
         <p className="text-5xl">🧳</p>
-        <h1 className="text-2xl font-bold tracking-tight">{nickname}님, 반갑습니다</h1>
-        <p className="text-[14px] leading-relaxed text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">{nickname}님, 반갑습니다</h1>
+        <p className="text-body leading-relaxed text-(--color-ink-soft)">
           여행이나 모임을 만들고 초대 링크를 보내면, 지출은 자동으로 나눠지고 마지막에
           누가 누구에게 얼마를 보낼지가 정리되어 나옵니다.
         </p>
@@ -94,8 +94,8 @@ function Welcome({ nickname, onNext }: { nickname: string; onNext: () => void })
               {icon}
             </span>
             <span className="min-w-0">
-              <span className="block text-[14px] font-medium">{title}</span>
-              <span className="block pt-0.5 text-[12px] leading-relaxed text-(--color-ink-soft)">
+              <span className="block text-body font-medium">{title}</span>
+              <span className="block pt-0.5 text-caption leading-relaxed text-(--color-ink-soft)">
                 {body}
               </span>
             </span>
@@ -155,15 +155,15 @@ function Profile({ nickname, onNext }: { nickname: string; onNext: () => void })
   return (
     <section className="space-y-5">
       <div className="space-y-2">
-        <h1 className="text-xl font-bold tracking-tight">이름을 확인해 주세요</h1>
-        <p className="text-[14px] leading-relaxed text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">이름을 확인해 주세요</h1>
+        <p className="text-body leading-relaxed text-(--color-ink-soft)">
           여행 멤버에게 보이는 이름입니다. 여행마다 따로 정할 수도 있어서 지금 안 바꿔도
           됩니다.
         </p>
       </div>
 
       <div className="space-y-1.5">
-        <label htmlFor={inputId} className="block text-[12px] font-medium text-(--color-ink-soft)">
+        <label htmlFor={inputId} className="block text-caption font-medium text-(--color-ink-soft)">
           이름
         </label>
         <input
@@ -176,9 +176,9 @@ function Profile({ nickname, onNext }: { nickname: string; onNext: () => void })
           className={error ? INPUT_CLASS_ERROR : INPUT_CLASS}
         />
         {error ? (
-          <p className="px-1 text-[12px] text-(--color-minus)">{error}</p>
+          <p className="px-1 text-caption text-(--color-minus)">{error}</p>
         ) : (
-          <p className="px-1 text-[11px] text-(--color-ink-soft)">{trimmed.length}/20</p>
+          <p className="px-1 text-caption text-(--color-ink-soft)">{trimmed.length}/20</p>
         )}
       </div>
 
@@ -206,8 +206,8 @@ function Notify({ onFinish }: { onFinish: () => void }) {
   return (
     <section className="space-y-5">
       <div className="space-y-2">
-        <h1 className="text-xl font-bold tracking-tight">알림을 받으시겠어요?</h1>
-        <p className="text-[14px] leading-relaxed text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">알림을 받으시겠어요?</h1>
+        <p className="text-body leading-relaxed text-(--color-ink-soft)">
           정산이 확정됐을 때, 누가 돈을 보냈을 때, 일정이 임박했을 때 알려 드립니다.
           <strong> 내가 한 일은 알리지 않습니다.</strong>
         </p>
@@ -229,7 +229,7 @@ function Notify({ onFinish }: { onFinish: () => void }) {
         </Button>
       </div>
 
-      <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+      <p className="text-caption leading-relaxed text-(--color-ink-soft)">
         알림은 설정에서 언제든 켜고 끌 수 있고, 종류별로도 고를 수 있습니다.
       </p>
     </section>

@@ -55,7 +55,7 @@ export function PasswordField({
 
   return (
     <div className="space-y-1.5">
-      <label htmlFor={inputId} className="block text-[12px] font-medium text-(--color-ink-soft)">
+      <label htmlFor={inputId} className="block text-caption font-medium text-(--color-ink-soft)">
         {label}
         {required && <span className="pl-1 text-(--color-minus)">*</span>}
         {!required && <span className="pl-1 text-(--color-ink-soft)">(선택)</span>}
@@ -87,7 +87,7 @@ export function PasswordField({
           // 비밀번호 관리자가 이 버튼을 입력칸으로 오인하지 않게 탭 순서에서 뺀다
           tabIndex={-1}
           aria-label={visible ? '비밀번호 숨기기' : '비밀번호 보기'}
-          className={`absolute top-1/2 right-1.5 -translate-y-1/2 px-2 py-1 text-[12px] ${FOCUS_RING}`}
+          className={`absolute top-1/2 right-1.5 -translate-y-1/2 px-2 py-1 text-caption ${FOCUS_RING}`}
         >
           {visible ? '숨기기' : '보기'}
         </Button>
@@ -96,7 +96,7 @@ export function PasswordField({
       <div id={describedBy} className="space-y-1">
         {/* 서버 오류가 있으면 그걸 먼저 보여준다 — 강도보다 먼저 고쳐야 하는 것이다 */}
         {error ? (
-          <p className="px-1 text-[12px] text-(--color-minus)">{error}</p>
+          <p className="px-1 text-caption text-(--color-minus)">{error}</p>
         ) : (
           <>
             {strength && (
@@ -112,13 +112,13 @@ export function PasswordField({
                   ))}
                 </div>
                 {/* 색만으로 전달하지 않는다 — 글자로도 등급을 적는다 */}
-                <p className={`px-1 text-[12px] ${TEXT_COLOR[strength.level]}`}>
+                <p className={`px-1 text-caption ${TEXT_COLOR[strength.level]}`}>
                   {STRENGTH_LABEL[strength.level]} · {strength.hint}
                 </p>
               </>
             )}
             {!strength && hint && (
-              <p className="px-1 text-[11px] leading-relaxed text-(--color-ink-soft)">{hint}</p>
+              <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">{hint}</p>
             )}
           </>
         )}

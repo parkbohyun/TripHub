@@ -93,7 +93,7 @@ export function NotifyPrefs() {
   }
 
   if (!prefs) {
-    return <p className="text-[12px] text-(--color-ink-soft)">설정을 불러오는 중…</p>;
+    return <p className="text-caption text-(--color-ink-soft)">설정을 불러오는 중…</p>;
   }
 
   const allOff = CATEGORIES.every((c) => !prefs[c.key]);
@@ -119,8 +119,8 @@ export function NotifyPrefs() {
               >
                 <span className="text-lg">{cat.icon}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[14px] font-medium">{cat.label}</span>
-                  <span className="block text-[11px] leading-relaxed text-(--color-ink-soft)">
+                  <span className="block text-body font-medium">{cat.label}</span>
+                  <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
                     {cat.detail}
                   </span>
                 </span>
@@ -128,7 +128,7 @@ export function NotifyPrefs() {
                 {/* 상태를 글자로도 적는다 — 색과 위치만으로는 판단이 안 된다 */}
                 <span
                   aria-hidden
-                  className={`shrink-0 text-[11px] font-semibold ${
+                  className={`shrink-0 text-caption font-semibold ${
                     on ? 'text-(--color-brand-ink)' : 'text-(--color-ink-soft)'
                   }`}
                 >
@@ -165,7 +165,7 @@ export function NotifyPrefs() {
               Object.fromEntries(CATEGORIES.map((c) => [c.key, true])) as Partial<Prefs>,
             )
           }
-          className="flex-1 text-[12px]"
+          className="flex-1 text-caption"
         >
           전체 켜기
         </Button>
@@ -178,15 +178,15 @@ export function NotifyPrefs() {
               Object.fromEntries(CATEGORIES.map((c) => [c.key, false])) as Partial<Prefs>,
             )
           }
-          className="flex-1 text-[12px]"
+          className="flex-1 text-caption"
         >
           전체 끄기
         </Button>
       </div>
 
       {prefs.plan && (
-        <div className="rounded-xl bg-(--color-muted) px-3.5 py-3">
-          <p className="pb-2 text-[12px] font-medium">일정 시작 알림 시점</p>
+        <div className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-3">
+          <p className="pb-2 text-caption font-medium">일정 시작 알림 시점</p>
           <div className="flex flex-wrap gap-1.5">
             {LEADS.map((lead) => (
               <Button
@@ -197,13 +197,13 @@ export function NotifyPrefs() {
                 selected={prefs.planLeadMinutes === lead.value}
                 disabled={busy}
                 onClick={() => save({ planLeadMinutes: lead.value })}
-                className="px-2.5 py-1.5 text-[12px]"
+                className="px-2.5 py-1.5 text-caption"
               >
                 {lead.label}
               </Button>
             ))}
           </div>
-          <p className="pt-2 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <p className="pt-2 text-caption leading-relaxed text-(--color-ink-soft)">
             <strong>시각을 입력한 일정만</strong> 알립니다. 날짜만 정해둔 일정은 언제 알려야
             할지 알 수 없어 보내지 않습니다.
           </p>
@@ -211,12 +211,12 @@ export function NotifyPrefs() {
       )}
 
       {allOff && (
-        <p className="rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[12px] text-(--color-ink-soft)">
+        <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-caption text-(--color-ink-soft)">
           모든 종류를 껐습니다. 알림이 오지 않습니다.
         </p>
       )}
 
-      {error && <p className="text-[12px] text-(--color-minus)">{error}</p>}
+      {error && <p className="text-caption text-(--color-minus)">{error}</p>}
     </div>
   );
 }

@@ -143,10 +143,15 @@ const BUTTON_BASE = [
   'disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100',
 ].join(' ');
 
+/**
+ * `min-h-11`(44px)이 전부에 붙는 이유: 손가락이 닿는 것의 최소 크기다.
+ * `sm` 은 글자·여백만 보면 32px 이라 목록 카드마다 붙는 `수정`·`삭제` 가 전부 그 아래였다.
+ * 높이만 보장하고 **글자 크기는 그대로** 둔다 — 작아 보이되 누르기는 쉬운 쪽이 맞다.
+ */
 const BUTTON_SIZE: Record<ButtonSize, string> = {
-  sm: 'rounded-(--radius-chip) px-3 py-2 text-[12px]',
-  md: 'rounded-(--radius-control) px-4 py-3 text-[14px]',
-  lg: 'rounded-(--radius-control) px-5 py-3.5 text-[15px]',
+  sm: 'min-h-11 rounded-(--radius-chip) px-3 py-2 text-caption',
+  md: 'min-h-11 rounded-(--radius-control) px-4 py-3 text-body',
+  lg: 'min-h-12 rounded-(--radius-control) px-5 py-3.5 text-body',
 };
 
 const BUTTON_VARIANT: Record<ButtonVariant, string> = {
@@ -233,11 +238,11 @@ function Spinner() {
  * 순간적이라 링이 적합하다 — 같은 상태라도 쓰임이 다르면 표현이 달라야 한다.
  */
 export const INPUT_CLASS =
-  'w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-brand)';
+  'w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-brand)';
 
 /** 값이 잘못된 입력칸 — 테두리로 알린다(문구는 입력칸 바로 아래에 따로 적는다) */
 export const INPUT_CLASS_ERROR =
-  'w-full rounded-(--radius-control) border border-(--color-minus) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-minus)';
+  'w-full rounded-(--radius-control) border border-(--color-minus) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-minus)';
 
 /* ────────────────────────────── 아바타 ───────────────────────────── */
 
@@ -350,7 +355,7 @@ export function SectionTitle({
 }) {
   return (
     <div className="flex items-end justify-between px-1 pb-2">
-      <h2 className="text-[13px] font-semibold tracking-tight text-(--color-ink-soft)">
+      <h2 className="text-meta font-semibold tracking-tight text-(--color-ink-soft)">
         {children}
       </h2>
       {action}
@@ -362,21 +367,47 @@ export function Empty({ icon, children }: { icon: string; children: React.ReactN
   return (
     <div className="flex flex-col items-center gap-2 py-10 text-center">
       <span className="text-3xl">{icon}</span>
-      <p className="text-[14px] leading-relaxed text-(--color-ink-soft)">{children}</p>
+      <p className="text-body leading-relaxed text-(--color-ink-soft)">{children}</p>
     </div>
   );
 }
+
+/**
+ * 금액 자리의 크기. **호출부가 픽셀을 고르지 못하게** 역할로만 받는다.
+ *
+ * 전에는 `className` 으로 크기를 넘겼고, 그 결과 정산 결과가 `text-2xl`, 같은 금액이
+ * 목록에서는 14px 이었다 — 이 제품이 내놓는 답(README "무엇이 다른가" 1·2항)이
+ * 메타데이터와 같은 무게로 놓였다. `Button` 과 같은 이유로 타입으로 만든다.
+ *
+ *   inline : 문장 안에 섞여 나오는 금액 ("총 1,519,000 · 내 부담 403,500")
+ *   list   : 목록 행 오른쪽의 금액 — 그 행에서 가장 먼저 읽혀야 한다
+ *   hero   : 화면이 내놓는 결론. **화면당 하나만** 쓴다
+ */
+export type MoneySize = 'inline' | 'list' | 'hero';
+
+const MONEY_SIZE: Record<MoneySize, string> = {
+  inline: '',
+  /**
+   * 목록 행의 금액은 **같은 행의 제목(`text-body`)보다 한 단계 크다** — 그래야 행에서 먼저
+   * 읽힌다. `text-amount`(24px)까지 키우지 않는 이유: 목록 행은 제목+메타 두 줄이라
+   * 24px 를 넣으면 금액이 행을 눌러 버리고, 목록이 "금액의 나열" 로만 보인다.
+   */
+  list: 'text-title font-semibold',
+  hero: 'text-display font-bold tracking-tight',
+};
 
 /** 금액 — 부호에 따라 색을 준다. 받을 돈/보낼 돈을 색으로 먼저 읽게 한다. */
 export function Money({
   minor,
   currency,
   signed = false,
+  size = 'inline',
   className = '',
 }: {
   minor: number;
   currency: string;
   signed?: boolean;
+  size?: MoneySize;
   className?: string;
 }) {
   const color =
@@ -387,7 +418,7 @@ export function Money({
         : 'text-(--color-minus)';
   const prefix = signed && minor > 0 ? '+' : '';
   return (
-    <span className={`tnum ${color} ${className}`}>
+    <span className={`tnum ${MONEY_SIZE[size]} ${color} ${className}`}>
       {prefix}
       {formatMinor(minor, currency)}
     </span>

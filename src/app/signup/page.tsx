@@ -24,8 +24,8 @@ export default async function SignupPage({
       <TopBar loggedIn={false} />
       <main className="mx-auto max-w-md px-6 py-12">
         <header className="pb-8">
-          <h1 className="text-2xl font-bold tracking-tight">이메일로 가입</h1>
-          <p className="pt-2 text-[14px] leading-relaxed text-(--color-ink-soft)">
+          <h1 className="text-heading font-bold tracking-tight">이메일로 가입</h1>
+          <p className="pt-2 text-body leading-relaxed text-(--color-ink-soft)">
             카카오 계정이 없어도 쓸 수 있습니다.{' '}
             <Link href={next ? `/login?next=${encodeURIComponent(next)}` : '/login'} className="text-(--color-brand-ink) underline">
               카카오로 시작

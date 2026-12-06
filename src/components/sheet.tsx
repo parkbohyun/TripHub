@@ -18,7 +18,7 @@ export function Sheet({
       <div className="relative w-full max-w-md rounded-t-3xl bg-(--color-card) p-5 pb-8">
         <div className="flex items-center justify-between pb-4">
           <h2 className="font-semibold">{title}</h2>
-          <Button variant="ghost" size="sm" onClick={onClose} className="text-[13px]">
+          <Button variant="ghost" size="sm" onClick={onClose} className="text-meta">
             닫기
           </Button>
         </div>

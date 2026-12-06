@@ -107,8 +107,8 @@ export function PackBoard({
   return (
     <>
       <header className="pb-4">
-        <h1 className="text-xl font-bold tracking-tight">준비물</h1>
-        <p className="text-[13px] text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">준비물</h1>
+        <p className="text-meta text-(--color-ink-soft)">
           {items.length === 0
             ? '공용은 담당자를 정하고, 개인은 각자 챙깁니다'
             : `${doneCount}/${items.length} 완료`}
@@ -167,7 +167,7 @@ export function PackBoard({
                 size="sm"
                 selected={shared === value}
                 onClick={() => setShared(value)}
-                className="py-1.5 text-[12px]"
+                className="py-1.5 text-caption"
               >
                 {label}
               </Button>
@@ -180,7 +180,7 @@ export function PackBoard({
         <ShareButton tripId={tripId} kind="pack" label="준비물 공유" />
       </div>
 
-      {error && <p className="pt-4 text-center text-[14px] text-(--color-minus)">{error}</p>}
+      {error && <p className="pt-4 text-center text-body text-(--color-minus)">{error}</p>}
     </>
   );
 
@@ -208,13 +208,13 @@ export function PackBoard({
 
     return (
       <div className="flex items-center gap-0.5 rounded-(--radius-chip) bg-(--color-muted) px-1">
-        <span className="px-1 text-[11px] text-(--color-ink-soft)">수량</span>
+        <span className="px-1 text-caption text-(--color-ink-soft)">수량</span>
         <button
           type="button"
           aria-label="수량 줄이기"
           disabled={busy !== null || item.qty <= MIN}
           onClick={() => save(item.qty - 1)}
-          className={`rounded-(--radius-chip) px-1.5 py-1 text-[13px] leading-none text-(--color-ink-soft) disabled:opacity-30 ${FOCUS_RING}`}
+          className={`rounded-(--radius-chip) px-1.5 py-1 text-meta leading-none text-(--color-ink-soft) disabled:opacity-30 ${FOCUS_RING}`}
         >
           −
         </button>
@@ -230,14 +230,14 @@ export function PackBoard({
           }}
           inputMode="numeric"
           aria-label="수량"
-          className="w-9 bg-transparent py-1 text-center text-[12px] tnum outline-none"
+          className="w-9 bg-transparent py-1 text-center text-caption tnum outline-none"
         />
         <button
           type="button"
           aria-label="수량 늘리기"
           disabled={busy !== null || item.qty >= MAX}
           onClick={() => save(item.qty + 1)}
-          className={`rounded-(--radius-chip) px-1.5 py-1 text-[13px] leading-none text-(--color-ink-soft) disabled:opacity-30 ${FOCUS_RING}`}
+          className={`rounded-(--radius-chip) px-1.5 py-1 text-meta leading-none text-(--color-ink-soft) disabled:opacity-30 ${FOCUS_RING}`}
         >
           ＋
         </button>
@@ -258,7 +258,7 @@ export function PackBoard({
       <section className="pb-5">
         <SectionTitle>{title}</SectionTitle>
         {list.length === 0 ? (
-          <p className="px-1 text-[12px] leading-relaxed text-(--color-ink-soft)">{hint}</p>
+          <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">{hint}</p>
         ) : (
           <Card className="divide-y divide-(--color-line) p-0">
             {list.map((item) => (
@@ -276,7 +276,7 @@ export function PackBoard({
                     // 체크박스는 `Button` 으로 바꾸지 않는다 — 생김새가 버튼이 아니고
                     // 상태를 색으로만 말한다. 포커스 표시만 공통으로 가져온다.
                     aria-pressed={item.checked}
-                    className={`flex size-6 shrink-0 items-center justify-center rounded-(--radius-chip) border text-[13px] ${FOCUS_RING} active:scale-[0.97] disabled:opacity-50 ${
+                    className={`flex size-6 shrink-0 items-center justify-center rounded-(--radius-chip) border text-meta ${FOCUS_RING} active:scale-[0.97] disabled:opacity-50 ${
                       item.checked
                         ? 'border-(--color-plus) bg-(--color-plus) text-(--color-on-plus)'
                         : 'border-(--color-control-line)'
@@ -287,18 +287,18 @@ export function PackBoard({
 
                   <div className="min-w-0 flex-1">
                     <p
-                      className={`truncate text-[15px] ${
+                      className={`truncate text-body ${
                         item.checked ? 'text-(--color-ink-soft) line-through' : ''
                       }`}
                     >
                       {item.name}
                       {item.qty > 1 && (
-                        <span className="pl-1 text-[12px] text-(--color-ink-soft)">
+                        <span className="pl-1 text-caption text-(--color-ink-soft)">
                           ×{item.qty}
                         </span>
                       )}
                     </p>
-                    <p className="text-[11px] text-(--color-ink-soft)">
+                    <p className="text-caption text-(--color-ink-soft)">
                       {[
                         item.isShared && item.assignee
                           ? `담당 ${nameOf.get(item.assignee) ?? '?'}`
@@ -323,7 +323,7 @@ export function PackBoard({
                         // 펼칠 때 현재 수량을 입력창 초기값으로 넣는다
                         setQtyDraft(next ? String(item.qty) : '');
                       }}
-                      className={`shrink-0 rounded-(--radius-chip) px-2 py-1 text-[12px] text-(--color-ink-soft) ${FOCUS_RING}`}
+                      className={`shrink-0 rounded-(--radius-chip) px-2 py-1 text-caption text-(--color-ink-soft) ${FOCUS_RING}`}
                       aria-expanded={editing === item.id}
                     >
                       {editing === item.id ? '닫기' : '⋯'}
@@ -335,7 +335,7 @@ export function PackBoard({
                   <div className="space-y-2 pt-2.5 pl-9">
                     {item.isShared && (
                       <div className="flex flex-wrap gap-1.5">
-                        <span className="py-1.5 text-[11px] text-(--color-ink-soft)">담당</span>
+                        <span className="py-1.5 text-caption text-(--color-ink-soft)">담당</span>
                         {members.map((m) => (
                           <Button
                             key={m.userId}
@@ -347,7 +347,7 @@ export function PackBoard({
                                 assignee: item.assignee === m.userId ? null : m.userId,
                               })
                             }
-                            className="px-2.5 py-1 text-[11px]"
+                            className="px-2.5 py-1 text-caption"
                           >
                             {m.displayName}
                           </Button>
@@ -363,7 +363,7 @@ export function PackBoard({
                             isShared: !item.isShared,
                           })
                         }
-                        className="px-2.5 py-1 text-[11px]"
+                        className="px-2.5 py-1 text-caption"
                       >
                         {item.isShared ? '개인으로' : '공용으로'}
                       </Button>
@@ -373,7 +373,7 @@ export function PackBoard({
                           variant="danger"
                           size="sm"
                           onClick={() => remove(item)}
-                          className="px-2.5 py-1 text-[11px]"
+                          className="px-2.5 py-1 text-caption"
                         >
                           삭제
                         </Button>

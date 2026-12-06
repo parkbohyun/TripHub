@@ -97,17 +97,17 @@ export function PayoutAccount() {
   }
 
   if (loading) {
-    return <p className="text-[12px] text-(--color-ink-soft)">계좌 정보를 불러오는 중…</p>;
+    return <p className="text-caption text-(--color-ink-soft)">계좌 정보를 불러오는 중…</p>;
   }
 
   return (
     <div className="space-y-4">
       <label className="block space-y-1.5">
-        <span className="text-[12px] font-medium text-(--color-ink-soft)">은행</span>
+        <span className="text-caption font-medium text-(--color-ink-soft)">은행</span>
         <select
           value={bankChoice}
           onChange={(e) => setBankChoice(e.target.value)}
-          className="w-full rounded-xl border border-(--color-line) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-brand)"
+          className="w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-brand)"
         >
           <option value="">선택해 주세요</option>
           {TOSS_BANKS.map((b) => (
@@ -121,22 +121,22 @@ export function PayoutAccount() {
 
       {bankChoice === CUSTOM && (
         <label className="block space-y-1.5">
-          <span className="text-[12px] font-medium text-(--color-ink-soft)">은행명 직접 입력</span>
+          <span className="text-caption font-medium text-(--color-ink-soft)">은행명 직접 입력</span>
           <input
             value={customBank}
             onChange={(e) => setCustomBank(e.target.value)}
             maxLength={20}
             placeholder="예) 광주은행"
-            className="w-full rounded-xl border border-(--color-line) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-brand)"
+            className="w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-brand)"
           />
-          <span className="block text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
             토스 앱에서 계좌를 고를 때 보이는 이름과 같게 적어 주세요.
           </span>
         </label>
       )}
 
       <label className="block space-y-1.5">
-        <span className="text-[12px] font-medium text-(--color-ink-soft)">계좌번호</span>
+        <span className="text-caption font-medium text-(--color-ink-soft)">계좌번호</span>
         <input
           value={accountNo}
           onChange={(e) => setAccountNo(e.target.value)}
@@ -144,9 +144,9 @@ export function PayoutAccount() {
           autoComplete="off"
           maxLength={40}
           placeholder="3333-01-1234567"
-          className="w-full rounded-xl border border-(--color-line) bg-(--color-card) px-3.5 py-3 text-[15px] tabular-nums outline-none focus:border-(--color-brand)"
+          className="w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-input tabular-nums outline-none focus:border-(--color-brand)"
         />
-        <span className="block text-[11px] leading-relaxed text-(--color-ink-soft)">
+        <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
           하이픈은 넣어도 됩니다 — 저장할 때 숫자만 남깁니다
           {digits.length > 0 && ` (지금 ${digits.length}자리)`}.
         </span>
@@ -154,7 +154,7 @@ export function PayoutAccount() {
 
       {/* 무엇이 링크에 들어가는지 그대로 보여준다 — 안 열리면 여기를 보고 은행명을 고칠 수 있다 */}
       {ready && (
-        <p className="rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[11px] leading-relaxed break-all text-(--color-ink-soft)">
+        <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-caption leading-relaxed break-all text-(--color-ink-soft)">
           송금 링크에 이렇게 들어갑니다
           <br />
           <span className="font-medium">
@@ -163,7 +163,7 @@ export function PayoutAccount() {
         </p>
       )}
 
-      {error && <p className="text-[13px] text-(--color-minus)">{error}</p>}
+      {error && <p className="text-meta text-(--color-minus)">{error}</p>}
 
       <div className="flex gap-2">
         <Button
@@ -191,7 +191,7 @@ export function PayoutAccount() {
         )}
       </div>
 
-      <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+      <p className="text-caption leading-relaxed text-(--color-ink-soft)">
         등록하면 <strong>같은 여행 멤버 중 나에게 돈을 보낼 사람</strong>에게 계좌가 보이고,
         그 사람 화면에 [토스로 보내기] 버튼이 생깁니다. 정산 요약 공유 텍스트나 카카오톡
         메시지에는 <strong>들어가지 않습니다.</strong> 비워두면 이 기능만 꺼지고 정산은 그대로

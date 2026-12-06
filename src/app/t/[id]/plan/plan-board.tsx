@@ -130,8 +130,8 @@ export function PlanBoard({
   return (
     <>
       <header className="pb-4">
-        <h1 className="text-xl font-bold tracking-tight">일정</h1>
-        <p className="text-[13px] text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">일정</h1>
+        <p className="text-meta text-(--color-ink-soft)">
           {items.length}개 · 순서는 화살표로 옮깁니다
         </p>
       </header>
@@ -145,7 +145,7 @@ export function PlanBoard({
               size="sm"
               selected={tab === d}
               onClick={() => setTab(d)}
-              className="px-3.5 text-[13px]"
+              className="px-3.5 text-meta"
             >
               {days.includes(d) ? `${i + 1}일차 ` : ''}
               {dayLabel(d)}
@@ -157,7 +157,7 @@ export function PlanBoard({
               size="sm"
               selected={tab === null}
               onClick={() => setTab(null)}
-              className="px-3.5 text-[13px]"
+              className="px-3.5 text-meta"
             >
               날짜 미정
             </Button>
@@ -180,8 +180,8 @@ export function PlanBoard({
                 🏨
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] font-medium">{s.name}</p>
-                <p className="truncate text-[11px] text-(--color-ink-soft)">
+                <p className="truncate text-body font-medium">{s.name}</p>
+                <p className="truncate text-caption text-(--color-ink-soft)">
                   {stayLabel(s)}
                   {s.address ? ` · ${s.address}` : ''}
                 </p>
@@ -197,7 +197,7 @@ export function PlanBoard({
         if (!w) return null;
         const rainy = w.rainChance >= 60 || w.rainMm >= 1;
         return (
-          <p className="px-1 pb-3 text-[12px] text-(--color-ink-soft)">
+          <p className="px-1 pb-3 text-caption text-(--color-ink-soft)">
             <span aria-hidden>{w.icon}</span> {w.label} · {w.tempMin}~{w.tempMax}°
             <span className={rainy ? 'pl-1.5 font-semibold text-(--color-brand-ink)' : 'pl-1.5'}>
               강수 {w.rainChance}%{rainy ? ' — 우산 챙기세요' : ''}
@@ -208,7 +208,7 @@ export function PlanBoard({
 
       <ul className="space-y-2 pb-4">
         {visible.length === 0 && (
-          <li className="py-10 text-center text-[14px] text-(--color-ink-soft)">
+          <li className="py-10 text-center text-body text-(--color-ink-soft)">
             이 날에는 아직 일정이 없습니다
           </li>
         )}
@@ -222,14 +222,14 @@ export function PlanBoard({
             <div className="flex items-start gap-3 p-3.5">
               <span className="pt-0.5 text-lg">{KIND_ICON[item.kind] ?? '•'}</span>
               <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-medium">{item.title}</p>
-                <p className="text-[12px] text-(--color-ink-soft)">
+                <p className="text-body font-medium">{item.title}</p>
+                <p className="text-caption text-(--color-ink-soft)">
                   {[item.startTime?.slice(0, 5), KIND_LABEL[item.kind], item.placeName]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
                 {item.memo && (
-                  <p className="pt-1 text-[13px] whitespace-pre-wrap text-(--color-ink-soft)">
+                  <p className="pt-1 text-meta whitespace-pre-wrap text-(--color-ink-soft)">
                     {item.memo}
                   </p>
                 )}
@@ -238,7 +238,7 @@ export function PlanBoard({
                     href={item.placeUrl}
                     target="_blank"
                     rel="noreferrer noopener"
-                    className="mt-1 inline-block text-[12px] text-(--color-brand-ink) underline"
+                    className="mt-1 inline-block text-caption text-(--color-brand-ink) underline"
                   >
                     링크 열기
                   </a>
@@ -251,7 +251,7 @@ export function PlanBoard({
                     size="sm"
                     onClick={() => move(item, -1)}
                     disabled={index === 0 || busyId !== null}
-                    className="px-2 py-0.5 text-[13px] disabled:opacity-25"
+                    className="px-2 py-0.5 text-meta disabled:opacity-25"
                     aria-label="위로"
                   >
                     ▲
@@ -261,7 +261,7 @@ export function PlanBoard({
                     size="sm"
                     onClick={() => move(item, 1)}
                     disabled={index === visible.length - 1 || busyId !== null}
-                    className="px-2 py-0.5 text-[13px] disabled:opacity-25"
+                    className="px-2 py-0.5 text-meta disabled:opacity-25"
                     aria-label="아래로"
                   >
                     ▼
@@ -403,7 +403,7 @@ function ItemSheet({
               size="sm"
               selected={form.kind === k}
               onClick={() => set('kind', k)}
-              className="text-[13px]"
+              className="text-meta"
             >
               {KIND_ICON[k]} {KIND_LABEL[k]}
             </Button>
@@ -473,7 +473,7 @@ function ItemSheet({
           className={inputClass}
         />
 
-        {error && <p className="text-[14px] text-(--color-minus)">{error}</p>}
+        {error && <p className="text-body text-(--color-minus)">{error}</p>}
 
         <Button
           type="submit"

@@ -33,8 +33,8 @@ export default async function LoginPage({
       <main className="mx-auto flex max-w-md flex-col justify-center gap-8 px-6 py-16">
       <div className="space-y-3">
         <p className="text-5xl">🧳</p>
-        <h1 className="text-2xl font-bold tracking-tight">TripHub</h1>
-        <p className="text-[15px] leading-relaxed text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">TripHub</h1>
+        <p className="text-body leading-relaxed text-(--color-ink-soft)">
           여행 일정과 지출을 함께 관리합니다.
           <br />
           정산 대상을 정확히 가리기 위해 로그인이 필요합니다.
@@ -42,14 +42,14 @@ export default async function LoginPage({
       </div>
 
       {e && (
-        <p className="rounded-xl bg-(--color-brand-soft) px-4 py-3 text-[14px] text-(--color-ink)">
+        <p className="rounded-(--radius-control) bg-(--color-brand-soft) px-4 py-3 text-body text-(--color-ink)">
           {MESSAGES[e] ?? '로그인에 실패했습니다. 다시 시도해 주세요.'}
         </p>
       )}
 
       <a
         href={startUrl}
-        className="rounded-2xl bg-[#FEE500] px-5 py-4 text-center text-[15px] font-semibold text-[#191600]"
+        className="rounded-(--radius-card) bg-[#FEE500] px-5 py-4 text-center text-body font-semibold text-[#191600]"
       >
         카카오로 계속하기
       </a>
@@ -61,11 +61,11 @@ export default async function LoginPage({
       */}
       <details className="rounded-(--radius-control) border border-(--color-line) px-4 py-3">
         <summary
-          className={`cursor-pointer list-none text-[13px] font-medium ${FOCUS_RING} rounded-(--radius-chip)`}
+          className={`cursor-pointer list-none text-meta font-medium ${FOCUS_RING} rounded-(--radius-chip)`}
         >
           카카오 로그인, 무엇이 넘어가나요? <span aria-hidden>›</span>
         </summary>
-        <div className="space-y-2 pt-3 text-[13px] leading-relaxed text-(--color-ink-soft)">
+        <div className="space-y-2 pt-3 text-meta leading-relaxed text-(--color-ink-soft)">
           <p>
             <strong>받는 것</strong> — 닉네임과 프로필 사진뿐입니다. 이름·전화번호·이메일·
             친구 목록은 받지 않습니다.

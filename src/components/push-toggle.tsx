@@ -161,20 +161,20 @@ export function PushToggle() {
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-[14px] font-medium">알림</p>
-        <p className="pt-0.5 text-[12px] leading-relaxed text-(--color-ink-soft)">
+        <p className="text-body font-medium">알림</p>
+        <p className="pt-0.5 text-caption leading-relaxed text-(--color-ink-soft)">
           이 기기에서 알림을 받을지 정합니다. 어떤 종류를 받을지는 아래에서 고를 수 있습니다.
           내가 한 일은 나에게 알리지 않습니다.
         </p>
       </div>
 
       {state === 'checking' && (
-        <p className="text-[12px] text-(--color-ink-soft)">확인 중…</p>
+        <p className="text-caption text-(--color-ink-soft)">확인 중…</p>
       )}
 
       {state === 'needs-install' && (
         <div className="space-y-2">
-          <p className="rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[12px] leading-relaxed text-(--color-ink-soft)">
+          <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-caption leading-relaxed text-(--color-ink-soft)">
             iPhone·iPad 는 <strong>홈 화면에 추가</strong>한 뒤에만 알림을 받을 수 있습니다.
           </p>
           <InstallButton />
@@ -182,13 +182,13 @@ export function PushToggle() {
       )}
 
       {state === 'unsupported' && (
-        <p className="rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[12px] text-(--color-ink-soft)">
+        <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-caption text-(--color-ink-soft)">
           이 브라우저는 웹 알림을 지원하지 않습니다.
         </p>
       )}
 
       {state === 'denied' && (
-        <p className="rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[12px] leading-relaxed text-(--color-ink-soft)">
+        <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-caption leading-relaxed text-(--color-ink-soft)">
           알림이 차단되어 있습니다. 브라우저의 사이트 설정에서 알림을 허용으로 바꾼 뒤 다시
           시도해 주세요.
         </p>
@@ -225,14 +225,14 @@ export function PushToggle() {
             )}
           </div>
           {devices > 0 && (
-            <p className="text-[11px] text-(--color-ink-soft)">
+            <p className="text-caption text-(--color-ink-soft)">
               내 계정에 등록된 기기 {devices}대
             </p>
           )}
         </>
       )}
 
-      {notice && <p className="text-[12px] leading-relaxed text-(--color-brand-ink)">{notice}</p>}
+      {notice && <p className="text-caption leading-relaxed text-(--color-brand-ink)">{notice}</p>}
     </div>
   );
 }

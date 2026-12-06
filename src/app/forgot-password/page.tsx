@@ -33,15 +33,15 @@ export default async function ForgotPasswordPage() {
       <main className="mx-auto max-w-md px-6 py-12">
         <header className="pb-7">
           <p className="text-4xl">🔑</p>
-          <h1 className="pt-3 text-2xl font-bold tracking-tight">비밀번호 찾기</h1>
-          <p className="pt-2 text-[14px] leading-relaxed text-(--color-ink-soft)">
+          <h1 className="pt-3 text-heading font-bold tracking-tight">비밀번호 찾기</h1>
+          <p className="pt-2 text-body leading-relaxed text-(--color-ink-soft)">
             가입하신 이메일로 재설정 링크를 보냅니다.
           </p>
         </header>
 
         <ForgotPasswordForm />
 
-        <div className="space-y-3 pt-8 text-[12px] leading-relaxed text-(--color-ink-soft)">
+        <div className="space-y-3 pt-8 text-caption leading-relaxed text-(--color-ink-soft)">
           <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-3">
             <strong>이메일 확인을 끝낸 주소로만 보낼 수 있습니다.</strong> 가입 후 받은 확인
             메일의 링크를 누르지 않으셨다면 재설정 메일이 가지 않습니다 — 확인되지 않은 주소로
@@ -56,7 +56,7 @@ export default async function ForgotPasswordPage() {
           </p>
         </div>
 
-        <p className="pt-8 text-center text-[13px] text-(--color-ink-soft)">
+        <p className="pt-8 text-center text-meta text-(--color-ink-soft)">
           <Link href="/login" className="text-(--color-brand-ink) underline">
             로그인으로 돌아가기
           </Link>

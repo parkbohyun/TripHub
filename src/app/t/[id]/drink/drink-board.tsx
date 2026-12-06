@@ -119,8 +119,8 @@ export function DrinkBoard({
   return (
     <>
       <header className="pb-4">
-        <h1 className="text-xl font-bold tracking-tight">모임</h1>
-        <p className="text-[13px] text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">모임</h1>
+        <p className="text-meta text-(--color-ink-soft)">
           {grandTotal > 0
             ? `누적 ${formatMinor(grandTotal, baseCurrency)} · 차수별 참석자만 나눠 냅니다`
             : '차수별로 참석자가 다른 걸 그대로 계산합니다'}
@@ -130,7 +130,7 @@ export function DrinkBoard({
       {sessions.length === 0 && (
         <div className="py-8 text-center">
           <p className="text-3xl">🍻</p>
-          <p className="pt-2 text-[14px] leading-relaxed text-(--color-ink-soft)">
+          <p className="pt-2 text-body leading-relaxed text-(--color-ink-soft)">
             회식을 만들고 차수를 쌓아보세요.
             <br />
             금액과 결제자를 넣으면 <strong>지출로 자동 등록</strong>되고,
@@ -168,7 +168,7 @@ export function DrinkBoard({
                         call(session.id, `/api/trips/${tripId}/drinks/${session.id}`, 'DELETE');
                       }
                     }}
-                    className="px-1.5 py-0.5 text-[12px]"
+                    className="px-1.5 py-0.5 text-caption"
                   >
                     회식 삭제
                   </Button>
@@ -183,19 +183,19 @@ export function DrinkBoard({
                 {session.rounds.map((r) => (
                   <li key={r.id} className="px-4 py-3">
                     <div className="flex items-start gap-3">
-                      <span className="w-8 shrink-0 pt-0.5 text-[13px] font-bold text-(--color-brand-ink)">
+                      <span className="w-8 shrink-0 pt-0.5 text-meta font-bold text-(--color-brand-ink)">
                         {r.roundNo}차
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[15px]">
+                        <p className="text-body">
                           {r.placeName || '장소 미정'}
                           {r.drinkKind && (
-                            <span className="pl-1.5 text-[12px] text-(--color-ink-soft)">
+                            <span className="pl-1.5 text-caption text-(--color-ink-soft)">
                               {r.drinkKind}
                             </span>
                           )}
                         </p>
-                        <p className="text-[12px] text-(--color-ink-soft)">
+                        <p className="text-caption text-(--color-ink-soft)">
                           {r.attendees.length}명
                           {r.amount && r.attendees.length > 0
                             ? ` · 1인 ${formatMinor(Math.floor(r.amount / r.attendees.length), baseCurrency)}`
@@ -203,16 +203,16 @@ export function DrinkBoard({
                           {r.payerUserId ? ` · ${nameOf.get(r.payerUserId) ?? '?'} 결제` : ''}
                           {r.amount && !r.payerUserId ? ' · 결제자 미정' : ''}
                         </p>
-                        <p className="pt-0.5 text-[11px] text-(--color-ink-soft)">
+                        <p className="pt-0.5 text-caption text-(--color-ink-soft)">
                           {r.attendees.map((a) => nameOf.get(a) ?? '?').join(', ')}
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
-                        <p className="tnum text-[15px] font-semibold">
+                        <p className="tnum text-body font-semibold">
                           {r.amount != null ? formatMinor(r.amount, baseCurrency) : '—'}
                         </p>
                         {r.expenseId && (
-                          <p className="text-[10px] text-(--color-plus)">지출 등록됨</p>
+                          <p className="text-caption text-(--color-plus)">지출 등록됨</p>
                         )}
                       </div>
                     </div>
@@ -223,7 +223,7 @@ export function DrinkBoard({
                           variant="ghost"
                           size="sm"
                           onClick={() => setRoundFor({ session, round: r })}
-                          className="px-2.5 py-1 text-[11px]"
+                          className="px-2.5 py-1 text-caption"
                         >
                           수정
                         </Button>
@@ -239,7 +239,7 @@ export function DrinkBoard({
                               );
                             }
                           }}
-                          className="px-2.5 py-1 text-[11px]"
+                          className="px-2.5 py-1 text-caption"
                         >
                           삭제
                         </Button>
@@ -250,14 +250,14 @@ export function DrinkBoard({
 
                 {session.rounds.length > 0 && (
                   <li className="px-4 py-3">
-                    <div className="flex justify-between text-[13px]">
+                    <div className="flex justify-between text-meta">
                       <span className="text-(--color-ink-soft)">누적</span>
                       <span className="tnum font-semibold">
                         {formatMinor(total, baseCurrency)}
                       </span>
                     </div>
                     {paidBy.size > 0 && (
-                      <p className="pt-0.5 text-[11px] text-(--color-ink-soft)">
+                      <p className="pt-0.5 text-caption text-(--color-ink-soft)">
                         결제:{' '}
                         {[...paidBy]
                           .sort((a, b) => b[1] - a[1])
@@ -278,7 +278,7 @@ export function DrinkBoard({
                     variant="tonal"
                     block
                     onClick={() => setRoundFor({ session, round: null })}
-                    className="py-2.5 text-[13px]"
+                    className="py-2.5 text-meta"
                   >
                     + {session.rounds.length + 1}차 추가
                   </Button>
@@ -345,18 +345,18 @@ export function DrinkBoard({
                 .map((s, i) => (
                   <li
                     key={s.userId}
-                    className="flex items-center gap-3 px-4 py-2.5 text-[14px]"
+                    className="flex items-center gap-3 px-4 py-2.5 text-body"
                   >
-                    <span className="w-5 shrink-0 text-[13px] text-(--color-ink-soft)">
+                    <span className="w-5 shrink-0 text-meta text-(--color-ink-soft)">
                       {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}
                     </span>
                     <span className="min-w-0 flex-1 truncate">
                       {nameOf.get(s.userId) ?? '?'}
                       {s.userId === myUserId && (
-                        <span className="pl-1 text-[11px] text-(--color-ink-soft)">나</span>
+                        <span className="pl-1 text-caption text-(--color-ink-soft)">나</span>
                       )}
                     </span>
-                    <span className="shrink-0 text-right text-[12px] text-(--color-ink-soft)">
+                    <span className="shrink-0 text-right text-caption text-(--color-ink-soft)">
                       {s.roundsAttended}차 참석
                       {s.deepestRound ? ` · 최종 ${s.deepestRound}차` : ''}
                       {s.payCount > 0
@@ -367,7 +367,7 @@ export function DrinkBoard({
                 ))}
             </ul>
           </Card>
-          <p className="px-1 pt-2 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <p className="px-1 pt-2 text-caption leading-relaxed text-(--color-ink-soft)">
             정산과 같은 데이터를 씁니다. 차수별 지출은 지출·정산 화면에도 그대로 반영됩니다.
           </p>
         </section>
@@ -379,7 +379,7 @@ export function DrinkBoard({
         </div>
       )}
 
-      {error && <p className="pb-4 text-center text-[14px] text-(--color-minus)">{error}</p>}
+      {error && <p className="pb-4 text-center text-body text-(--color-minus)">{error}</p>}
 
       {roundFor && (
         <RoundSheet
@@ -499,7 +499,7 @@ function RoundSheet({
               size="sm"
               selected={drinkKind === d}
               onClick={() => setDrinkKind(drinkKind === d ? '' : d)}
-              className="text-[13px]"
+              className="text-meta"
             >
               {d}
             </Button>
@@ -512,15 +512,15 @@ function RoundSheet({
             onChange={(e) => setAmountText(e.target.value.replace(/[^\d]/g, ''))}
             inputMode="numeric"
             placeholder="0"
-            className="w-full rounded-xl border border-(--color-line) bg-(--color-card) px-3.5 py-4 text-right text-2xl font-bold tnum outline-none focus:border-(--color-brand)"
+            className="w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-4 text-right text-amount font-bold tnum outline-none focus:border-(--color-brand)"
           />
-          <p className="pt-1 text-right text-[12px] text-(--color-ink-soft)">
+          <p className="pt-1 text-right text-caption text-(--color-ink-soft)">
             비워두면 차수만 기록됩니다 (지출로 올라가지 않음)
           </p>
         </div>
 
         <div>
-          <p className="pb-1.5 text-[12px] font-medium text-(--color-ink-soft)">결제한 사람</p>
+          <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">결제한 사람</p>
           <div className="flex flex-wrap gap-1.5">
             {members.map((m) => (
               <Button
@@ -530,7 +530,7 @@ function RoundSheet({
                 size="sm"
                 selected={payer === m.userId}
                 onClick={() => setPayer(payer === m.userId ? '' : m.userId)}
-                className="text-[13px]"
+                className="text-meta"
               >
                 {m.displayName}
                 {m.userId === myUserId ? ' (나)' : ''}
@@ -541,10 +541,10 @@ function RoundSheet({
 
         <div>
           <div className="flex items-baseline justify-between pb-1.5">
-            <p className="text-[12px] font-medium text-(--color-ink-soft)">
+            <p className="text-caption font-medium text-(--color-ink-soft)">
               이 차수 참석자 {attendees.length}명
             </p>
-            <span className="text-[11px] text-(--color-ink-soft)">
+            <span className="text-caption text-(--color-ink-soft)">
               {previous && !round ? '직전 차수에서 승계됨' : ''}
             </span>
           </div>
@@ -556,7 +556,7 @@ function RoundSheet({
                 size="sm"
                 selected={attendees.includes(m.userId)}
                 onClick={() => toggle(m.userId)}
-                className={`text-[13px] ${attendees.includes(m.userId) ? '' : 'line-through'}`}
+                className={`text-meta ${attendees.includes(m.userId) ? '' : 'line-through'}`}
               >
                 {m.displayName}
               </Button>
@@ -565,7 +565,7 @@ function RoundSheet({
         </div>
 
         {amount > 0 && attendees.length > 0 && (
-          <p className="rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[13px]">
+          <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-meta">
             {attendees.length}명 ÷ {formatMinor(amount, baseCurrency)} ={' '}
             <span className="font-semibold">{formatMinor(perPerson, baseCurrency)}</span>씩
             {remainder > 0 && ` · 잔여 ${remainder}은 결제자 우선 부담`}
@@ -581,7 +581,7 @@ function RoundSheet({
           className={inputClass}
         />
 
-        {error && <p className="text-[14px] text-(--color-minus)">{error}</p>}
+        {error && <p className="text-body text-(--color-minus)">{error}</p>}
 
         <Button
           type="submit"

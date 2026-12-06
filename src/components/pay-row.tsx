@@ -66,7 +66,7 @@ export function PayRow({
 
   if (!account) {
     return (
-      <p className="text-[12px] leading-relaxed text-(--color-ink-soft)">
+      <p className="text-caption leading-relaxed text-(--color-ink-soft)">
         {missingHint ??
           `${toName}님이 계좌를 등록하지 않았습니다. 설정 → 송금받을 계좌에 등록하면 여기에 [토스로 보내기] 가 생깁니다.`}
       </p>
@@ -97,7 +97,7 @@ export function PayRow({
 
   return (
     <div className="space-y-2">
-      <p className="text-[12px] break-all text-(--color-ink-soft)">
+      <p className="text-caption break-all text-(--color-ink-soft)">
         {accountLabel(account)}
         {holderName && holderName !== toName && (
           <>
@@ -113,7 +113,7 @@ export function PayRow({
           <a
             href={url}
             onClick={watchReturn}
-            className="flex-1 rounded-xl bg-[#3182F6] px-3 py-2.5 text-center text-[13px] font-semibold text-white"
+            className="flex-1 rounded-(--radius-control) bg-[#3182F6] px-3 py-2.5 text-center text-meta font-semibold text-white"
           >
             토스로 {formatAmount(amount, currency)}원 보내기
           </a>
@@ -122,21 +122,21 @@ export function PayRow({
           onClick={() => void onCopy(account.accountNo)}
           // 복사됐다는 신호를 버튼 자리에서 준다 — 토스를 쓰지 않는 사람의 주 경로다
           state={copied ? 'success' : 'idle'}
-          className={`py-2.5 text-[13px] ${url ? '' : 'flex-1'}`}
+          className={`py-2.5 text-meta ${url ? '' : 'flex-1'}`}
         >
           {copied ? '복사됨 ✓' : '계좌 복사'}
         </Button>
       </div>
 
       {!isTossSupported(currency) && (
-        <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+        <p className="text-caption leading-relaxed text-(--color-ink-soft)">
           토스 송금 링크는 원화만 지원합니다. 계좌를 복사해 은행 앱에서 보내 주세요.
         </p>
       )}
 
       {asked && onMarkSent && (
-        <div className="rounded-xl bg-(--color-muted) px-3 py-2.5">
-          <p className="pb-2 text-[12px]">
+        <div className="rounded-(--radius-control) bg-(--color-muted) px-3 py-2.5">
+          <p className="pb-2 text-caption">
             {askLabel ?? `${toName}님에게`} {formatAmount(amount, currency)}원을 보내셨어요?
           </p>
           <div className="flex gap-2">
@@ -147,15 +147,15 @@ export function PayRow({
                 setAsked(false);
                 onMarkSent();
               }}
-              className="flex-1 text-[12px]"
+              className="flex-1 text-caption"
             >
               보냈어요로 표시
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setAsked(false)} className="text-[12px]">
+            <Button variant="ghost" size="sm" onClick={() => setAsked(false)} className="text-caption">
               아직요
             </Button>
           </div>
-          <p className="pt-1.5 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <p className="pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
             토스는 이체 결과를 알려주지 않아서 직접 확인해야 합니다.
           </p>
         </div>

@@ -63,7 +63,7 @@ export function TabBar({
             <li key={tab.seg} className="flex-1">
               <Link
                 href={href}
-                className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] ${
+                className={`flex flex-col items-center gap-0.5 py-2.5 text-caption ${
                   active ? 'font-semibold text-(--color-brand-ink)' : 'text-(--color-ink-soft)'
                 }`}
               >

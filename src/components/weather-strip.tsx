@@ -17,7 +17,7 @@ export function WeatherStrip({ weather }: { weather: WeatherResult }) {
       <div>
         <WeatherWarnings warnings={weather.warnings} />
         {weather.reason && (
-          <p className="px-1 text-[12px] leading-relaxed text-(--color-ink-soft)">
+          <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
             {weather.reason}
           </p>
         )}
@@ -38,25 +38,25 @@ export function WeatherStrip({ weather }: { weather: WeatherResult }) {
           return (
             <div
               key={day.date}
-              className={`flex w-[76px] shrink-0 flex-col items-center gap-0.5 rounded-2xl border py-2.5 ${
+              className={`flex w-[76px] shrink-0 flex-col items-center gap-0.5 rounded-(--radius-card) border py-2.5 ${
                 isToday
                   ? 'border-(--color-brand) bg-(--color-brand-soft)'
                   : 'border-(--color-line) bg-(--color-card)'
               }`}
             >
-              <span className="text-[11px] text-(--color-ink-soft)">
+              <span className="text-caption text-(--color-ink-soft)">
                 {isToday ? '오늘' : dayLabel(day.date).replace(/^\d+\//, '')}
               </span>
               <span className="text-xl leading-none" aria-hidden>
                 {day.icon}
               </span>
-              <span className="text-[11px] leading-tight">{day.label}</span>
-              <span className="tnum text-[12px] font-semibold">
+              <span className="text-caption leading-tight">{day.label}</span>
+              <span className="tnum text-caption font-semibold">
                 {day.tempMin}~{day.tempMax}°
               </span>
               {/* 강수 확률은 높을 때만 색으로 강조한다 — 늘 강조하면 신호가 죽는다 */}
               <span
-                className={`tnum text-[10px] ${
+                className={`tnum text-caption ${
                   rainy ? 'font-semibold text-(--color-brand-ink)' : 'text-(--color-ink-soft)'
                 }`}
               >
@@ -68,7 +68,7 @@ export function WeatherStrip({ weather }: { weather: WeatherResult }) {
       </div>
 
       {weather.placeName && (
-        <p className="px-1 pt-1.5 text-[11px] leading-relaxed text-(--color-ink-soft)">
+        <p className="px-1 pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
           {weather.placeName} 기준 ·{' '}
           {/* 숫자의 출처를 밝힌다 — 기상청 값과 다르면 "왜 다른지" 로 바로 이어져야 한다 */}
           {kmaDays > 0 ? `${kmaDays}일은 기상청 단기예보, 나머지는 예보 모델` : '예보 모델'} ·
@@ -113,23 +113,23 @@ function WeatherWarnings({ warnings }: { warnings: WeatherResult['warnings'] }) 
   if (warnings.length === 0) return null;
 
   return (
-    <div className="mb-2 rounded-2xl border border-(--color-minus) bg-(--color-card) p-3">
+    <div className="mb-2 rounded-(--radius-card) border border-(--color-minus) bg-(--color-card) p-3">
       {warnings.map((w) => (
         <div key={w.title} className="flex items-start gap-2 py-0.5">
           <span aria-hidden>⚠️</span>
           <div className="min-w-0">
-            <p className="text-[13px] font-semibold text-(--color-minus)">
+            <p className="text-meta font-semibold text-(--color-minus)">
               {w.title} <span className="font-normal text-(--color-ink-soft)">· {w.region}</span>
             </p>
             {w.detail && (
-              <p className="pt-0.5 text-[11px] leading-relaxed text-(--color-ink-soft)">
+              <p className="pt-0.5 text-caption leading-relaxed text-(--color-ink-soft)">
                 {w.detail}
               </p>
             )}
           </div>
         </div>
       ))}
-      <p className="pt-1 text-[10px] text-(--color-ink-soft)">기상청 특보 · 현재 발효 중</p>
+      <p className="pt-1 text-caption text-(--color-ink-soft)">기상청 특보 · 현재 발효 중</p>
     </div>
   );
 }
@@ -149,7 +149,7 @@ export function WeatherLine({
   const rainy = day.rainChance >= 60 || day.rainMm >= 1;
 
   return (
-    <p className="px-1 pb-3 text-[12px] text-(--color-ink-soft)">
+    <p className="px-1 pb-3 text-caption text-(--color-ink-soft)">
       <span aria-hidden>{day.icon}</span> {day.label} · {day.tempMin}~{day.tempMax}°
       <span className={rainy ? 'pl-1.5 font-semibold text-(--color-brand-ink)' : 'pl-1.5'}>
         강수 {day.rainChance}%

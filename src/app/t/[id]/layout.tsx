@@ -27,17 +27,17 @@ export default async function TripLayout({
         <div className="mx-auto flex h-12 max-w-md items-center gap-2 px-3">
           <Link
             href="/"
-            className="-ml-1 flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] text-(--color-ink-soft)"
+            className="-ml-1 flex shrink-0 items-center gap-1 rounded-(--radius-chip) px-2 py-1.5 text-meta text-(--color-ink-soft)"
           >
             <span aria-hidden>←</span> 내 여행
           </Link>
-          <p className="min-w-0 flex-1 truncate text-center text-[13px] font-medium">
+          <p className="min-w-0 flex-1 truncate text-center text-meta font-medium">
             {trip.coverEmoji} {trip.name}
           </p>
           <ThemeToggle />
           <Link
             href={`/t/${id}/members`}
-            className="shrink-0 rounded-lg px-2 py-1.5 text-[13px] text-(--color-ink-soft)"
+            className="shrink-0 rounded-(--radius-chip) px-2 py-1.5 text-meta text-(--color-ink-soft)"
           >
             {/* "설정" 이 아니라 "관리" — 여기 있는 건 멤버·초대·여행 정보·보관/삭제다.
                 알림·테마·로그아웃 같은 **계정 설정**은 `/settings` 에 따로 있어서

@@ -164,12 +164,12 @@ export function KakaoShareButton({
         disabled={busy}
         // 카카오 고정 브랜드색이라 `Button` 의 색 체계 밖에 둔다 (카카오 가이드가 정한 색이다).
         // 눌림·포커스만 공통 규칙을 따라가게 붙인다.
-        className={`w-full rounded-(--radius-control) bg-[#FEE500] px-4 py-3 text-[14px] font-semibold text-[#191600] active:scale-[0.97] disabled:opacity-50 ${FOCUS_RING}`}
+        className={`w-full rounded-(--radius-control) bg-[#FEE500] px-4 py-3 text-body font-semibold text-[#191600] active:scale-[0.97] disabled:opacity-50 ${FOCUS_RING}`}
       >
         {busy ? '준비 중…' : label}
       </button>
       {notice && (
-        <p className="pt-1 text-center text-[11px] text-(--color-ink-soft)">{notice}</p>
+        <p className="pt-1 text-center text-caption text-(--color-ink-soft)">{notice}</p>
       )}
     </div>
   );

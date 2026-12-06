@@ -62,7 +62,7 @@ export function ThemeChoicePicker() {
           variant="tonal"
           selected={choice === option}
           onClick={() => pick(option)}
-          className="flex-1 text-[13px]"
+          className="flex-1 text-meta"
         >
           {LABEL[option].icon} {LABEL[option].text}
         </Button>
@@ -107,10 +107,10 @@ export function ThemeToggle({ showLabel = false }: { showLabel?: boolean }) {
       onClick={cycle}
       aria-label={`화면 테마: ${current.text} (눌러서 변경)`}
       title={`화면 테마: ${current.text}`}
-      className="px-2.5 py-1.5 text-[13px]"
+      className="px-2.5 py-1.5 text-meta"
     >
       {/* 마운트 전에는 아이콘 자리만 잡아둔다 (하이드레이션 불일치 방지) */}
-      <span aria-hidden className="text-[15px] leading-none">
+      <span aria-hidden className="text-body leading-none">
         {choice === null ? '🌗' : current.icon}
       </span>
       {showLabel && <span>{choice === null ? '테마' : current.text}</span>}

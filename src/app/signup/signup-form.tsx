@@ -115,7 +115,7 @@ export function SignupForm({ next }: { next?: string }) {
   return (
     <form onSubmit={submit} className="space-y-5" noValidate>
       <div className="space-y-1.5">
-        <label htmlFor={emailId} className="block text-[12px] font-medium text-(--color-ink-soft)">
+        <label htmlFor={emailId} className="block text-caption font-medium text-(--color-ink-soft)">
           이메일<span className="pl-1 text-(--color-minus)">*</span>
         </label>
         <input
@@ -135,14 +135,14 @@ export function SignupForm({ next }: { next?: string }) {
           placeholder="you@example.com"
         />
         {emailError ? (
-          <p className="px-1 text-[12px] text-(--color-minus)">{emailError}</p>
+          <p className="px-1 text-caption text-(--color-minus)">{emailError}</p>
         ) : (
           /*
             **확인 메일이 간다는 사실을 미리 적는다** (0014). 받을 수 있는 주소를
             적어야 하는 이유가 생겼으므로, 입력 전에 알려야 한다 — 가입 후에
             "메일을 확인하세요" 를 처음 보면 아무 주소나 적은 사람이 막힌다.
           */
-          <p className="px-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
             로그인에 쓰는 아이디입니다. 이 주소로 <strong>확인 메일</strong>이 갑니다.
           </p>
         )}
@@ -165,7 +165,7 @@ export function SignupForm({ next }: { next?: string }) {
       <div className="space-y-1.5">
         <label
           htmlFor={nicknameId}
-          className="block text-[12px] font-medium text-(--color-ink-soft)"
+          className="block text-caption font-medium text-(--color-ink-soft)"
         >
           이름<span className="pl-1 text-(--color-minus)">*</span>
         </label>
@@ -181,9 +181,9 @@ export function SignupForm({ next }: { next?: string }) {
           placeholder="예) 박보현"
         />
         {nicknameError ? (
-          <p className="px-1 text-[12px] text-(--color-minus)">{nicknameError}</p>
+          <p className="px-1 text-caption text-(--color-minus)">{nicknameError}</p>
         ) : (
-          <p className="px-1 text-[11px] text-(--color-ink-soft)">
+          <p className="px-1 text-caption text-(--color-ink-soft)">
             여행 멤버에게 보이는 이름입니다. 여행마다 따로 정할 수도 있습니다. ({nickname.length}
             /20)
           </p>
@@ -202,7 +202,7 @@ export function SignupForm({ next }: { next?: string }) {
           onChange={(e) => setAgreed(e.target.checked)}
           className={`mt-0.5 size-4 shrink-0 accent-(--color-brand) ${FOCUS_RING}`}
         />
-        <span className="text-[13px] leading-relaxed">
+        <span className="text-meta leading-relaxed">
           <Link href="/privacy" className="text-(--color-brand-ink) underline" target="_blank">
             개인정보처리방침
           </Link>
@@ -211,7 +211,7 @@ export function SignupForm({ next }: { next?: string }) {
       </label>
 
       {serverError && !serverError.field && (
-        <p className="text-[13px] text-(--color-minus)">{serverError.message}</p>
+        <p className="text-meta text-(--color-minus)">{serverError.message}</p>
       )}
 
       <Button
@@ -234,7 +234,7 @@ export function SignupForm({ next }: { next?: string }) {
         않으면, 확인 메일을 미뤄 둔 사람이 비밀번호를 잊은 뒤에야 알게 된다 —
         그때는 늦는다.
       */}
-      <div className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-3 text-[12px] leading-relaxed text-(--color-ink-soft)">
+      <div className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-3 text-caption leading-relaxed text-(--color-ink-soft)">
         <p>
           가입하면 보내 드리는 <strong>확인 메일을 꼭 열어 주세요.</strong> 비밀번호 재설정은
           <strong> 확인된 주소에만</strong> 보낼 수 있습니다. 설정에서{' '}
@@ -242,7 +242,7 @@ export function SignupForm({ next }: { next?: string }) {
         </p>
       </div>
 
-      <p className="text-center text-[13px] text-(--color-ink-soft)">
+      <p className="text-center text-meta text-(--color-ink-soft)">
         이미 계정이 있나요?{' '}
         <Link href="/login" className="text-(--color-brand-ink) underline">
           로그인

@@ -12,9 +12,9 @@ export function TopBar({ loggedIn }: { loggedIn: boolean }) {
   return (
     <header className="sticky top-0 z-10 border-b border-(--color-line) bg-(--color-card)/95 backdrop-blur">
       <div className="mx-auto flex h-12 max-w-md items-center gap-1 px-3">
-        <Link href="/" className="flex items-center gap-1.5 rounded-lg px-2 py-1.5">
+        <Link href="/" className="flex items-center gap-1.5 rounded-(--radius-chip) px-2 py-1.5">
           <span aria-hidden>🧳</span>
-          <span className="text-[14px] font-bold tracking-tight">TripHub</span>
+          <span className="text-body font-bold tracking-tight">TripHub</span>
         </Link>
 
         <div className="flex-1" />
@@ -25,7 +25,7 @@ export function TopBar({ loggedIn }: { loggedIn: boolean }) {
         {loggedIn && (
           <Link
             href="/settings"
-            className="flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-[13px] text-(--color-ink-soft)"
+            className="flex shrink-0 items-center gap-1 rounded-(--radius-control) px-2.5 py-1.5 text-meta text-(--color-ink-soft)"
           >
             <span aria-hidden>⚙️</span> 설정
           </Link>

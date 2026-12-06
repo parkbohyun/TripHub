@@ -379,12 +379,12 @@ export function MapBoard({
   return (
     <>
       <header className="pb-4">
-        <h1 className="text-xl font-bold tracking-tight">지도</h1>
+        <h1 className="text-heading font-bold tracking-tight">지도</h1>
         {/*
           날짜를 고른 상태에서 전체 개수만 쓰면 화면과 어긋난다 —
           "9곳 표시 중" 인데 지도에는 그날 3곳만 찍혀 있으면 나머지는 어디 갔는지 알 수 없다.
         */}
-        <p className="text-[13px] text-(--color-ink-soft)">
+        <p className="text-meta text-(--color-ink-soft)">
           {mapped.length === 0
             ? '장소를 검색해 일정을 추가하면 여기에 표시됩니다'
             : [
@@ -409,7 +409,7 @@ export function MapBoard({
               selected={selectedDay === chip.value}
               disabled={!ready}
               onClick={() => setSelectedDay(chip.value)}
-              className="rounded-full px-3 py-1.5 text-[12px] disabled:opacity-40"
+              className="rounded-full px-3 py-1.5 text-caption disabled:opacity-40"
             >
               {chip.label}
             </Button>
@@ -419,14 +419,14 @@ export function MapBoard({
 
       {sdkState === 'unavailable' ? (
         <Card className="space-y-2">
-          <p className="text-[14px] font-medium">지도를 불러오지 못했습니다</p>
-          <p className="text-[12px] leading-relaxed text-(--color-ink-soft)">
+          <p className="text-body font-medium">지도를 불러오지 못했습니다</p>
+          <p className="text-caption leading-relaxed text-(--color-ink-soft)">
             카카오 지도 키가 설정되지 않았거나 이 도메인이 카카오 콘솔에 등록되지 않았습니다.
             아래 목록으로 장소를 확인하고, 링크로 카카오맵을 열 수 있습니다.
           </p>
         </Card>
       ) : (
-        <div className="relative overflow-hidden rounded-2xl border border-(--color-line)">
+        <div className="relative overflow-hidden rounded-(--radius-card) border border-(--color-line)">
           <div ref={containerRef} className="h-[54vh] min-h-[300px] w-full bg-(--color-muted)" />
           {/*
             `z-10` 이 반드시 필요하다. 카카오 지도는 내부에 `z-index:1` 레이어를 만들고,
@@ -435,13 +435,13 @@ export function MapBoard({
             `visibility:visible` 인데 화면에 없어서, 원인을 찾기 전까지는 렌더 실패로 보였다.
           */}
           {sdkState === 'loading' && (
-            <p className="absolute inset-0 z-10 flex items-center justify-center text-[13px] text-(--color-ink-soft)">
+            <p className="absolute inset-0 z-10 flex items-center justify-center text-meta text-(--color-ink-soft)">
               지도를 불러오는 중…
             </p>
           )}
           {sdkState === 'ready' && visible.length === 0 && (
-            <p className="pointer-events-none absolute inset-x-0 bottom-3 z-10 text-center text-[12px] text-(--color-ink-soft)">
-              <span className="rounded-lg bg-(--color-card)/90 px-2.5 py-1">
+            <p className="pointer-events-none absolute inset-x-0 bottom-3 z-10 text-center text-caption text-(--color-ink-soft)">
+              <span className="rounded-(--radius-chip) bg-(--color-card)/90 px-2.5 py-1">
                 이 날짜에 지도에 표시할 장소가 없습니다
               </span>
             </p>
@@ -453,7 +453,7 @@ export function MapBoard({
       {mapped.length > 0 && (
         <section className="pt-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="pr-1 text-[12px] font-medium text-(--color-ink-soft)">이동수단</span>
+            <span className="pr-1 text-caption font-medium text-(--color-ink-soft)">이동수단</span>
             {TRAVEL_MODES.map((m) => (
               <Button
                 key={m}
@@ -462,13 +462,13 @@ export function MapBoard({
                 selected={mode === m}
                 disabled={!canEdit || !ready}
                 onClick={() => void changeMode(m)}
-                className="px-2.5 py-1.5 text-[12px] disabled:opacity-40"
+                className="px-2.5 py-1.5 text-caption disabled:opacity-40"
               >
                 {MODE_ICON[m]} {MODE_LABEL[m]}
               </Button>
             ))}
           </div>
-          <p className="px-1 pt-1.5 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <p className="px-1 pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
             {canEdit
               ? '이 여행 전체에 적용됩니다.'
               : `이 여행은 ${MODE_LABEL[mode]} 기준입니다.`}{' '}
@@ -484,7 +484,7 @@ export function MapBoard({
         "이동 시간이 안 나온다" 가 된다. 실제로 사용자가 그렇게 겪었다.
       */}
       {selectedDay === ALL && mapped.length > 1 && (
-        <p className="px-1 pt-3 text-[12px] leading-relaxed text-(--color-ink-soft)">
+        <p className="px-1 pt-3 text-caption leading-relaxed text-(--color-ink-soft)">
           위에서 <strong>날짜를 고르면</strong> 그 날의 이동 순서와 구간별 예상 시간이 나옵니다.
           전체 보기에서는 날이 바뀌는 이동까지 섞여 시간이 의미가 없어 표시하지 않습니다.
         </p>
@@ -505,7 +505,7 @@ export function MapBoard({
                 return (
                   <li key={item.id}>
                     {index > 0 && (
-                      <div className="flex items-center gap-1.5 px-4 pt-2.5 text-[11px] text-(--color-ink-soft)">
+                      <div className="flex items-center gap-1.5 px-4 pt-2.5 text-caption text-(--color-ink-soft)">
                         <span aria-hidden>↓</span>
                         {same ? (
                           <span>같은 장소</span>
@@ -529,7 +529,7 @@ export function MapBoard({
                             size="sm"
                             disabled={!ready}
                             onClick={() => setRouteFor({ from: previous, to: item })}
-                            className="ml-auto px-2 py-1 text-[11px] disabled:opacity-40"
+                            className="ml-auto px-2 py-1 text-caption disabled:opacity-40"
                           >
                             길찾기 ›
                           </Button>
@@ -544,14 +544,14 @@ export function MapBoard({
                     >
                       <span
                         aria-hidden
-                        className="flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white"
+                        className="flex size-6 shrink-0 items-center justify-center rounded-full text-caption font-semibold text-white"
                         style={{ background: kindColor(item.kind) }}
                       >
                         {index + 1}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[14px]">{item.title}</span>
-                        <span className="block truncate text-[11px] text-(--color-ink-soft)">
+                        <span className="block truncate text-body">{item.title}</span>
+                        <span className="block truncate text-caption text-(--color-ink-soft)">
                           {[item.startTime?.slice(0, 5), item.placeName]
                             .filter(Boolean)
                             .join(' · ')}
@@ -566,14 +566,14 @@ export function MapBoard({
 
           {legs && legs.length > 0 && <RouteTotal legs={legs} mode={mode} />}
 
-          <p className="px-1 pt-2 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <p className="px-1 pt-2 text-caption leading-relaxed text-(--color-ink-soft)">
             지도의 선은 일정 순서입니다. 실제 이동 경로가 아니라{' '}
             <strong>순서가 꼬였는지</strong> 보기 위한 것입니다.
           </p>
         </section>
       )}
 
-      {error && <p className="pt-3 text-center text-[13px] text-(--color-minus)">{error}</p>}
+      {error && <p className="pt-3 text-center text-meta text-(--color-minus)">{error}</p>}
 
       {/* 장소 검색 → 그 자리에서 일정으로 추가 */}
       {canEdit && (
@@ -609,7 +609,7 @@ export function MapBoard({
             />
 
             {attachTo && (
-              <p className="rounded-xl bg-(--color-brand-soft) px-3.5 py-2.5 text-[12px] leading-relaxed">
+              <p className="rounded-(--radius-control) bg-(--color-brand-soft) px-3.5 py-2.5 text-caption leading-relaxed">
                 <strong>{attachTo.title}</strong> 에 붙일 장소를 고르는 중입니다.{' '}
                 <Button
                   variant="link"
@@ -655,8 +655,8 @@ export function MapBoard({
               <div key={item.id} className="flex items-center gap-2 px-4 py-3">
                 <span aria-hidden>{KIND_ICON[item.kind] ?? '📍'}</span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px]">{item.title}</p>
-                  <p className="truncate text-[11px] text-(--color-ink-soft)">
+                  <p className="truncate text-body">{item.title}</p>
+                  <p className="truncate text-caption text-(--color-ink-soft)">
                     {[item.dayDate ? dayLabel(item.dayDate) : '날짜 미정', item.placeName]
                       .filter(Boolean)
                       .join(' · ')}
@@ -672,7 +672,7 @@ export function MapBoard({
                       setSearchName(item.placeName ?? item.title);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className="px-2.5 py-1.5 text-[11px]"
+                    className="px-2.5 py-1.5 text-caption"
                   >
                     장소 지정
                   </Button>
@@ -680,7 +680,7 @@ export function MapBoard({
               </div>
             ))}
           </Card>
-          <p className="px-1 pt-2 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <p className="px-1 pt-2 text-caption leading-relaxed text-(--color-ink-soft)">
             장소를 <strong>검색해서 고른</strong> 일정만 좌표가 저장됩니다. 이름을 직접 적은 일정은
             어디인지 알 수 없어 지도에 찍을 수 없습니다.
           </p>
@@ -713,10 +713,10 @@ export function MapBoard({
           ) : (
             <div className="space-y-3">
               <div>
-                <p className="text-[15px] font-semibold">
+                <p className="text-body font-semibold">
                   {KIND_ICON[openItem.kind] ?? '📍'} {openItem.title}
                 </p>
-                <p className="pt-0.5 text-[12px] text-(--color-ink-soft)">
+                <p className="pt-0.5 text-caption text-(--color-ink-soft)">
                   {[
                     openItem.dayDate ? dayLabel(openItem.dayDate) : '날짜 미정',
                     openItem.startTime?.slice(0, 5),
@@ -727,7 +727,7 @@ export function MapBoard({
                     .join(' · ')}
                 </p>
                 {openItem.memo && (
-                  <p className="pt-1.5 text-[13px] leading-relaxed whitespace-pre-wrap">
+                  <p className="pt-1.5 text-meta leading-relaxed whitespace-pre-wrap">
                     {openItem.memo}
                   </p>
                 )}
@@ -743,8 +743,8 @@ export function MapBoard({
                 const leg = at > 0 ? legs?.[at - 1] : undefined;
                 if (!previous || !leg) return null;
                 return (
-                  <div className="rounded-xl bg-(--color-muted) px-3.5 py-2.5">
-                    <p className="text-[12px] leading-relaxed">
+                  <div className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5">
+                    <p className="text-caption leading-relaxed">
                       <span className="text-(--color-ink-soft)">
                         {previous.placeName ?? previous.title} 에서 여기까지{' '}
                       </span>
@@ -760,7 +760,7 @@ export function MapBoard({
                         setOpenId(null);
                         setRouteFor({ from: previous, to: openItem as Mapped });
                       }}
-                      className="mt-1 px-0 py-0 text-[12px]"
+                      className="mt-1 px-0 py-0 text-caption"
                     >
                       지도 앱으로 길찾기 ›
                     </Button>
@@ -774,7 +774,7 @@ export function MapBoard({
                     href={openItem.placeUrl}
                     target="_blank"
                     rel="noreferrer noopener"
-                    className="rounded-xl border border-(--color-line) px-3 py-2 text-[13px] font-medium"
+                    className="rounded-(--radius-control) border border-(--color-line) px-3 py-2 text-meta font-medium"
                   >
                     카카오맵 열기
                   </a>
@@ -785,7 +785,7 @@ export function MapBoard({
                       variant="primary"
                       size="sm"
                       onClick={() => setEditing(openItem)}
-                      className="px-3 py-2 text-[13px]"
+                      className="px-3 py-2 text-meta"
                     >
                       수정
                     </Button>
@@ -801,7 +801,7 @@ export function MapBoard({
                         });
                         if (ok) setOpenId(null);
                       }}
-                      className="px-3 py-2 text-[13px]"
+                      className="px-3 py-2 text-meta"
                     >
                       삭제
                     </Button>
@@ -863,8 +863,8 @@ function RoutePicker({
   return (
     <div className="space-y-3">
       <div>
-        <p className="text-[15px] font-semibold">길찾기</p>
-        <p className="pt-0.5 text-[12px] leading-relaxed text-(--color-ink-soft)">
+        <p className="text-body font-semibold">길찾기</p>
+        <p className="pt-0.5 text-caption leading-relaxed text-(--color-ink-soft)">
           {from.placeName ?? from.title} → {to.placeName ?? to.title}
           <br />
           <span>
@@ -887,7 +887,7 @@ function RoutePicker({
 
 function ProviderRow({ link, remembered }: { link: RouteLink; remembered: boolean }) {
   return (
-    <div className="rounded-2xl border border-(--color-line)">
+    <div className="rounded-(--radius-card) border border-(--color-line)">
       <a
         href={link.url}
         onClick={() => rememberProvider(link.provider)}
@@ -897,21 +897,21 @@ function ProviderRow({ link, remembered }: { link: RouteLink; remembered: boolea
           {PROVIDER_ICON[link.provider]}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-[14px] font-medium">
+          <span className="block text-body font-medium">
             {link.label}
             {remembered && (
-              <span className="pl-1.5 text-[11px] font-normal text-(--color-ink-soft)">
+              <span className="pl-1.5 text-caption font-normal text-(--color-ink-soft)">
                 지난번
               </span>
             )}
           </span>
           {link.note && (
-            <span className="block text-[11px] leading-relaxed text-(--color-ink-soft)">
+            <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
               {link.note}
             </span>
           )}
         </span>
-        <span aria-hidden className="shrink-0 text-[15px] text-(--color-ink-soft)">
+        <span aria-hidden className="shrink-0 text-body text-(--color-ink-soft)">
           ›
         </span>
       </a>
@@ -922,7 +922,7 @@ function ProviderRow({ link, remembered }: { link: RouteLink; remembered: boolea
           target="_blank"
           rel="noreferrer noopener"
           onClick={() => rememberProvider(link.provider)}
-          className="block border-t border-(--color-line) px-4 py-2 text-[11px] text-(--color-ink-soft)"
+          className="block border-t border-(--color-line) px-4 py-2 text-caption text-(--color-ink-soft)"
         >
           앱이 없으면 웹으로 열기
         </a>
@@ -944,7 +944,7 @@ function RouteTotal({ legs, mode }: { legs: Leg[]; mode: TravelMode }) {
   const total = sumLegs(legs);
 
   return (
-    <p className="px-1 pt-2 text-[12px]">
+    <p className="px-1 pt-2 text-caption">
       <span className="text-(--color-ink-soft)">이동 합계 </span>
       <strong>
         {total.range ? formatRange(total.range) : formatDuration(total.seconds)}
@@ -981,7 +981,7 @@ function Sheet({ children, onClose }: { children: React.ReactNode; onClose: () =
       />
       <div className="relative mx-auto w-full max-w-md rounded-t-2xl bg-(--color-card) p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <div className="flex justify-end pb-2">
-          <Button variant="ghost" size="sm" onClick={onClose} className="px-2 py-1 text-[13px]">
+          <Button variant="ghost" size="sm" onClick={onClose} className="px-2 py-1 text-meta">
             닫기
           </Button>
         </div>
@@ -1070,7 +1070,7 @@ function ItemForm({
   return (
     <form onSubmit={submit} className="space-y-3">
       {place && (
-        <p className="rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[12px] leading-relaxed">
+        <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-caption leading-relaxed">
           <strong>{place.name}</strong>
           <br />
           <span className="text-(--color-ink-soft)">{place.address}</span>
@@ -1078,7 +1078,7 @@ function ItemForm({
       )}
 
       <label className="block space-y-1.5">
-        <span className="text-[12px] font-medium text-(--color-ink-soft)">무엇을 할지</span>
+        <span className="text-caption font-medium text-(--color-ink-soft)">무엇을 할지</span>
         <input
           value={form.title}
           onChange={(e) => set('title', e.target.value)}
@@ -1096,7 +1096,7 @@ function ItemForm({
             size="sm"
             selected={form.kind === k}
             onClick={() => set('kind', k)}
-            className="px-2.5 py-1.5 text-[12px]"
+            className="px-2.5 py-1.5 text-caption"
           >
             {KIND_ICON[k]} {KIND_LABEL[k]}
           </Button>
@@ -1105,7 +1105,7 @@ function ItemForm({
 
       {/* 날짜와 시각을 나란히 두지 않는다 — 좁은 화면에서 date/time 칸이 겹친다 (new-trip.tsx 주석) */}
       <label className="block space-y-1.5">
-        <span className="text-[12px] font-medium text-(--color-ink-soft)">날짜</span>
+        <span className="text-caption font-medium text-(--color-ink-soft)">날짜</span>
         <select
           value={form.dayDate}
           onChange={(e) => set('dayDate', e.target.value)}
@@ -1119,7 +1119,7 @@ function ItemForm({
           ))}
         </select>
         {/* 어느 날에 들어가는지 못 보면 "추가했는데 일정 탭에 없다" 를 겪는다 */}
-        <span className="block text-[11px] leading-relaxed text-(--color-ink-soft)">
+        <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
           {form.dayDate
             ? `일정 탭의 ${dayLabel(form.dayDate)} 에 추가됩니다.`
             : '일정 탭의 “날짜 미정” 에 추가됩니다.'}
@@ -1127,7 +1127,7 @@ function ItemForm({
       </label>
 
       <label className="block space-y-1.5">
-        <span className="text-[12px] font-medium text-(--color-ink-soft)">시각 (선택)</span>
+        <span className="text-caption font-medium text-(--color-ink-soft)">시각 (선택)</span>
         <input
           type="time"
           value={form.startTime}
@@ -1137,7 +1137,7 @@ function ItemForm({
       </label>
 
       <label className="block space-y-1.5">
-        <span className="text-[12px] font-medium text-(--color-ink-soft)">메모 (선택)</span>
+        <span className="text-caption font-medium text-(--color-ink-soft)">메모 (선택)</span>
         <textarea
           value={form.memo}
           onChange={(e) => set('memo', e.target.value)}
@@ -1183,4 +1183,4 @@ function guessKind(category: string | null): (typeof KINDS)[number] {
 }
 
 const inputClass =
-  'w-full rounded-xl border border-(--color-line) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-brand)';
+  'w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-brand)';

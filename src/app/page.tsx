@@ -27,8 +27,8 @@ export default async function Home() {
       <TopBar loggedIn />
       <main className="mx-auto max-w-md px-5 pt-6 pb-16">
       <header className="pb-6">
-        <p className="text-[13px] text-(--color-ink-soft)">{user.nickname}님</p>
-        <h1 className="text-xl font-bold tracking-tight">내 여행 · 모임</h1>
+        <p className="text-meta text-(--color-ink-soft)">{user.nickname}님</p>
+        <h1 className="text-heading font-bold tracking-tight">내 여행 · 모임</h1>
       </header>
 
       {/*
@@ -39,7 +39,7 @@ export default async function Home() {
       {user.email && !user.emailVerified && <VerifyEmailNotice />}
 
       {owed < 0 && (
-        <p className="mb-5 rounded-xl bg-(--color-brand-soft) px-4 py-3 text-[14px]">
+        <p className="mb-5 rounded-(--radius-control) bg-(--color-brand-soft) px-4 py-3 text-body">
           아직 보낼 돈이 <Money minor={-owed} currency="KRW" className="font-semibold" />원 있습니다
         </p>
       )}
@@ -69,7 +69,7 @@ export default async function Home() {
       */}
       {drinks.length > 0 && (
         <section className="pt-8">
-          <h2 className="px-1 pb-2 text-[13px] font-semibold text-(--color-ink-soft)">
+          <h2 className="px-1 pb-2 text-meta font-semibold text-(--color-ink-soft)">
             모임 {drinks.length}건
           </h2>
           <ul className="space-y-3 pb-4">
@@ -99,7 +99,7 @@ export default async function Home() {
 
       {archived.length > 0 && (
         <section className="pt-8">
-          <h2 className="px-1 pb-2 text-[13px] font-semibold text-(--color-ink-soft)">
+          <h2 className="px-1 pb-2 text-meta font-semibold text-(--color-ink-soft)">
             지난 여행 · 모임
           </h2>
           <ul className="space-y-3 opacity-70">
@@ -123,26 +123,26 @@ function TripCard({ trip }: { trip: Awaited<ReturnType<typeof listMyTrips>>[numb
   return (
     <Link
       href={`/t/${trip.id}`}
-      className="flex items-center gap-3.5 rounded-2xl border border-(--color-line) bg-(--color-card) p-4"
+      className="flex items-center gap-3.5 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) p-4"
     >
       <span className="text-2xl">{trip.coverEmoji}</span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="truncate font-semibold">{trip.name}</p>
           {dday && (
-            <span className="shrink-0 rounded-md bg-(--color-brand-soft) px-1.5 py-0.5 text-[11px] font-medium text-(--color-brand-ink)">
+            <span className="shrink-0 rounded-(--radius-chip) bg-(--color-brand-soft) px-1.5 py-0.5 text-caption font-medium text-(--color-brand-ink)">
               {dday}
             </span>
           )}
         </div>
-        <p className="truncate text-[13px] text-(--color-ink-soft)">
+        <p className="truncate text-meta text-(--color-ink-soft)">
           {[period, `${trip.memberCount}명`].filter(Boolean).join(' · ')}
         </p>
       </div>
       {trip.myNet !== 0 && (
         <div className="shrink-0 text-right">
-          <Money minor={trip.myNet} currency={trip.baseCurrency} signed className="text-[14px] font-semibold" />
-          <p className="text-[11px] text-(--color-ink-soft)">
+          <Money minor={trip.myNet} currency={trip.baseCurrency} signed size="list" />
+          <p className="text-caption text-(--color-ink-soft)">
             {trip.myNet > 0 ? '받을 돈' : '보낼 돈'}
           </p>
         </div>
@@ -158,8 +158,8 @@ function Landing() {
       <main className="mx-auto flex max-w-md flex-col justify-center gap-8 px-6 py-16">
       <div className="space-y-3">
         <p className="text-5xl">🧳</p>
-        <h1 className="text-2xl font-bold tracking-tight">TripHub</h1>
-        <p className="text-[15px] leading-relaxed text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">TripHub</h1>
+        <p className="text-body leading-relaxed text-(--color-ink-soft)">
           같이 일정을 짜고, 지출은 자동으로 N분의 1.
           <br />
           여행 끝나고 누가 누구에게 얼마 보낼지까지 정리해 드립니다.
@@ -178,17 +178,17 @@ function Landing() {
       <div className="space-y-2.5">
         <Link
           href="/login"
-          className="block rounded-2xl bg-[#FEE500] px-5 py-4 text-center text-[15px] font-semibold text-[#191600]"
+          className="block rounded-(--radius-card) bg-[#FEE500] px-5 py-4 text-center text-body font-semibold text-[#191600]"
         >
           카카오로 시작하기
         </Link>
         <Link
           href="/signup"
-          className={`block rounded-2xl border border-(--color-line) bg-(--color-card) px-5 py-4 text-center text-[15px] font-semibold shadow-(--shadow-card) ${FOCUS_RING}`}
+          className={`block rounded-(--radius-card) border border-(--color-line) bg-(--color-card) px-5 py-4 text-center text-body font-semibold shadow-(--shadow-card) ${FOCUS_RING}`}
         >
           이메일로 가입
         </Link>
-        <p className="pt-1 text-center text-[13px] text-(--color-ink-soft)">
+        <p className="pt-1 text-center text-meta text-(--color-ink-soft)">
           이미 계정이 있나요?{' '}
           <Link href="/login" className="text-(--color-brand-ink) underline">
             로그인
@@ -196,12 +196,12 @@ function Landing() {
         </p>
       </div>
 
-      <p className="text-[13px] text-(--color-ink-soft)">
+      <p className="text-meta text-(--color-ink-soft)">
         초대 링크를 받으셨다면 링크를 그대로 열어 주세요.
       </p>
 
       {/* 로그인 전에도 읽을 수 있어야 한다 — 스토어 요건이고, 가입 전에 판단할 정보다 */}
-      <p className="text-[12px] text-(--color-ink-soft)">
+      <p className="text-caption text-(--color-ink-soft)">
         <Link href="/privacy" className="underline">
           개인정보처리방침
         </Link>

@@ -113,12 +113,12 @@ export function VerifyEmailNotice({
       className="mb-5 rounded-(--radius-card) border border-(--color-brand)/30 bg-(--color-brand-soft) px-4 py-3.5"
     >
       <div className="flex items-start gap-2.5">
-        <span aria-hidden className="pt-0.5 text-[15px]">
+        <span aria-hidden className="pt-0.5 text-body">
           ✉️
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[14px] font-semibold">{headline}</p>
-          <p className="pt-1 text-[13px] leading-relaxed text-(--color-ink-soft)">
+          <p className="text-body font-semibold">{headline}</p>
+          <p className="pt-1 text-meta leading-relaxed text-(--color-ink-soft)">
             <strong className="font-medium">{status.email}</strong> 로 보낸 링크를 열면 끝납니다.
             {/*
               **스팸함을 먼저 말한다.** 메일이 안 왔다는 문의의 대부분이 스팸함이고,
@@ -134,7 +134,7 @@ export function VerifyEmailNotice({
             것도 적는다 — 초대받아 들어온 사람이 아무것도 못 한다고 오해하지 않게.
           */}
           {gating && (
-            <p className="pt-2 text-[13px] leading-relaxed text-(--color-ink-soft)">
+            <p className="pt-2 text-meta leading-relaxed text-(--color-ink-soft)">
               확인 전에는 <strong className="font-medium">여행·모임 만들기, 일정·지출 입력,
               정산 표시</strong>를 할 수 없습니다. 기존 여행을 <strong className="font-medium">보는
               것</strong>은 됩니다.
@@ -144,7 +144,7 @@ export function VerifyEmailNotice({
           {result && (
             <p
               role="status"
-              className={`pt-2 text-[13px] leading-relaxed ${
+              className={`pt-2 text-meta leading-relaxed ${
                 result.ok ? 'text-(--color-plus)' : 'text-(--color-minus)'
               }`}
             >
@@ -175,7 +175,7 @@ export function VerifyEmailNotice({
           </div>
 
           {!status.mailerEnabled && (
-            <p className="pt-2 text-[12px] text-(--color-ink-soft)">
+            <p className="pt-2 text-caption text-(--color-ink-soft)">
               지금은 메일 발송이 설정되지 않아 보낼 수 없습니다.
             </p>
           )}
