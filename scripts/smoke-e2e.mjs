@@ -1181,6 +1181,390 @@ try {
     check('되돌리면 준비물이 다시 보인다', restored.html.includes('준비물'));
   }
 
+  console.log('\n── 11-5. 모임통장 · 회비 모으기 (0016)');
+  {
+    /**
+     * **지출 정산과 다른 장부다.** 금액을 총무가 정하고, 받는 쪽이 사람이 아닐 수도
+     * 있다(모임통장). 그래서 `settlements`·`contributions` 를 건드리지 않았고,
+     * 여기서도 **정산 금액이 회비 때문에 움직이지 않는지**를 함께 본다.
+     *
+     * 이 섹션이 지키는 두 가지가 가장 중요하다:
+     *  1. **"보냈어요" 를 납부로 세지 않는다** — 토스는 이체 결과를 알려주지 않으므로
+     *     그걸 모인 돈으로 더하면 우리가 만들어낸 거짓 기록이 된다.
+     *  2. **본인은 자기 입금을 확인할 수 없다** — 허용하면 확인이 자기 신고가 되고
+     *     총무 장부가 아무것도 보증하지 못한다.
+     */
+    const duesUrl = `/api/trips/${tripId}/dues`;
+    const potUrl = `/api/trips/${tripId}/pot`;
+    const memberUrl = (did, uid) => `${duesUrl}/${did}/members/${uid}`;
+    const findDues = (body, id) => body.dues?.find((d) => d.id === id);
+
+    /* ── 모임통장 ── */
+    const noPot = await api(A, 'GET', potUrl);
+    check('등록 전 모임통장은 null', noPot.status === 200 && noPot.body.pot === null,
+      JSON.stringify(noPot.body));
+
+    /**
+     * 모임통장을 고르면서 등록은 안 된 상태 — 조용히 통과시키면 계좌 없는 회비가
+     * 만들어지고, 참여자는 보낼 곳이 없는 요청을 받는다.
+     */
+    const potless = await api(A, 'POST', duesUrl, {
+      title: '통장 없이 걷기',
+      amount: 10_000,
+      targetUserIds: [owner.id],
+      account: { source: 'pot' },
+    });
+    check('모임통장 미등록인데 source=pot 이면 400', potless.status === 400, potless.body.error);
+
+    const potByEditor = await api(B, 'PUT', potUrl, {
+      bankName: '카카오뱅크', accountNo: '3333-02-7654321', holderName: '스모크모임',
+    });
+    check('비총무의 모임통장 등록은 403', potByEditor.status === 403, potByEditor.body.error);
+
+    const potSaved = await api(A, 'PUT', potUrl, {
+      label: '', bankName: '카카오뱅크', accountNo: '3333-02-7654321', holderName: '스모크모임',
+    });
+    check('모임통장 등록 200', potSaved.status === 200, potSaved.body.error);
+    check('하이픈은 저장 시점에 제거된다', potSaved.body.pot?.accountNo === '3333027654321',
+      String(potSaved.body.pot?.accountNo));
+    check('통장 이름을 비우면 "모임통장" 으로 채운다', potSaved.body.pot?.label === '모임통장',
+      String(potSaved.body.pot?.label));
+
+    /**
+     * **모임통장 계좌번호는 멤버 전원이 본다.** 개인 계좌(`/api/me/payout`)와 다른
+     * 판단인데, 모임통장은 그 모임의 공동 계좌라서 회비를 내려면 알아야 한다 —
+     * 총무가 매번 알려주는 것을 대신하는 게 이 기능이다.
+     */
+    const potRead = await api(B, 'GET', potUrl);
+    check('모임통장은 멤버 전원이 계좌번호까지 본다 (공동 계좌)',
+      potRead.status === 200 && potRead.body.pot?.accountNo === '3333027654321',
+      String(potRead.body.pot?.accountNo));
+    // 멤버가 아닌 사람에게는 여행의 존재부터 알려주지 않는다 (B 는 모임의 멤버가 아니다)
+    if (drinkTripId) {
+      const potNotMine = await api(B, 'GET', `/api/trips/${drinkTripId}/pot`);
+      check('멤버 아닌 여행의 모임통장은 404 (403 아님)', potNotMine.status === 404,
+        `status=${potNotMine.status}`);
+    }
+
+    /* ── 생성 ── */
+    // C 는 일부러 대상에서 뺀다 — 아래 "계좌 가리기" 검사가 그 사람으로 본다
+    const d1 = await api(A, 'POST', duesUrl, {
+      title: '숙소비 회비',
+      amount: 30_000,
+      dueDate: kstDay(3),
+      memo: '여행 전까지',
+      targetUserIds: [owner.id, b.id],
+      account: { source: 'pot' },
+    });
+    check('모임통장으로 회비 생성 201', d1.status === 201, d1.body.error);
+    check('수령 계좌가 모임통장 스냅샷으로 들어간다',
+      d1.body.account?.source === 'pot' && d1.body.account?.accountNo === '3333027654321',
+      JSON.stringify(d1.body.account));
+    check('목표 금액 = 1인 금액 × 대상자 수', d1.body.progress?.target === 60_000,
+      `target=${d1.body.progress?.target}`);
+    check('만든 직후 모인 돈은 0', d1.body.progress?.collected === 0 && d1.body.progress?.paidCount === 0,
+      JSON.stringify(d1.body.progress));
+    const d1Id = d1.body.id;
+
+    const byEditor = await api(B, 'POST', duesUrl, {
+      title: '편집자가 만든 회비', amount: 1_000,
+      targetUserIds: [b.id], account: { source: 'pot' },
+    });
+    check('비총무의 회비 생성은 403', byEditor.status === 403, byEditor.body.error);
+
+    const notMemberTarget = await api(A, 'POST', duesUrl, {
+      title: '남을 대상자로', amount: 1_000,
+      targetUserIds: [NO_UUID], account: { source: 'pot' },
+    });
+    check('이 여행의 멤버가 아닌 대상자는 400', notMemberTarget.status === 400,
+      notMemberTarget.body.error);
+
+    /* ── 계좌 가리기 ── */
+    /**
+     * 대상이 아닌 멤버에게 계좌번호를 실어 보낼 이유가 없다 — 보낼 돈이 없는 사람이다.
+     * 은행명·예금주는 남긴다: 그것만으로는 송금할 수 없고, 목록에서 "어디로 걷는
+     * 회비인지" 는 알아야 한다.
+     */
+    const asC = await api(C, 'GET', duesUrl);
+    check('대상자가 아니면 계좌번호가 비어 있다',
+      asC.status === 200 && findDues(asC.body, d1Id)?.account.accountNo === null,
+      String(findDues(asC.body, d1Id)?.account.accountNo));
+    check('  └ 은행명·예금주는 보인다', findDues(asC.body, d1Id)?.account.bankName === '카카오뱅크');
+    check('  └ 대상이 아니면 mine 은 null', findDues(asC.body, d1Id)?.mine === null);
+    const asB = await api(B, 'GET', duesUrl);
+    check('대상자에게는 계좌번호가 내려온다',
+      findDues(asB.body, d1Id)?.account.accountNo === '3333027654321',
+      String(findDues(asB.body, d1Id)?.account.accountNo));
+    check('  └ 내 몫이 mine 으로 따로 온다', findDues(asB.body, d1Id)?.mine?.amount === 30_000,
+      JSON.stringify(findDues(asB.body, d1Id)?.mine));
+
+    /* ── 납부 상태 ── */
+    const sent = await api(B, 'PATCH', memberUrl(d1Id, b.id), { status: 'sent' });
+    check('본인이 "보냈어요" 표시 200', sent.status === 200, sent.body.error);
+    /**
+     * **이 검사가 "자동 입금 확인을 하지 않는다" 는 보증이다.** 토스는 이체 결과를
+     * 알려주지 않으므로 "보냈어요" 는 확인 대기(pending)일 뿐이고 모인 돈이 아니다.
+     */
+    check('★ "보냈어요" 는 모인 돈에 더하지 않는다 (자동 입금 확인 없음)',
+      sent.body.progress?.collected === 0 && sent.body.progress?.pending === 30_000,
+      `collected=${sent.body.progress?.collected} pending=${sent.body.progress?.pending}`);
+    check('  └ 확인 대기 인원으로 잡힌다',
+      sent.body.progress?.sentCount === 1 && sent.body.progress?.paidCount === 0);
+
+    const selfPaid = await api(B, 'PATCH', memberUrl(d1Id, b.id), { status: 'paid' });
+    check('★ 본인은 자기 입금을 확인할 수 없다 403', selfPaid.status === 403, selfPaid.body.error);
+
+    const otherPerson = await api(B, 'PATCH', memberUrl(d1Id, owner.id), { status: 'sent' });
+    check('남의 납부 상태는 바꿀 수 없다 403', otherPerson.status === 403, otherPerson.body.error);
+
+    const notTarget = await api(A, 'PATCH', memberUrl(d1Id, c.id), { status: 'paid' });
+    check('대상자가 아닌 사람을 지정하면 404', notTarget.status === 404, notTarget.body.error);
+
+    const confirmed = await api(A, 'PATCH', memberUrl(d1Id, b.id), {
+      status: 'paid', note: '현금으로 받음',
+    });
+    check('총무의 입금 확인 200', confirmed.status === 200, confirmed.body.error);
+    check('  └ 모인 돈·납부 인원이 늘고 확인 대기가 빈다',
+      confirmed.body.progress?.collected === 30_000 && confirmed.body.progress?.paidCount === 1
+        && confirmed.body.progress?.pending === 0,
+      JSON.stringify(confirmed.body.progress));
+    check('  └ 미납 잔액은 목표 − 모임', confirmed.body.progress?.outstanding === 30_000,
+      `outstanding=${confirmed.body.progress?.outstanding}`);
+
+    const [paidRow] = await sql`
+      SELECT status, confirmed_by, note,
+             sent_at IS NOT NULL AS sent, paid_at IS NOT NULL AS paid
+        FROM dues_members WHERE dues_id = ${d1Id} AND user_id = ${b.id}`;
+    check('  └ 누가 확인했는지 남는다 ("내가 안 눌렀는데" 를 가릴 수 있어야 한다)',
+      paidRow?.confirmed_by === owner.id && paidRow.paid === true && paidRow.sent === true,
+      `confirmed_by=${paidRow?.confirmed_by} note=${paidRow?.note}`);
+
+    const reverted = await api(A, 'PATCH', memberUrl(d1Id, b.id), { status: 'unpaid' });
+    check('총무가 미납으로 되돌리면 모인 돈도 원복',
+      reverted.status === 200 && reverted.body.progress?.collected === 0,
+      `collected=${reverted.body.progress?.collected}`);
+    // 상태와 시각은 한 몸이다 — 한쪽만 바뀌면 DB CHECK 에 걸려 500 이 된다
+    const [cleanRow] = await sql`
+      SELECT sent_at, paid_at, confirmed_by FROM dues_members
+       WHERE dues_id = ${d1Id} AND user_id = ${b.id}`;
+    check('  └ 되돌리면 보낸·확인 시각을 함께 비운다',
+      cleanRow?.sent_at === null && cleanRow.paid_at === null && cleanRow.confirmed_by === null,
+      JSON.stringify(cleanRow));
+
+    /**
+     * **회비는 지출 정산을 움직이지 않는다.** 운영자 결정대로 모임통장을 정산 엔진에
+     * 넣지 않았다 — 넣으면 `minimalTransfers` 가 차액을 최대 채권자에게 몰아넣어
+     * 조용히 금액이 왜곡된다. 그래서 "회비를 걷어도 정산 금액은 그대로" 를 못 박는다.
+     */
+    const settleWithDues = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
+    check('회비가 있어도 정산 순잔액 총합은 0 (두 장부는 섞이지 않는다)',
+      settleWithDues.status === 200
+        && settleWithDues.body.members.reduce((s, m) => s + m.net, 0) === 0,
+      settleWithDues.body.error);
+
+    /* ── 보기 권한 (함정 3) ── */
+    /**
+     * `requireMember(id, 'editor')` 를 걸면 **보기 권한만 있는 납부 대상자가 자기
+     * 납부를 표시할 수 없다.** 그래서 라우트는 멤버인지만 보고 `canTransition` 이
+     * 판정한다 — 정산의 "보냈어요/받았어요" 와 같은 모양이다.
+     */
+    const d2 = await api(A, 'POST', duesUrl, {
+      title: '보기 권한 회비', amount: 5_000,
+      targetUserIds: [c.id], account: { source: 'pot' },
+    });
+    check('회비 생성 (보기 권한 검사용) 201', d2.status === 201, d2.body.error);
+    await api(A, 'PATCH', `/api/trips/${tripId}/members/${c.id}`, { role: 'viewer' });
+    const viewerSent = await api(C, 'PATCH', memberUrl(d2.body.id, c.id), { status: 'sent' });
+    check('★ 보기 권한만 있어도 내 납부는 표시할 수 있다', viewerSent.status === 200,
+      viewerSent.body.error);
+    const viewerCreate = await api(C, 'POST', duesUrl, {
+      title: '보기 권한이 만든 회비', amount: 1_000,
+      targetUserIds: [c.id], account: { source: 'pot' },
+    });
+    check('  └ 그래도 회비를 만들 수는 없다 403', viewerCreate.status === 403, viewerCreate.body.error);
+    await api(A, 'PATCH', `/api/trips/${tripId}/members/${c.id}`, { role: 'editor' });
+
+    /* ── 수정 ── */
+    // d1 은 위에서 전원 미납으로 되돌아갔다 → 금액을 고칠 수 있다
+    const amountUp = await api(A, 'PATCH', `${duesUrl}/${d1Id}`, { amount: 40_000 });
+    check('아무도 안 냈으면 금액 수정 200', amountUp.status === 200, amountUp.body.error);
+    check('  └ 대상자 전원의 배정 금액이 갱신된다',
+      amountUp.body.progress?.target === 80_000
+        && amountUp.body.members?.every((m) => m.amount === 40_000),
+      `target=${amountUp.body.progress?.target}`);
+
+    await api(B, 'PATCH', memberUrl(d1Id, b.id), { status: 'sent' });
+    const amountBlocked = await api(A, 'PATCH', `${duesUrl}/${d1Id}`, { amount: 50_000 });
+    check('★ 누군가 보낸 뒤에는 금액 수정 409', amountBlocked.status === 409, amountBlocked.body.error);
+    const [kept] = await sql`SELECT amount FROM dues WHERE id = ${d1Id}`;
+    check('  └ 거부된 요청은 금액을 바꾸지 않는다', Number(kept.amount) === 40_000,
+      `amount=${kept.amount}`);
+    const targetsBlocked = await api(A, 'PATCH', `${duesUrl}/${d1Id}`, {
+      targetUserIds: [owner.id],
+    });
+    check('  └ 대상자 변경도 409 (낸 기록이 사라진다)', targetsBlocked.status === 409,
+      targetsBlocked.body.error);
+
+    // 제목·마감일·메모는 돈의 흐름을 바꾸지 않는다 → 납부가 있어도 고칠 수 있다
+    const textOk = await api(A, 'PATCH', `${duesUrl}/${d1Id}`, {
+      title: '숙소비 회비 (수정)', dueDate: null,
+    });
+    check('제목·마감일은 납부가 있어도 200',
+      textOk.status === 200 && textOk.body.title === '숙소비 회비 (수정)' && textOk.body.dueDate === null,
+      textOk.body.error);
+
+    const emptyPatch = await api(A, 'PATCH', `${duesUrl}/${d1Id}`, {});
+    check('빈 PATCH 는 500 이 아니라 400', emptyPatch.status === 400, `status=${emptyPatch.status}`);
+    /**
+     * **입력 오류가 500 이 되지 않는지** 본다. 이 라우트는 본문을 먼저 읽어 분기하므로
+     * `parseBody` 를 쓸 수 없고, `schema.parse()` 를 직접 부르면 `ZodError` 가 그대로
+     * 올라가 500 이 된다(`toResponse` 가 모르는 타입이다). `parseValue` 가 그걸 막는다.
+     */
+    const badAmount = await api(A, 'PATCH', `${duesUrl}/${d1Id}`, { amount: -1 });
+    check('음수 금액은 500 이 아니라 400 (parseValue)', badAmount.status === 400,
+      `status=${badAmount.status}`);
+    const badDate = await api(A, 'PATCH', `${duesUrl}/${d1Id}`, { dueDate: '2026/12/20' });
+    check('잘못된 날짜 형식도 400', badDate.status === 400, `status=${badDate.status}`);
+
+    /* ── 종료 / 재개 / 삭제 ── */
+    const closed = await api(A, 'PATCH', `${duesUrl}/${d1Id}`, { status: 'closed' });
+    check('회비 종료 200', closed.status === 200 && closed.body.status === 'closed', closed.body.error);
+    const afterClose = await api(A, 'PATCH', memberUrl(d1Id, b.id), { status: 'paid' });
+    check('  └ 종료된 회비는 총무도 상태를 바꿀 수 없다 409', afterClose.status === 409,
+      afterClose.body.error);
+    const closeTwice = await api(A, 'PATCH', `${duesUrl}/${d1Id}`, { status: 'closed' });
+    check('  └ 이미 종료된 회비 재종료는 409', closeTwice.status === 409, closeTwice.body.error);
+
+    const reopened = await api(A, 'PATCH', `${duesUrl}/${d1Id}`, { status: 'open' });
+    check('다시 열기 200', reopened.status === 200 && reopened.body.status === 'open',
+      reopened.body.error);
+    // 상태와 종료 시각은 한 몸이다 (`dues_closed_pair_chk`)
+    const [pair] = await sql`SELECT status, closed_at FROM dues WHERE id = ${d1Id}`;
+    check('  └ 상태와 종료 시각이 함께 되돌아간다',
+      pair?.status === 'open' && pair.closed_at === null, JSON.stringify(pair));
+
+    const delByEditor = await api(B, 'DELETE', `${duesUrl}/${d1Id}`);
+    check('비총무의 회비 삭제는 403', delByEditor.status === 403, delByEditor.body.error);
+    const del = await api(A, 'DELETE', `${duesUrl}/${d1Id}`);
+    check('회비 삭제 200', del.status === 200, del.body.error);
+    const afterDel = await api(A, 'GET', duesUrl);
+    check('  └ 목록에서 사라진다', findDues(afterDel.body, d1Id) === undefined);
+    const restoredDues = await api(A, 'POST', `${duesUrl}/${d1Id}/restore`);
+    check('되돌리기 200', restoredDues.status === 200, restoredDues.body.error);
+    const afterRestore = await api(A, 'GET', duesUrl);
+    check('  └ 목록으로 돌아온다 (납부 기록까지)',
+      findDues(afterRestore.body, d1Id)?.title === '숙소비 회비 (수정)'
+        && findDues(afterRestore.body, d1Id)?.progress.sentCount === 1,
+      JSON.stringify(findDues(afterRestore.body, d1Id)?.progress));
+
+    /* ── 수령 계좌 세 경로 ── */
+    const custom = await api(A, 'POST', duesUrl, {
+      title: '전용 계좌 회비', amount: 7_000, targetUserIds: [owner.id],
+      account: {
+        source: 'custom', bankName: '신한', accountNo: '110-123-456789', holderName: '스모크총무',
+      },
+    });
+    check('직접 입력(custom) 계좌로 생성 201', custom.status === 201, custom.body.error);
+    check('  └ 계좌번호는 숫자만 저장된다', custom.body.account?.accountNo === '110123456789',
+      String(custom.body.account?.accountNo));
+
+    // 6-1 에서 계좌를 지웠는지와 무관하게 같은 결과가 나오도록 먼저 비운다
+    await api(A, 'PATCH', '/api/me/payout', { bankName: null, accountNo: null });
+    const memberNoAccount = await api(A, 'POST', duesUrl, {
+      title: '계좌 없는 수령자', amount: 1_000, targetUserIds: [b.id],
+      account: { source: 'member', userId: owner.id },
+    });
+    check('계좌 미등록 멤버를 수령자로 지정하면 400', memberNoAccount.status === 400,
+      memberNoAccount.body.error);
+
+    await api(A, 'PATCH', '/api/me/payout', { bankName: '토스뱅크', accountNo: '1000-9999-8888' });
+    const memberDues = await api(A, 'POST', duesUrl, {
+      title: '총무 계좌 회비', amount: 3_000, targetUserIds: [b.id],
+      account: { source: 'member', userId: owner.id },
+    });
+    check('멤버 계좌(member)로 생성 201', memberDues.status === 201, memberDues.body.error);
+    check('  └ 누구 계좌인지 남는다', memberDues.body.account?.payeeUserId === owner.id,
+      String(memberDues.body.account?.payeeUserId));
+    check('  └ 예금주는 여행 내 표시명을 쓴다 (계정 닉네임이 아니다)',
+      memberDues.body.account?.holderName === '스모크A',
+      String(memberDues.body.account?.holderName));
+
+    /**
+     * **스냅샷이라는 것을 여기서 못 박는다.** 참조만 두면 총무가 나중에 개인 계좌를
+     * 바꿀 때 이미 끝난 회비의 "어디로 보냈는지" 가 조용히 달라진다 — 그건 기록이
+     * 아니라 거짓이 된다.
+     */
+    await api(A, 'PATCH', '/api/me/payout', { bankName: '국민', accountNo: '1234-5678-9012' });
+    const afterPayoutChange = await api(A, 'GET', duesUrl);
+    check('★ 개인 계좌를 바꿔도 이미 만든 회비의 수령 계좌는 그대로 (스냅샷)',
+      findDues(afterPayoutChange.body, memberDues.body.id)?.account.accountNo === '100099998888',
+      String(findDues(afterPayoutChange.body, memberDues.body.id)?.account.accountNo));
+    // 앞 섹션이 남긴 상태로 되돌린다 — 뒤의 화면 검사가 계좌 미등록을 가정한다
+    await api(A, 'PATCH', '/api/me/payout', { bankName: null, accountNo: null });
+
+    /* ── 모임통장 수정 / 삭제 ── */
+    const potUpdated = await api(A, 'PUT', potUrl, {
+      label: '산악회 통장', bankName: '카카오뱅크', accountNo: '3333-02-1111111',
+      holderName: '스모크산악회',
+    });
+    check('모임통장은 여행당 하나 — 다시 저장하면 덮어쓴다',
+      potUpdated.status === 200 && potUpdated.body.pot?.accountNo === '3333021111111'
+        && potUpdated.body.pot?.label === '산악회 통장',
+      potUpdated.body.error);
+    const [potCount] = await sql`SELECT count(*)::int n FROM trip_pots WHERE trip_id = ${tripId}`;
+    check('  └ 행이 둘로 늘지 않는다', potCount.n === 1, `${potCount.n}건`);
+    const afterPotEdit = await api(A, 'GET', duesUrl);
+    check('★ 모임통장을 바꿔도 이미 만든 회비의 수령 계좌는 그대로 (스냅샷)',
+      findDues(afterPotEdit.body, d1Id)?.account.accountNo === '3333027654321',
+      String(findDues(afterPotEdit.body, d1Id)?.account.accountNo));
+
+    const potDeleted = await api(A, 'DELETE', potUrl);
+    check('모임통장 삭제 200', potDeleted.status === 200 && potDeleted.body.pot === null,
+      potDeleted.body.error);
+    const afterPotDelete = await api(A, 'GET', duesUrl);
+    check('  └ 지워도 이미 만든 회비는 영향받지 않는다',
+      findDues(afterPotDelete.body, d1Id)?.account.accountNo === '3333027654321');
+    // 다시 등록해 둔다 — 정리 검사가 `trip_pots` 의 CASCADE 를 실제로 확인하게 한다
+    await api(A, 'PUT', potUrl, {
+      label: '산악회 통장', bankName: '카카오뱅크', accountNo: '3333-02-1111111',
+      holderName: '스모크산악회',
+    });
+
+    /* ── 화면 렌더 ── */
+    const settlePage = await page(A, `/t/${tripId}/settle`);
+    check('정산 화면에 회비 섹션이 렌더된다',
+      settlePage.status === 200 && !settlePage.crashed && settlePage.html.includes('회비 모으기'),
+      settlePage.status !== 200 ? `status=${settlePage.status}` : settlePage.crashed ? '서버 예외' : '');
+    check('  └ 납부 현황이 함께 그려진다', settlePage.html.includes('납부'));
+    const participantPage = await page(B, `/t/${tripId}/settle`);
+    check('참여자 화면에도 내 회비가 보인다',
+      participantPage.status === 200 && !participantPage.crashed
+        && participantPage.html.includes('회비 모으기'),
+      `status=${participantPage.status}`);
+
+    /**
+     * **지출이 0원이어도 회비 섹션이 보여야 한다.** 정산 화면은 지출이 없으면
+     * 나머지를 전부 숨기는데, 회비는 지출과 무관하게 걷는다(모임은 지출 0인 상태에서
+     * 먼저 회비를 걷는 경우가 흔하다). 그 분기 안에 넣으면 정작 필요한 순간에
+     * 입구가 사라진다 — 그래서 `summary.total === 0` 분기 **밖**에 뒀다.
+     */
+    const bare = await api(A, 'POST', '/api/trips', {
+      kind: 'drink', name: '스모크 회비만', startDate: TRIP_START, displayName: '스모크A',
+    });
+    if (bare.status === 201) {
+      extraTripIds.push(bare.body.id);
+      const barePage = await page(A, `/t/${bare.body.id}/settle`);
+      check('★ 지출이 0원인 모임에서도 회비 섹션이 보인다',
+        barePage.status === 200 && !barePage.crashed
+          && barePage.html.includes('회비 모으기')
+          && barePage.html.includes('지출을 입력하면'),
+        barePage.status !== 200 ? `status=${barePage.status}` : '',
+      );
+    } else {
+      bad('지출 0원 모임 생성', `status=${bare.status}`);
+    }
+  }
+
   console.log('\n── 12. 오프라인 큐 멱등성 / PWA / 장소 검색');
   // 같은 clientRequestId 로 두 번 보내면 지출이 두 배가 되어서는 안 된다 (오프라인 재시도)
   const reqId = '11111111-2222-4333-8444-555555555555';
@@ -1365,9 +1749,8 @@ try {
 
   // 예보 범위 안으로 날짜를 옮겨 **실제 데이터가 들어오는 경로**를 본다.
   // 위 검사만으로는 "항상 빈 배열" 이어도 통과하기 때문이다.
-  // Intl 은 쓰지 않는다 — NAS 의 Node 18 은 small-icu 라 en-CA 가 'YYYY-MM-DD' 로 나오지 않는다
-  const kstDay = (offsetDays) =>
-    new Date(Date.now() + 9 * 60 * 60_000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
+  // (`kstDay` 는 맨 위의 것을 쓴다 — 여기서 같은 이름으로 다시 선언하면 그 선언이
+  //  이 블록 전체를 가려, **앞쪽 섹션에서 부른 호출이 TDZ 로 죽는다.** 실제로 죽었다)
   const soon = await api(A, 'PATCH', `/api/trips/${tripId}`, {
     startDate: kstDay(1),
     endDate: kstDay(3),
@@ -2715,6 +3098,9 @@ try {
       (SELECT count(*) FROM bookings        WHERE trip_id = ${scope})::int bookings,
       (SELECT count(*) FROM links           WHERE trip_id = ${scope})::int links,
       (SELECT count(*) FROM drink_sessions  WHERE trip_id = ${scope})::int drinks,
+      -- 회비·모임통장 (0016). 계좌번호가 들어 있으므로 남으면 안 된다
+      (SELECT count(*) FROM dues            WHERE trip_id = ${scope})::int dues,
+      (SELECT count(*) FROM trip_pots       WHERE trip_id = ${scope})::int pots,
       (SELECT count(*) FROM audit_log       WHERE trip_id = ${scope})::int audits,
       (SELECT count(*) FROM push_subscriptions p
          WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p.user_id))::int orphan_push,
@@ -2745,10 +3131,17 @@ try {
       (SELECT count(*) FROM expense_shares s
         WHERE NOT EXISTS (SELECT 1 FROM expenses e WHERE e.id = s.expense_id))::int shares,
       (SELECT count(*) FROM trip_members m
-        WHERE NOT EXISTS (SELECT 1 FROM trips t WHERE t.id = m.trip_id))::int members`;
+        WHERE NOT EXISTS (SELECT 1 FROM trips t WHERE t.id = m.trip_id))::int members,
+      -- 회비 쪽은 CASCADE 가 두 단(trips → dues → dues_members) 이어서 따로 본다
+      (SELECT count(*) FROM dues d
+        WHERE NOT EXISTS (SELECT 1 FROM trips t WHERE t.id = d.trip_id))::int dues,
+      (SELECT count(*) FROM dues_members m
+        WHERE NOT EXISTS (SELECT 1 FROM dues d WHERE d.id = m.dues_id))::int dues_members,
+      (SELECT count(*) FROM trip_pots p
+        WHERE NOT EXISTS (SELECT 1 FROM trips t WHERE t.id = p.trip_id))::int pots`;
   check(
-    '고아 행 없음 (분담·멤버)',
-    orphans.shares === 0 && orphans.members === 0,
+    '고아 행 없음 (분담·멤버·회비)',
+    Object.values(orphans).every((v) => v === 0),
     JSON.stringify(orphans),
   );
 

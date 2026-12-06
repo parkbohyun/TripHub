@@ -642,6 +642,196 @@ await scenario(async (tx) => {
     VALUES (${uid}, 'r9@example.com', ${hash64('ce')}, now() + interval '1 hour', NULL)`);
 });
 
+console.log('\n── 2-8. 모임통장 · 회비 모으기 (0016)');
+
+/** 회비 한 건을 만든다 (수령 계좌는 전용 입력 모양) */
+const insertDues = (tx, tripId, userId, over = {}) => {
+  const v = {
+    title: '8월 회비',
+    amount: 30000,
+    account_source: 'custom',
+    payee_user_id: null,
+    bank_name: '카카오뱅크',
+    account_no: '3333011234567',
+    holder_name: '모임통장',
+    status: 'open',
+    closed_at: null,
+    ...over,
+  };
+  return tx`
+    INSERT INTO dues (trip_id, title, amount, account_source, payee_user_id,
+                      bank_name, account_no, holder_name, status, closed_at, created_by)
+    VALUES (${tripId}, ${v.title}, ${v.amount}, ${v.account_source}, ${v.payee_user_id},
+            ${v.bank_name}, ${v.account_no}, ${v.holder_name}, ${v.status}, ${v.closed_at}, ${userId})
+    RETURNING id`;
+};
+
+await scenario(async (tx, ids) => {
+  await expectPass('모임통장 등록', () => tx`
+    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
+    VALUES (${ids.tripId}, '카카오뱅크', '3333011234567', '산악회', ${ids.a})`);
+});
+await scenario(async (tx, ids) => {
+  // 계좌번호는 **숫자만** 저장한다 — 읽는 쪽에서 다듬지 않기 위한 불변식
+  await expectReject('모임통장 계좌번호에 하이픈 거부', () => tx`
+    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
+    VALUES (${ids.tripId}, '카카오뱅크', '3333-01-1234567', '산악회', ${ids.a})`);
+});
+await scenario(async (tx, ids) => {
+  await expectReject('모임통장 예금주 빈 값 거부', () => tx`
+    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
+    VALUES (${ids.tripId}, '카카오뱅크', '3333011234567', '', ${ids.a})`);
+});
+await scenario(async (tx, ids) => {
+  await tx`
+    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
+    VALUES (${ids.tripId}, '카카오뱅크', '3333011234567', '산악회', ${ids.a})`;
+  /**
+   * **여행당 하나.** 두 개가 생길 수 있으면 "이 여행의 모임통장" 을 찾을 때마다
+   * 선택 기준이 필요해진다 (기본키가 `trip_id` 인 이유).
+   */
+  await expectReject('모임통장 두 개 거부', () => tx`
+    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
+    VALUES (${ids.tripId}, '토스뱅크', '1000123456', '산악회2', ${ids.a})`);
+});
+
+await scenario(async (tx, ids) => {
+  await expectPass('회비 생성', () => insertDues(tx, ids.tripId, ids.a));
+});
+await scenario(async (tx, ids) => {
+  await expectReject('회비 금액 0 이하 거부', () =>
+    insertDues(tx, ids.tripId, ids.a, { amount: 0 }));
+});
+await scenario(async (tx, ids) => {
+  await expectReject('회비 수령 출처 이상값 거부', () =>
+    insertDues(tx, ids.tripId, ids.a, { account_source: 'bitcoin' }));
+});
+await scenario(async (tx, ids) => {
+  /**
+   * `member` 면 누구 계좌인지 반드시 있어야 한다 — 없으면 "개인 계좌로 받는데
+   * 누구인지 모르는" 행이 남는다.
+   */
+  await expectReject('member 출처인데 대상자 없으면 거부', () =>
+    insertDues(tx, ids.tripId, ids.a, { account_source: 'member', payee_user_id: null }));
+});
+await scenario(async (tx, ids) => {
+  await expectReject('pot 출처인데 대상자가 있으면 거부', () =>
+    insertDues(tx, ids.tripId, ids.a, { account_source: 'pot', payee_user_id: ids.a }));
+});
+await scenario(async (tx, ids) => {
+  await expectPass('member 출처 + 대상자 허용', () =>
+    insertDues(tx, ids.tripId, ids.a, { account_source: 'member', payee_user_id: ids.a }));
+});
+await scenario(async (tx, ids) => {
+  /**
+   * 종료 상태와 종료 시각은 **한 몸이다.** 한쪽만 바뀌면 "종료됐는데 언제인지 모르는"
+   * 또는 "시각은 있는데 걷는 중인" 행이 남는다.
+   */
+  await expectReject('종료 상태인데 종료 시각 없으면 거부', () =>
+    insertDues(tx, ids.tripId, ids.a, { status: 'closed', closed_at: null }));
+});
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await expectReject('걷는 중인데 종료 시각이 있으면 거부', () => tx`
+    UPDATE dues SET closed_at = now() WHERE id = ${d.id}`);
+});
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await expectPass('상태와 시각을 함께 바꾸면 종료 허용', () => tx`
+    UPDATE dues SET status = 'closed', closed_at = now() WHERE id = ${d.id}`);
+});
+await scenario(async (tx, ids) => {
+  await expectReject('회비 계좌번호에 하이픈 거부', () =>
+    insertDues(tx, ids.tripId, ids.a, { account_no: '3333-01-1234567' }));
+});
+
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await expectPass('납부 대상자 배정', () => tx`
+    INSERT INTO dues_members (dues_id, user_id, amount) VALUES (${d.id}, ${ids.a}, 30000)`);
+});
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await tx`INSERT INTO dues_members (dues_id, user_id, amount) VALUES (${d.id}, ${ids.a}, 30000)`;
+  // 같은 사람을 두 번 배정하면 목표 금액이 두 배가 된다
+  await expectReject('같은 사람 중복 배정 거부', () => tx`
+    INSERT INTO dues_members (dues_id, user_id, amount) VALUES (${d.id}, ${ids.a}, 30000)`);
+});
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await tx`INSERT INTO dues_members (dues_id, user_id, amount) VALUES (${d.id}, ${ids.a}, 30000)`;
+  /**
+   * `paid` 와 `paid_at` 은 한 몸이다. 시각 없이 완료로 만들면 "언제 확인했는지
+   * 모르는 납부" 가 생기고, 그게 분쟁의 근거가 되어야 하는 값이다.
+   */
+  await expectReject('납부 완료인데 확인 시각 없으면 거부', () => tx`
+    UPDATE dues_members SET status = 'paid' WHERE dues_id = ${d.id} AND user_id = ${ids.a}`);
+});
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await tx`INSERT INTO dues_members (dues_id, user_id, amount) VALUES (${d.id}, ${ids.a}, 30000)`;
+  // 확인된 납부에는 **누가 확인했는지**가 있어야 한다
+  await expectReject('납부 완료인데 확인자 없으면 거부', () => tx`
+    UPDATE dues_members SET status = 'paid', paid_at = now()
+     WHERE dues_id = ${d.id} AND user_id = ${ids.a}`);
+});
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await tx`INSERT INTO dues_members (dues_id, user_id, amount) VALUES (${d.id}, ${ids.a}, 30000)`;
+  await expectPass('상태·시각·확인자를 함께 쓰면 허용', () => tx`
+    UPDATE dues_members SET status = 'paid', paid_at = now(), confirmed_by = ${ids.a}
+     WHERE dues_id = ${d.id} AND user_id = ${ids.a}`);
+});
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await tx`INSERT INTO dues_members (dues_id, user_id, amount) VALUES (${d.id}, ${ids.a}, 30000)`;
+  await expectReject('보냈어요인데 보낸 시각 없으면 거부', () => tx`
+    UPDATE dues_members SET status = 'sent' WHERE dues_id = ${d.id} AND user_id = ${ids.a}`);
+});
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await tx`INSERT INTO dues_members (dues_id, user_id, amount, status, sent_at)
+           VALUES (${d.id}, ${ids.a}, 30000, 'sent', now())`;
+  /**
+   * 미납으로 되돌릴 때 시각을 **함께 비우는 것을 강제한다.** 안 비우면 "미납인데
+   * 보낸 시각이 있는" 행이 남고, 그게 화면에서 어떻게 보일지 아무도 정하지 않았다.
+   */
+  await expectReject('미납으로 되돌리면서 보낸 시각을 남기면 거부', () => tx`
+    UPDATE dues_members SET status = 'unpaid' WHERE dues_id = ${d.id} AND user_id = ${ids.a}`);
+});
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await tx`INSERT INTO dues_members (dues_id, user_id, amount, status, sent_at)
+           VALUES (${d.id}, ${ids.a}, 30000, 'sent', now())`;
+  await expectPass('시각을 함께 비우면 미납 허용', () => tx`
+    UPDATE dues_members SET status = 'unpaid', sent_at = NULL, paid_at = NULL
+     WHERE dues_id = ${d.id} AND user_id = ${ids.a}`);
+});
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await tx`INSERT INTO dues_members (dues_id, user_id, amount) VALUES (${d.id}, ${ids.a}, 30000)`;
+  // 회비를 지우면 배정도 함께 사라진다 (남으면 어느 회비의 납부인지 알 수 없다)
+  await tx`DELETE FROM dues WHERE id = ${d.id}`;
+  const [left] = await tx`SELECT count(*)::int AS n FROM dues_members WHERE dues_id = ${d.id}`;
+  if (left.n === 0) ok('회비 삭제 시 배정도 삭제 (CASCADE)');
+  else bad('회비 삭제 시 배정도 삭제 (CASCADE)', `남은 배정 ${left.n}개`);
+});
+await scenario(async (tx, ids) => {
+  await tx`
+    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
+    VALUES (${ids.tripId}, '카카오뱅크', '3333011234567', '산악회', ${ids.a})`;
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await tx`INSERT INTO dues_members (dues_id, user_id, amount) VALUES (${d.id}, ${ids.a}, 30000)`;
+  // 여행을 지우면 모임통장·회비·배정이 전부 사라진다
+  await tx`DELETE FROM audit_log WHERE trip_id = ${ids.tripId}`;
+  await tx`DELETE FROM trips WHERE id = ${ids.tripId}`;
+  const [p] = await tx`SELECT count(*)::int AS n FROM trip_pots WHERE trip_id = ${ids.tripId}`;
+  const [dd] = await tx`SELECT count(*)::int AS n FROM dues WHERE id = ${d.id}`;
+  const [dm] = await tx`SELECT count(*)::int AS n FROM dues_members WHERE dues_id = ${d.id}`;
+  if (p.n === 0 && dd.n === 0 && dm.n === 0) ok('여행 삭제 시 모임통장·회비 전부 삭제 (CASCADE)');
+  else bad('여행 삭제 시 모임통장·회비 전부 삭제', `pot=${p.n} dues=${dd.n} members=${dm.n}`);
+});
+
 console.log('\n── 3. CHECK 제약');
 await scenario(async (tx, ids) => {
   await expectReject('금액 0 이하 거부', () => insertExpense(tx, ids.tripId, ids.a, 0));

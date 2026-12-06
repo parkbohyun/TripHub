@@ -3,10 +3,10 @@
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useUndoableDelete } from '@/components/snackbar';
+import { PayRow } from '@/components/pay-row';
+import { DuesSection, type DuesRow, type PotView } from './dues-section';
 import { Button, Card, INPUT_CLASS, Money, SectionTitle } from '@/components/ui';
-import { formatAmount } from '@/lib/money';
-import { copy } from '@/lib/share';
-import { accountLabel, isTossSupported, type PayoutAccount, tossSendUrl } from '@/lib/toss';
+import type { PayoutAccount } from '@/lib/toss';
 import { ShareButton } from '../share-button';
 
 interface Member {
@@ -57,6 +57,10 @@ export function SettleBoard({
   accounts,
   myUserId,
   isOwner,
+  dues,
+  pot,
+  today,
+  myAccountRegistered,
 }: {
   tripId: string;
   baseCurrency: string;
@@ -71,6 +75,13 @@ export function SettleBoard({
   accounts: Record<string, PayoutAccount | undefined>;
   myUserId: string;
   isOwner: boolean;
+  /* ── 회비 모으기 (0016) — 지출 정산과 **다른 장부**다 (`repo/dues.ts` 주석) ── */
+  dues: DuesRow[];
+  pot: PotView | null;
+  /** KST 오늘. 마감 안내를 서버와 같은 기준으로 그린다 */
+  today: string;
+  /** 내 송금받을 계좌가 등록돼 있는가 — 회비 수령 방식 안내에 쓴다 */
+  myAccountRegistered: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -121,6 +132,26 @@ export function SettleBoard({
           {roundingUnit > 1 && ` · ${roundingUnit}원 단위로 맞춤`}
         </p>
       </header>
+
+      {/*
+        회비 모으기 — **`summary.total === 0` 분기 밖에 둔다.**
+
+        회비는 지출과 무관하게 걷는다 (모임은 지출이 하나도 없는 상태에서 먼저 회비를
+        걷는 경우가 흔하다). 아래 분기 안에 넣으면 그때 섹션이 사라져서, 정작 필요한
+        순간에 입구가 없어진다.
+      */}
+      <DuesSection
+        tripId={tripId}
+        baseCurrency={baseCurrency}
+        members={members}
+        nameOf={nameOf}
+        myUserId={myUserId}
+        isOwner={isOwner}
+        rows={dues}
+        pot={pot}
+        today={today}
+        myAccountRegistered={myAccountRegistered}
+      />
 
       {summary.total === 0 ? (
         <div className="py-12 text-center">
@@ -723,128 +754,6 @@ function TransferCard({
 }
 
 /* ────────────────────────── 이체 수단 ────────────────────────── */
-
-/**
- * 내가 보낼 돈에 붙는 이체 수단.
- *
- * **토스 링크는 항상 실패할 수 있다.** 스킴(`supertoss://`)은 토스가 공개한 API 가 아니고,
- * PC 에서는 아무 일도 일어나지 않으며, 앱이 없으면 열리지 않는다. 게다가 브라우저는
- * 스킴 실패를 알려주지 않으므로 **감지할 방법이 없다.**
- * → 그래서 계좌 복사를 늘 같이 노출한다. 링크가 죽어도 정산은 굴러간다.
- *
- * **자동으로 "보냈어요" 로 바꾸지 않는다.** 토스는 이체 완료를 우리에게 알려주지 않는다.
- * 앱만 열고 취소했는데 장부에 "보냄"이 남으면 그건 우리가 만들어낸 거짓 기록이다.
- * 돌아왔을 때 **물어보고**, 사용자가 누를 때만 바꾼다.
- */
-function PayRow({
-  toName,
-  account,
-  amount,
-  currency,
-  onMarkSent,
-}: {
-  toName: string;
-  account: PayoutAccount | undefined;
-  amount: number;
-  currency: string;
-  /** 확정된 송금에만 있다. 미확정 계산에는 바꿀 상태가 없다. */
-  onMarkSent?: () => void;
-}) {
-  const [copied, setCopied] = useState(false);
-  const [asked, setAsked] = useState(false);
-  const url = tossSendUrl({ account, amountMinor: amount, currency });
-
-  if (!account) {
-    return (
-      <p className="text-[12px] leading-relaxed text-(--color-ink-soft)">
-        {toName}님이 계좌를 등록하지 않았습니다. 설정 → 송금받을 계좌에 등록하면 여기에
-        [토스로 보내기] 가 생깁니다.
-      </p>
-    );
-  }
-
-  async function onCopy(digits: string) {
-    const result = await copy(digits);
-    if (result === 'copied') {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    }
-  }
-
-  /**
-   * 앱으로 넘어갔다가 **돌아왔을 때만** 물어본다.
-   * PC 처럼 아무 일도 안 일어난 경우에는 화면이 숨겨지지 않으므로 질문도 뜨지 않는다.
-   */
-  function watchReturn() {
-    if (!onMarkSent) return;
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      document.removeEventListener('visibilitychange', onVisible);
-      setAsked(true);
-    };
-    document.addEventListener('visibilitychange', onVisible);
-  }
-
-  return (
-    <div className="space-y-2">
-      <p className="text-[12px] break-all text-(--color-ink-soft)">{accountLabel(account)}</p>
-
-      <div className="flex gap-2">
-        {url ? (
-          // 자바스크립트 이동이 아니라 진짜 링크를 쓴다 — PWA·사파리에서 제스처가 유지된다
-          <a
-            href={url}
-            onClick={watchReturn}
-            className="flex-1 rounded-xl bg-[#3182F6] px-3 py-2.5 text-center text-[13px] font-semibold text-white"
-          >
-            토스로 {formatAmount(amount, currency)}원 보내기
-          </a>
-        ) : null}
-        <Button
-          onClick={() => void onCopy(account.accountNo)}
-          // 복사됐다는 신호를 버튼 자리에서 준다 — 토스를 쓰지 않는 사람의 주 경로다
-          state={copied ? 'success' : 'idle'}
-          className={`py-2.5 text-[13px] ${url ? '' : 'flex-1'}`}
-        >
-          {copied ? '복사됨 ✓' : '계좌 복사'}
-        </Button>
-      </div>
-
-      {!isTossSupported(currency) && (
-        <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
-          토스 송금 링크는 원화만 지원합니다. 계좌를 복사해 은행 앱에서 보내 주세요.
-        </p>
-      )}
-
-      {asked && onMarkSent && (
-        <div className="rounded-xl bg-(--color-muted) px-3 py-2.5">
-          <p className="pb-2 text-[12px]">
-            {toName}님에게 {formatAmount(amount, currency)}원을 보내셨어요?
-          </p>
-          <div className="flex gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setAsked(false);
-                onMarkSent();
-              }}
-              className="flex-1 text-[12px]"
-            >
-              보냈어요로 표시
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setAsked(false)} className="text-[12px]">
-              아직요
-            </Button>
-          </div>
-          <p className="pt-1.5 text-[11px] leading-relaxed text-(--color-ink-soft)">
-            토스는 이체 결과를 알려주지 않아서 직접 확인해야 합니다.
-          </p>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function ActionButton({
   children,

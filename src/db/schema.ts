@@ -513,6 +513,119 @@ export const pushSubscriptions = pgTable(
   (t) => [index('push_subscriptions_user_idx').on(t.userId)],
 );
 
+/* ────────────────────────── 모임통장 · 회비 모으기 (0016) ───────────────────────── */
+
+/**
+ * 모임통장 — **여행당 하나.**
+ *
+ * `trip_id` 가 기본키다. 별도 `id` 를 두면 "이 여행의 모임통장" 을 찾을 때마다
+ * 선택 기준이 필요해지고, 두 개가 생길 수 있는 모양이 된다.
+ *
+ * `users.bankName`/`accountNo`(개인 계좌)와 **따로 둔다** — 그건 계정에 딸린 값이고
+ * 이건 여행에 딸린 값이다. 여행이 지워지면 함께 사라진다.
+ */
+export const tripPots = pgTable('trip_pots', {
+  tripId: uuid('trip_id')
+    .primaryKey()
+    .references(() => trips.id, { onDelete: 'cascade' }),
+  /** 화면에 쓰는 이름 (예: "○○산악회 통장") */
+  label: text('label').notNull().default('모임통장'),
+  bankName: text('bank_name').notNull(),
+  /** **숫자만** 저장한다 (`users.accountNo` 와 같은 규칙) */
+  accountNo: text('account_no').notNull(),
+  /**
+   * 예금주. 개인 계좌는 등록한 사람이 곧 예금주지만 모임통장은 통장 이름이 사람
+   * 이름과 다를 수 있다 — 보내는 사람이 토스에서 보는 이름과 다르면 거기서 멈춘다.
+   */
+  holderName: text('holder_name').notNull(),
+  createdBy: uuid('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * 회비 모으기 (0016).
+ *
+ * **지출 정산과 다른 장부다.** 지출 정산은 실제 지출에서 금액을 계산하고 받는 쪽이
+ * 반드시 사람이다. 회비는 총무가 금액을 정하고 모임통장도 받는 쪽이 될 수 있다.
+ * 그래서 `summarize()`·`settlements` 를 건드리지 않는다 (근거는 `0016` 주석).
+ *
+ * 수령 계좌를 **스냅샷**한다 — 참조로만 두면 총무가 나중에 계좌를 바꿀 때
+ * "이미 끝난 회비를 어디로 보냈는지" 가 조용히 달라진다.
+ */
+export const dues = pgTable(
+  'dues',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    /** 생성 시점의 1인당 금액. 사람별 금액은 `duesMembers.amount` 가 따로 들고 있다 */
+    amount: money('amount').notNull(),
+    /** 납부 마감일 (선택) — 마감 없이 걷는 회비가 실제로 있다 */
+    dueDate: date('due_date'),
+    /** `pot` 모임통장 · `member` 멤버 개인 계좌 · `custom` 이 회비 전용 직접 입력 */
+    accountSource: text('account_source').notNull(),
+    /** `member` 일 때 누구 계좌인지 (표시용). 다른 경우 NULL */
+    payeeUserId: uuid('payee_user_id').references(() => users.id),
+    bankName: text('bank_name').notNull(),
+    accountNo: text('account_no').notNull(),
+    holderName: text('holder_name').notNull(),
+    memo: text('memo'),
+    /** `open` 걷는 중 · `closed` 종료 */
+    status: text('status').notNull().default('open'),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('dues_alive_idx')
+      .on(t.tripId, t.createdAt.desc())
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
+);
+
+/**
+ * 납부 대상자별 상태.
+ *
+ * **금액을 사람별로 들고 있다.** `dues.amount` 하나로 계산하면 총무가 금액을 고치는
+ * 순간 이미 낸 사람의 납부 금액까지 바뀐다 — 3만원을 내고 확인까지 받은 사람이
+ * "5만원 중 3만원" 으로 보이게 된다.
+ *
+ * 상태는 `settlements` 와 **같은 규칙**이다: `unpaid` → `sent`(참여자 표시) →
+ * `paid`(총무 확인). 토스가 이체 결과를 알려주지 않으므로 **`sent` 는 납부로 세지
+ * 않는다** — 모인 금액은 `paid` 만 더한다.
+ */
+export const duesMembers = pgTable(
+  'dues_members',
+  {
+    duesId: uuid('dues_id')
+      .notNull()
+      .references(() => dues.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    /** 배정 시점의 금액 */
+    amount: money('amount').notNull(),
+    status: text('status').notNull().default('unpaid'),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    /** 누가 확인했는지 — "내가 안 눌렀는데" 를 가릴 수 있어야 한다 */
+    confirmedBy: uuid('confirmed_by').references(() => users.id),
+    note: text('note'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.duesId, t.userId] }),
+    index('dues_members_user_idx').on(t.userId),
+  ],
+);
+
 /**
  * 메일 확인 토큰 (0014).
  *

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DUES_MAX_TARGETS, DUES_MEMO_MAX, DUES_TITLE_MAX } from './dues';
 import { MAX_LENGTH as PASSWORD_MAX, MIN_LENGTH as PASSWORD_MIN } from './password-strength';
 import { OPTIONAL_TAB_KEYS } from './trip-tabs';
 
@@ -285,6 +286,86 @@ export const passwordResetConfirmSchema = z.object({
   password,
 });
 
+/* ── 모임통장 · 회비 모으기 (0016) ── */
+
+/** 계좌번호는 **숫자만** 저장한다. 사람은 하이픈을 넣으므로 받을 때 걷어낸다. */
+const accountNo = z
+  .string()
+  .trim()
+  .transform((v) => v.replace(/\D/g, ''))
+  .refine((v) => /^\d{6,20}$/.test(v), '계좌번호는 숫자 6~20자리여야 합니다');
+
+const bankName = z.string().trim().min(1, '은행을 선택해 주세요').max(20);
+const holderName = z.string().trim().min(1, '예금주를 입력해 주세요').max(30);
+
+/**
+ * 모임통장 등록. `label` 은 비워도 된다 — 서버가 "모임통장" 으로 채운다.
+ *
+ * 예금주를 **따로 받는 이유**: 모임통장은 통장 이름이 사람 이름과 다를 수 있다
+ * ("○○산악회"). 보내는 사람이 토스에서 보는 이름과 화면이 다르면 거기서 멈춘다.
+ */
+export const tripPotSchema = z.object({
+  label: z.string().trim().max(30).optional(),
+  bankName,
+  accountNo,
+  holderName,
+});
+
+/** `YYYY-MM-DD` (KST 날짜). 시각은 의미가 없어 받지 않는다. */
+const isoDay = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, '날짜 형식이 올바르지 않습니다');
+
+/**
+ * 회비 수령 계좌 — 세 경로를 **구분 유니온**으로 받는다.
+ *
+ * `source` 없이 선택적 필드로 받으면 "모임통장을 고르면서 계좌번호도 보낸" 요청을
+ * 막을 수 없고, 서버가 무엇을 믿어야 할지 알 수 없다.
+ */
+const duesAccountSchema = z.discriminatedUnion('source', [
+  z.object({ source: z.literal('pot') }),
+  z.object({ source: z.literal('member'), userId: z.string().uuid() }),
+  z.object({ source: z.literal('custom'), bankName, accountNo, holderName }),
+]);
+
+export const createDuesSchema = z.object({
+  title: z.string().trim().min(1, '회비 제목을 입력해 주세요').max(DUES_TITLE_MAX),
+  /** 1인당 금액 — 최소 화폐 단위 정수 */
+  amount: z.number().int().positive('회비 금액을 입력해 주세요'),
+  dueDate: isoDay.nullable().optional(),
+  memo: z.string().trim().max(DUES_MEMO_MAX).nullable().optional(),
+  targetUserIds: z
+    .array(z.string().uuid())
+    .min(1, '납부 대상자를 한 명 이상 고르세요')
+    .max(DUES_MAX_TARGETS),
+  account: duesAccountSchema,
+});
+
+/**
+ * 회비 수정. **계좌는 바꿀 수 없다** — 이미 보낸 사람은 옛 계좌로 보냈고, 화면만
+ * 새 계좌를 가리키면 무엇이 맞는지 아무도 모른다. 바꿔야 하면 새로 만든다.
+ * 금액·대상자는 아무도 보내지 않았을 때만 통과한다 (서버가 `canEditMoney` 로 본다).
+ */
+export const updateDuesSchema = z.object({
+  title: z.string().trim().min(1).max(DUES_TITLE_MAX).optional(),
+  dueDate: isoDay.nullable().optional(),
+  memo: z.string().trim().max(DUES_MEMO_MAX).nullable().optional(),
+  amount: z.number().int().positive().optional(),
+  targetUserIds: z.array(z.string().uuid()).min(1).max(DUES_MAX_TARGETS).optional(),
+});
+
+/**
+ * 납부 상태 변경.
+ *
+ * `paid` 는 **총무만** 보낼 수 있다 — 서버가 `canTransition` 으로 막는다. 여기서
+ * 값 자체를 제한하지 않는 이유: 누가 보냈는지는 스키마가 알 수 없고, 권한 판정을
+ * 두 곳에 두면 한쪽만 고치게 된다.
+ */
+export const duesPaymentSchema = z.object({
+  status: z.enum(['unpaid', 'sent', 'paid']),
+  note: z.string().trim().max(100).nullable().optional(),
+});
+
 /* ── 준비물 (Phase 5) ── */
 
 export const packingItemSchema = z.object({
@@ -359,6 +440,18 @@ export async function parseBody<T extends z.ZodTypeAny>(
   } catch {
     throw new SyntaxError('요청 본문이 올바른 JSON이 아닙니다');
   }
+  return parseValue(raw, schema);
+}
+
+/**
+ * **이미 읽은 값**을 검증한다. `req.json()` 은 두 번 호출할 수 없어서, 본문을 먼저
+ * 읽어 분기해야 하는 라우트(`dues/[did]` 의 PATCH)는 `parseBody` 를 쓸 수 없다.
+ *
+ * `schema.parse()` 를 직접 부르면 안 된다 — 그건 `ZodError` 를 던지고 `toResponse`
+ * 는 그 타입을 모른다(`ValidationError`·`SyntaxError` 만 400 으로 바꾼다). 그대로
+ * 두면 **입력 오류가 500** 이 된다. 그래서 변환을 한 군데로 모았다.
+ */
+export function parseValue<T extends z.ZodTypeAny>(raw: unknown, schema: T): z.infer<T> {
   const result = schema.safeParse(raw);
   if (!result.success) {
     const first = result.error.issues[0];
