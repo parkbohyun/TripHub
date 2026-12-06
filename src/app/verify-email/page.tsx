@@ -55,7 +55,7 @@ export default async function VerifyEmailPage({
               복사해 다시 열어 주세요 — 메일 앱이 긴 링크를 줄이면서 끊는 경우가 있습니다.
             </p>
             <p className="text-[14px]">
-              <Link href={user ? '/settings' : '/login'} className="text-(--color-brand) underline">
+              <Link href={user ? '/settings' : '/login'} className="text-(--color-brand-ink) underline">
                 {user ? '설정에서 다시 보내기' : '로그인하고 다시 보내기'}
               </Link>
             </p>

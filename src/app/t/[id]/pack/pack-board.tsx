@@ -278,8 +278,8 @@ export function PackBoard({
                     aria-pressed={item.checked}
                     className={`flex size-6 shrink-0 items-center justify-center rounded-(--radius-chip) border text-[13px] ${FOCUS_RING} active:scale-[0.97] disabled:opacity-50 ${
                       item.checked
-                        ? 'border-(--color-plus) bg-(--color-plus) text-white'
-                        : 'border-(--color-line)'
+                        ? 'border-(--color-plus) bg-(--color-plus) text-(--color-on-plus)'
+                        : 'border-(--color-control-line)'
                     }`}
                   >
                     {item.checked ? '✓' : ''}

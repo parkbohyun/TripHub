@@ -22,7 +22,7 @@ export default function Offline() {
       </p>
       <a
         href="/"
-        className="rounded-2xl bg-(--color-brand) px-5 py-4 text-[15px] font-semibold text-white"
+        className="rounded-(--radius-card) bg-(--color-brand) px-5 py-4 text-[15px] font-semibold text-(--color-on-brand)"
       >
         다시 시도
       </a>

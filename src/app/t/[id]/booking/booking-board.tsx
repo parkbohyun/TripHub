@@ -199,7 +199,7 @@ export function BookingBoard({
                         href={b.url}
                         target="_blank"
                         rel="noreferrer noopener"
-                        className="rounded-lg bg-(--color-muted) px-2.5 py-1.5 text-[12px] text-(--color-brand)"
+                        className="rounded-lg bg-(--color-muted) px-2.5 py-1.5 text-[12px] text-(--color-brand-ink)"
                       >
                         예약 페이지
                       </a>
@@ -284,7 +284,7 @@ export function BookingBoard({
                   rel="noreferrer noopener"
                   className="min-w-0 flex-1"
                 >
-                  <p className="truncate text-[14px] text-(--color-brand)">
+                  <p className="truncate text-[14px] text-(--color-brand-ink)">
                     {l.title || hostOf(l.url)}
                   </p>
                   <p className="truncate text-[11px] text-(--color-ink-soft)">{l.url}</p>

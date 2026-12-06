@@ -64,7 +64,7 @@ export function TabBar({
               <Link
                 href={href}
                 className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] ${
-                  active ? 'font-semibold text-(--color-brand)' : 'text-(--color-ink-soft)'
+                  active ? 'font-semibold text-(--color-brand-ink)' : 'text-(--color-ink-soft)'
                 }`}
               >
                 <span className="text-lg leading-none">{tab.icon}</span>

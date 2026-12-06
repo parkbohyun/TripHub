@@ -55,7 +55,7 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
             </p>
           </div>
           {dday && (
-            <span className="mt-1 shrink-0 rounded-lg bg-(--color-brand-soft) px-2.5 py-1 text-[13px] font-semibold text-(--color-brand)">
+            <span className="mt-1 shrink-0 rounded-lg bg-(--color-brand-soft) px-2.5 py-1 text-[13px] font-semibold text-(--color-brand-ink)">
               {dday}
             </span>
           )}
@@ -72,7 +72,7 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
       <section className="pb-6">
         <SectionTitle
           action={
-            <Link href={`/t/${id}/settle`} className="text-[12px] text-(--color-brand)">
+            <Link href={`/t/${id}/settle`} className="text-[12px] text-(--color-brand-ink)">
               정산 보기
             </Link>
           }
@@ -115,7 +115,7 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
       <section className="pb-6">
         <SectionTitle
           action={
-            <Link href={`/t/${id}/plan`} className="text-[12px] text-(--color-brand)">
+            <Link href={`/t/${id}/plan`} className="text-[12px] text-(--color-brand-ink)">
               전체 일정
             </Link>
           }
@@ -152,7 +152,7 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
       <section className="pb-6">
         <SectionTitle
           action={
-            <Link href={`/t/${id}/members`} className="text-[12px] text-(--color-brand)">
+            <Link href={`/t/${id}/members`} className="text-[12px] text-(--color-brand-ink)">
               관리
             </Link>
           }

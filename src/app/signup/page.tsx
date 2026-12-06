@@ -27,7 +27,7 @@ export default async function SignupPage({
           <h1 className="text-2xl font-bold tracking-tight">이메일로 가입</h1>
           <p className="pt-2 text-[14px] leading-relaxed text-(--color-ink-soft)">
             카카오 계정이 없어도 쓸 수 있습니다.{' '}
-            <Link href={next ? `/login?next=${encodeURIComponent(next)}` : '/login'} className="text-(--color-brand) underline">
+            <Link href={next ? `/login?next=${encodeURIComponent(next)}` : '/login'} className="text-(--color-brand-ink) underline">
               카카오로 시작
             </Link>
             하면 가입 절차가 없습니다.

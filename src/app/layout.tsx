@@ -33,7 +33,14 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
+  /**
+   * `maximumScale: 1` 을 **두지 않는다.** 확대를 막으면 WCAG 1.4.4 위반이고,
+   * 이 앱은 작은 글자가 많아서(목록 메타, 계산 근거) 확대가 실제로 필요하다.
+   *
+   * 원래 넣는 이유는 iOS 에서 입력칸을 탭할 때 화면이 확 커지는 현상인데,
+   * 그건 **입력칸 글자가 16px 미만일 때만** 일어난다. `INPUT_CLASS` 는 15px 이므로
+   * 해당될 수 있다 — 확대 금지 대신 입력칸 글자 크기로 푼다 (Phase B).
+   */
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#ffffff' },
     { media: '(prefers-color-scheme: dark)', color: '#1c1d21' },

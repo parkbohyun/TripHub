@@ -105,14 +105,14 @@ export function VerifyEmailForm({ token, loggedIn }: { token: string; loggedIn: 
           <p className="text-[14px] leading-relaxed">
             {loggedIn ? (
               <>
-                <Link href="/settings" className="text-(--color-brand) underline">
+                <Link href="/settings" className="text-(--color-brand-ink) underline">
                   설정
                 </Link>
                 에서 확인 메일을 다시 보낼 수 있습니다.
               </>
             ) : (
               <>
-                <Link href="/login" className="text-(--color-brand) underline">
+                <Link href="/login" className="text-(--color-brand-ink) underline">
                   로그인
                 </Link>
                 하면 확인 메일을 다시 보낼 수 있습니다.
@@ -121,7 +121,7 @@ export function VerifyEmailForm({ token, loggedIn }: { token: string; loggedIn: 
           </p>
         ) : (
           <p className="text-[14px]">
-            <Link href={loggedIn ? '/' : '/login'} className="text-(--color-brand) underline">
+            <Link href={loggedIn ? '/' : '/login'} className="text-(--color-brand-ink) underline">
               {loggedIn ? 'TripHub 로 돌아가기' : '로그인하기'}
             </Link>
           </p>

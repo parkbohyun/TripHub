@@ -14,6 +14,7 @@ import {
   type RouteLink,
   routeLinks,
 } from '@/lib/map-links';
+import { kindColor, ROUTE_COLOR } from '@/lib/kind-color';
 import { useHydrated } from '@/lib/use-hydrated';
 import { loadKakaoMaps, type KakaoMap, type KakaoMapsNamespace } from '@/lib/kakao-map-sdk';
 import {
@@ -54,15 +55,11 @@ const KIND_LABEL: Record<string, string> = {
   etc: '기타',
 };
 
-/** 종류별 핀 색. 하루 안에서 무엇이 뭉쳐 있는지 색으로 먼저 읽히게 한다. */
-const KIND_COLOR: Record<string, string> = {
-  move: '#6366f1',
-  stay: '#0ea5e9',
-  eat: '#f97316',
-  see: '#10b981',
-  play: '#ec4899',
-  etc: '#64748b',
-};
+/**
+ * 종류별 핀 색은 `lib/kind-color.ts` 에 있다 — 하루 안에서 무엇이 뭉쳐 있는지 색으로
+ * 먼저 읽히게 하는 건 그대로지만, **흰 번호가 읽히는지**는 테스트가 책임진다.
+ * (여기 박혀 있던 6색 중 5색이 AA 미달이었다)
+ */
 
 /** 판단 로직은 `lib/map-day.ts` 에 있다 (테스트로 못 박혀 있다) */
 const ALL = ALL_DAYS;
@@ -245,7 +242,7 @@ export function MapBoard({
         'font:600 13px/1 system-ui,-apple-system,sans-serif',
         'color:#fff',
         'cursor:pointer',
-        `background:${KIND_COLOR[item.kind] ?? KIND_COLOR.etc}`,
+        `background:${kindColor(item.kind)}`,
       ].join(';');
       el.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -267,7 +264,7 @@ export function MapBoard({
       const line = new sdk.Polyline({
         path: ordered.map((i) => new sdk.LatLng(i.lat, i.lng)),
         strokeWeight: 3,
-        strokeColor: '#2563eb',
+        strokeColor: ROUTE_COLOR,
         strokeOpacity: 0.75,
         strokeStyle: 'shortdash',
       });
@@ -548,7 +545,7 @@ export function MapBoard({
                       <span
                         aria-hidden
                         className="flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white"
-                        style={{ background: KIND_COLOR[item.kind] ?? KIND_COLOR.etc }}
+                        style={{ background: kindColor(item.kind) }}
                       >
                         {index + 1}
                       </span>

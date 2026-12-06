@@ -232,7 +232,7 @@ export function PushToggle() {
         </>
       )}
 
-      {notice && <p className="text-[12px] leading-relaxed text-(--color-brand)">{notice}</p>}
+      {notice && <p className="text-[12px] leading-relaxed text-(--color-brand-ink)">{notice}</p>}
     </div>
   );
 }

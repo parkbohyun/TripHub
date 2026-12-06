@@ -52,7 +52,7 @@ export default async function ResetPasswordPage({
               메일이 있습니다.
             </div>
             <p className="text-[14px] leading-relaxed">
-              <Link href="/forgot-password" className="text-(--color-brand) underline">
+              <Link href="/forgot-password" className="text-(--color-brand-ink) underline">
                 재설정 메일을 다시 요청
               </Link>
               하시면 새 링크를 보내 드립니다.

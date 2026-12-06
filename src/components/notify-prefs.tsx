@@ -129,7 +129,7 @@ export function NotifyPrefs() {
                 <span
                   aria-hidden
                   className={`shrink-0 text-[11px] font-semibold ${
-                    on ? 'text-(--color-brand)' : 'text-(--color-ink-soft)'
+                    on ? 'text-(--color-brand-ink)' : 'text-(--color-ink-soft)'
                   }`}
                 >
                   {on ? '켜짐' : '꺼짐'}

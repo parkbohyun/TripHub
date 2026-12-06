@@ -80,7 +80,7 @@ export default async function LoginPage({
           </p>
           <p>
             자세한 내용은{' '}
-            <Link href="/privacy" className="text-(--color-brand) underline">
+            <Link href="/privacy" className="text-(--color-brand-ink) underline">
               개인정보처리방침
             </Link>
             에 코드 기준으로 적어 두었습니다.

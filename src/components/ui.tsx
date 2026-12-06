@@ -1,5 +1,7 @@
 /** 화면 전반에서 재사용하는 최소 단위들. 서버·클라이언트 양쪽에서 쓸 수 있게 순수하게 둔다. */
 
+import { avatarColor } from '@/lib/avatar-color';
+
 export function Card({
   children,
   className = '',
@@ -148,7 +150,13 @@ const BUTTON_SIZE: Record<ButtonSize, string> = {
 };
 
 const BUTTON_VARIANT: Record<ButtonVariant, string> = {
-  primary: 'bg-(--color-brand) text-white hover:brightness-110',
+  /**
+   * 글자색이 `text-white` 가 아니라 `--color-on-brand` 인 이유: 다크 모드에서 브랜드색은
+   * **밝아진다**(어두운 바탕 위에서 글자로 읽혀야 하므로). 그 밝은 색을 바탕으로 쓰는 이 버튼에
+   * 흰 글자를 얹으면 2.27:1 이 나왔다 — 주요 버튼이 사실상 안 읽혔다.
+   * `--color-on-brand` 는 라이트에서 흰색, 다크에서 어두운 잉크로 **뒤집힌다.**
+   */
+  primary: 'bg-(--color-brand) text-(--color-on-brand) hover:brightness-110',
   secondary:
     'border border-(--color-line) bg-(--color-card) hover:bg-(--color-muted) shadow-(--shadow-card)',
   /**
@@ -162,7 +170,7 @@ const BUTTON_VARIANT: Record<ButtonVariant, string> = {
    * 글자만 있는 동작 — "전체 선택", "자세히" 처럼 문단·헤더 옆에 붙는 것들.
    * `ghost` 와 다른 점은 **브랜드색** 이라 눌릴 것으로 읽힌다는 것이다.
    */
-  link: 'font-medium text-(--color-brand) hover:underline',
+  link: 'font-medium text-(--color-brand-ink) hover:underline',
   /**
    * 위험 동작 — **테두리가 없는 게 기본**이다. 목록 카드마다 붙는 작은 `삭제` 가 압도적으로
    * 많고, 거기에 빨간 테두리를 두르면 화면이 경고판이 된다. 무게가 필요한 자리
@@ -178,7 +186,7 @@ const BUTTON_VARIANT: Record<ButtonVariant, string> = {
    * 여기도 `className` 으로 색을 덮지 않고 변형을 따로 둔다 — 색을 두 번 적으면
    * 어느 쪽이 이기는지가 생성된 CSS 순서에 달린다.
    */
-  'danger-solid': 'bg-(--color-minus) text-white hover:brightness-110',
+  'danger-solid': 'bg-(--color-minus) text-(--color-on-minus) hover:brightness-110',
 };
 
 /**
@@ -186,13 +194,13 @@ const BUTTON_VARIANT: Record<ButtonVariant, string> = {
  * 선택/미선택 차이가 거의 보이지 않는다(둘 다 어두운 회색이다).
  */
 const BUTTON_SELECTED: Record<ButtonVariant, string> = {
-  primary: 'bg-(--color-brand) text-white brightness-110',
-  secondary: 'border border-(--color-brand) bg-(--color-brand-soft) text-(--color-brand)',
-  tonal: 'bg-(--color-brand-soft) font-semibold text-(--color-brand)',
-  ghost: 'bg-(--color-brand-soft) text-(--color-brand)',
-  link: 'font-semibold text-(--color-brand) underline',
+  primary: 'bg-(--color-brand) text-(--color-on-brand) brightness-110',
+  secondary: 'border border-(--color-brand) bg-(--color-brand-soft) text-(--color-brand-ink)',
+  tonal: 'bg-(--color-brand-soft) font-semibold text-(--color-brand-ink)',
+  ghost: 'bg-(--color-brand-soft) text-(--color-brand-ink)',
+  link: 'font-semibold text-(--color-brand-ink) underline',
   danger: 'border border-(--color-minus) bg-(--color-minus)/10 text-(--color-minus)',
-  'danger-solid': 'bg-(--color-minus) text-white brightness-110',
+  'danger-solid': 'bg-(--color-minus) text-(--color-on-minus) brightness-110',
 };
 
 /** 로딩 표시. `aria-hidden` — 상태는 `aria-busy` 가 이미 전달한다. */
@@ -225,7 +233,7 @@ function Spinner() {
  * 순간적이라 링이 적합하다 — 같은 상태라도 쓰임이 다르면 표현이 달라야 한다.
  */
 export const INPUT_CLASS =
-  'w-full rounded-(--radius-control) border border-(--color-line) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-brand)';
+  'w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-brand)';
 
 /** 값이 잘못된 입력칸 — 테두리로 알린다(문구는 입력칸 바로 아래에 따로 적는다) */
 export const INPUT_CLASS_ERROR =
@@ -286,18 +294,6 @@ export function Avatar({
       <span style={{ fontSize: Math.round(size * 0.42) }}>{initial}</span>
     </span>
   );
-}
-
-/**
- * 키 → 색. 명도·채도를 고정하고 **색상(hue)만** 돌린다.
- * 그래야 어떤 색이 나와도 흰 글자가 읽히고, 라이트·다크 양쪽에서 같은 무게로 보인다.
- */
-function avatarColor(key: string): string {
-  let hash = 0;
-  for (let i = 0; i < key.length; i += 1) {
-    hash = (hash * 31 + key.charCodeAt(i)) % 360;
-  }
-  return `oklch(0.58 0.12 ${hash})`;
 }
 
 /* ────────────────────────────── 스켈레톤 ───────────────────────────── */

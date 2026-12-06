@@ -57,7 +57,7 @@ export function WeatherStrip({ weather }: { weather: WeatherResult }) {
               {/* 강수 확률은 높을 때만 색으로 강조한다 — 늘 강조하면 신호가 죽는다 */}
               <span
                 className={`tnum text-[10px] ${
-                  rainy ? 'font-semibold text-(--color-brand)' : 'text-(--color-ink-soft)'
+                  rainy ? 'font-semibold text-(--color-brand-ink)' : 'text-(--color-ink-soft)'
                 }`}
               >
                 💧 {day.rainChance}%
@@ -151,7 +151,7 @@ export function WeatherLine({
   return (
     <p className="px-1 pb-3 text-[12px] text-(--color-ink-soft)">
       <span aria-hidden>{day.icon}</span> {day.label} · {day.tempMin}~{day.tempMax}°
-      <span className={rainy ? 'pl-1.5 font-semibold text-(--color-brand)' : 'pl-1.5'}>
+      <span className={rainy ? 'pl-1.5 font-semibold text-(--color-brand-ink)' : 'pl-1.5'}>
         강수 {day.rainChance}%
         {rainy ? ' — 우산 챙기세요' : ''}
       </span>

@@ -203,7 +203,7 @@ export function SignupForm({ next }: { next?: string }) {
           className={`mt-0.5 size-4 shrink-0 accent-(--color-brand) ${FOCUS_RING}`}
         />
         <span className="text-[13px] leading-relaxed">
-          <Link href="/privacy" className="text-(--color-brand) underline" target="_blank">
+          <Link href="/privacy" className="text-(--color-brand-ink) underline" target="_blank">
             개인정보처리방침
           </Link>
           에 동의합니다<span className="pl-1 text-(--color-minus)">*</span>
@@ -244,7 +244,7 @@ export function SignupForm({ next }: { next?: string }) {
 
       <p className="text-center text-[13px] text-(--color-ink-soft)">
         이미 계정이 있나요?{' '}
-        <Link href="/login" className="text-(--color-brand) underline">
+        <Link href="/login" className="text-(--color-brand-ink) underline">
           로그인
         </Link>
       </p>

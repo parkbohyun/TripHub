@@ -199,7 +199,7 @@ export function PlanBoard({
         return (
           <p className="px-1 pb-3 text-[12px] text-(--color-ink-soft)">
             <span aria-hidden>{w.icon}</span> {w.label} · {w.tempMin}~{w.tempMax}°
-            <span className={rainy ? 'pl-1.5 font-semibold text-(--color-brand)' : 'pl-1.5'}>
+            <span className={rainy ? 'pl-1.5 font-semibold text-(--color-brand-ink)' : 'pl-1.5'}>
               강수 {w.rainChance}%{rainy ? ' — 우산 챙기세요' : ''}
             </span>
           </p>
@@ -238,7 +238,7 @@ export function PlanBoard({
                     href={item.placeUrl}
                     target="_blank"
                     rel="noreferrer noopener"
-                    className="mt-1 inline-block text-[12px] text-(--color-brand) underline"
+                    className="mt-1 inline-block text-[12px] text-(--color-brand-ink) underline"
                   >
                     링크 열기
                   </a>

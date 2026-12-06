@@ -183,7 +183,7 @@ export function DrinkBoard({
                 {session.rounds.map((r) => (
                   <li key={r.id} className="px-4 py-3">
                     <div className="flex items-start gap-3">
-                      <span className="w-8 shrink-0 pt-0.5 text-[13px] font-bold text-(--color-brand)">
+                      <span className="w-8 shrink-0 pt-0.5 text-[13px] font-bold text-(--color-brand-ink)">
                         {r.roundNo}차
                       </span>
                       <div className="min-w-0 flex-1">

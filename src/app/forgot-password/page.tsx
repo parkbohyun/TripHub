@@ -49,7 +49,7 @@ export default async function ForgotPasswordPage() {
           </p>
           <p>
             <strong>카카오로 시작하셨다면</strong> 비밀번호가 없습니다.{' '}
-            <Link href="/login" className="text-(--color-brand) underline">
+            <Link href="/login" className="text-(--color-brand-ink) underline">
               카카오로 로그인
             </Link>
             하시면 됩니다.
@@ -57,7 +57,7 @@ export default async function ForgotPasswordPage() {
         </div>
 
         <p className="pt-8 text-center text-[13px] text-(--color-ink-soft)">
-          <Link href="/login" className="text-(--color-brand) underline">
+          <Link href="/login" className="text-(--color-brand-ink) underline">
             로그인으로 돌아가기
           </Link>
         </p>

@@ -130,7 +130,7 @@ function TripCard({ trip }: { trip: Awaited<ReturnType<typeof listMyTrips>>[numb
         <div className="flex items-center gap-2">
           <p className="truncate font-semibold">{trip.name}</p>
           {dday && (
-            <span className="shrink-0 rounded-md bg-(--color-brand-soft) px-1.5 py-0.5 text-[11px] font-medium text-(--color-brand)">
+            <span className="shrink-0 rounded-md bg-(--color-brand-soft) px-1.5 py-0.5 text-[11px] font-medium text-(--color-brand-ink)">
               {dday}
             </span>
           )}
@@ -190,7 +190,7 @@ function Landing() {
         </Link>
         <p className="pt-1 text-center text-[13px] text-(--color-ink-soft)">
           이미 계정이 있나요?{' '}
-          <Link href="/login" className="text-(--color-brand) underline">
+          <Link href="/login" className="text-(--color-brand-ink) underline">
             로그인
           </Link>
         </p>

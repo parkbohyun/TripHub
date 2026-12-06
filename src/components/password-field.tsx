@@ -139,6 +139,6 @@ const TEXT_COLOR: Record<StrengthLevel, string> = {
   blocked: 'text-(--color-minus)',
   weak: 'text-(--color-minus)',
   fair: 'text-(--color-ink-soft)',
-  good: 'text-(--color-brand)',
+  good: 'text-(--color-brand-ink)',
   strong: 'text-(--color-plus)',
 };

@@ -580,7 +580,7 @@ function StatusBadge({ status }: { status: DuesPaymentStatus }) {
     status === 'paid'
       ? 'bg-(--color-plus)/15 text-(--color-plus)'
       : status === 'sent'
-        ? 'bg-(--color-brand-soft) text-(--color-brand)'
+        ? 'bg-(--color-brand-soft) text-(--color-brand-ink)'
         : 'bg-(--color-muted) text-(--color-ink-soft)';
 
   return (

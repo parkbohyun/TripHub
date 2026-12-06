@@ -9,23 +9,58 @@
   --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont,
     system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
 
-  /* 라이트 (기본) — 이동/야외 환경에서 대비가 충분해야 한다 */
-  --color-surface: oklch(0.99 0.002 250);
+  /**
+   * 라이트 (기본) — 이동/야외 환경에서 대비가 충분해야 한다.
+   *
+   * **레이어는 단서 두 개로 만든다**: 배경 차이(surface↔card)와 테두리(line).
+   * 전에는 surface 가 `0.99` 라 카드와 1.03:1 이었고, 테두리도 1.31:1, 그림자도 거의 0 이었다 —
+   * 약한 단서 세 개가 겹쳐서 결국 아무 경계도 안 보였다. 하나를 3:1 까지 올리는 대신
+   * (그러면 중간 회색 테두리가 된다) **둘 다 쓸 만한 값**으로 올린다.
+   */
+  --color-surface: oklch(0.96 0.004 250);
   --color-card: oklch(1 0 0);
-  --color-muted: oklch(0.975 0.003 250);
+  --color-muted: oklch(0.945 0.005 250);
   --color-ink: oklch(0.22 0.02 250);
   --color-ink-soft: oklch(0.52 0.015 250);
-  --color-line: oklch(0.91 0.005 250);
-  --color-brand: oklch(0.58 0.15 240);
-  --color-brand-soft: oklch(0.95 0.03 240);
-  --color-plus: oklch(0.52 0.13 155);
-  --color-minus: oklch(0.55 0.18 25);
+
+  /** 카드·구분선. 내용을 묶을 뿐이므로 WCAG 의 비텍스트 3:1 대상이 아니다. */
+  --color-line: oklch(0.84 0.008 250);
+  /**
+   * **컨트롤 경계** — 입력칸·체크박스·토글. `--color-line` 과 **반드시 다른 토큰**이다.
+   * 컨트롤의 경계는 WCAG 1.4.11 의 3:1 이 적용되지만 카드 테두리는 아니다.
+   * 하나로 묶으면 둘 중 하나는 항상 틀린다: 3:1 에 맞추면 카드가 무거워지고,
+   * 카드에 맞추면 입력칸이 안 보인다. (전에는 입력칸이 `--color-line` 1.31:1 이었다)
+   */
+  --color-control-line: oklch(0.635 0.012 250);
+
+  /**
+   * 브랜드색은 **두 토큰**이다. 하나로 쓰다가 다크 모드가 깨졌다 —
+   * 글자로 읽히게 밝히면 그 위의 흰 글자가 죽고, 칠하기 좋게 어둡히면 글자가 안 읽힌다.
+   *   --color-brand     : 칠하는 색. 그 위의 글자는 반드시 --color-on-brand 를 쓴다.
+   *   --color-brand-ink : 표면 위에 **쓰는** 색. 링크·활성 탭·선택된 칩.
+   * `contrast.test.ts` 가 두 역할을 각각 검사한다.
+   */
+  --color-brand: oklch(0.52 0.16 240);
+  --color-on-brand: oklch(1 0 0);
+  --color-brand-ink: oklch(0.48 0.16 240);
+  /** 연한 브랜드 바탕(선택 상태·안내 띠). surface 를 어둡게 바꿨으므로 함께 내렸다. */
+  --color-brand-soft: oklch(0.93 0.05 240);
+
+  /**
+   * 금액의 부호 색. **연한 바탕(`--color-muted`) 위에서도** 읽혀야 해서 한 단계 어둡다.
+   * `--color-on-*` 는 그 색을 **칠했을 때** 위에 올리는 글자다 (체크된 준비물, 확정 배지 등) —
+   * 브랜드색과 같은 이유로 다크에서 뒤집힌다.
+   */
+  --color-plus: oklch(0.5 0.13 155);
+  --color-on-plus: oklch(1 0 0);
+  --color-minus: oklch(0.52 0.19 25);
+  --color-on-minus: oklch(1 0 0);
 
   /**
    * 포커스 링 — 브랜드색과 **따로** 둔다. 위험 동작(삭제) 버튼은 테두리가 빨간데
    * 링까지 빨가면 "포커스" 와 "오류" 를 구분할 수 없다. 링은 어느 버튼이든 같은 색이다.
    */
-  --color-focus: oklch(0.58 0.15 240);
+  --color-focus: oklch(0.55 0.16 240);
 
   /**
    * 모서리 — 이름을 용도로 붙인다. 전에는 화면마다 `rounded-xl` / `rounded-2xl` 을
@@ -50,15 +85,28 @@
 /* 다크 — 순수 검정 대신 살짝 파란 기운의 어두운 회색. OLED 에서 눈이 덜 피로하다. */
 :root[data-theme='dark'] {
   --color-surface: oklch(0.18 0.012 255);
-  --color-card: oklch(0.235 0.014 255);
-  --color-muted: oklch(0.285 0.014 255);
+  --color-card: oklch(0.26 0.014 255);
+  --color-muted: oklch(0.32 0.014 255);
   --color-ink: oklch(0.95 0.005 250);
-  --color-ink-soft: oklch(0.705 0.014 250);
-  --color-line: oklch(0.33 0.012 255);
+  --color-ink-soft: oklch(0.72 0.014 250);
+  --color-line: oklch(0.43 0.015 255);
+  --color-control-line: oklch(0.56 0.016 255);
+
+  /**
+   * 여기가 2.27:1 이 나던 자리다. 다크에서 브랜드색은 **밝아진다** — 어두운 바탕 위에서
+   * 글자로 읽혀야 하기 때문이다. 그런데 버튼은 그 색을 **바탕으로** 쓰므로, 그 위에
+   * 흰 글자를 얹으면 밝은 하늘색 위의 흰 글자가 된다. 그래서 칠한 색 위의 글자는
+   * 흰색이 아니라 **어두운 잉크**다. 라이트와 반대로 뒤집히는 것이 정상이다.
+   */
   --color-brand: oklch(0.74 0.13 240);
+  --color-on-brand: oklch(0.18 0.03 250);
+  --color-brand-ink: oklch(0.78 0.12 240);
   --color-brand-soft: oklch(0.32 0.055 245);
+
   --color-plus: oklch(0.75 0.15 155);
+  --color-on-plus: oklch(0.18 0.03 155);
   --color-minus: oklch(0.72 0.16 25);
+  --color-on-minus: oklch(0.18 0.03 25);
   --color-focus: oklch(0.74 0.13 240);
 
   /**

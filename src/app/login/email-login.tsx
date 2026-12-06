@@ -63,7 +63,7 @@ export function EmailLogin({ next }: { next?: string }) {
           계정이 없나요?{' '}
           <Link
             href={next ? `/signup?next=${encodeURIComponent(next)}` : '/signup'}
-            className="text-(--color-brand) underline"
+            className="text-(--color-brand-ink) underline"
           >
             이메일로 가입
           </Link>
@@ -138,7 +138,7 @@ export function EmailLogin({ next }: { next?: string }) {
         </Button>
         <Link
           href={next ? `/signup?next=${encodeURIComponent(next)}` : '/signup'}
-          className="text-(--color-brand) underline"
+          className="text-(--color-brand-ink) underline"
         >
           이메일로 가입
         </Link>
@@ -153,7 +153,7 @@ export function EmailLogin({ next }: { next?: string }) {
         조건을 못 채우는 사람에게 유일한 길이다.
       */}
       <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
-        <Link href="/forgot-password" className="text-(--color-brand) underline">
+        <Link href="/forgot-password" className="text-(--color-brand-ink) underline">
           비밀번호를 잊으셨나요?
         </Link>{' '}
         확인된 이메일로 재설정 링크를 보내 드립니다. 계정에 카카오를 연결해 두셨다면 위의{' '}
