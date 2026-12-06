@@ -2218,6 +2218,22 @@ try {
     const loginHtml = await loginPage.text();
     check('로그인 화면에 이메일 경로가 있다', /이메일로 로그인/.test(loginHtml));
     check('로그인 화면에 간편 로그인 설명이 있다', /무엇이 넘어가나요/.test(loginHtml));
+    /**
+     * **폼을 펼치지 않아도 가입 링크가 보여야 한다.** 전에는 폼 안에만 있었고,
+     * 계정이 없는 사람은 "로그인" 을 눌러볼 이유가 없어서 거기까지 가지 않았다.
+     */
+    check('로그인 화면에 가입 링크가 (접힌 상태에서도) 있다', /이메일로 가입/.test(loginHtml));
+
+    /**
+     * **랜딩(`/`)이 첫 화면이다.** 거기에 `카카오로 시작하기` 만 있으면 카카오가 없는
+     * 사람은 들어올 길을 찾지 못한다 — 가입 기능을 만들어 두고 입구를 막은 셈이다.
+     * 실제로 그렇게 배포됐고 사용자가 지적했다.
+     */
+    const landing = await fetch(`${BASE}/`);
+    const landingHtml = await landing.text();
+    check('랜딩에 카카오 경로가 있다', /카카오로 시작하기/.test(landingHtml));
+    check('랜딩에 이메일 가입 경로가 있다', /이메일로 가입/.test(landingHtml));
+    check('랜딩에 로그인 링크가 있다', /이미 계정이 있나요/.test(landingHtml));
 
     const welcome = await fetch(`${BASE}/welcome`, { redirect: 'manual' });
     check('온보딩은 비로그인이면 로그인으로 보낸다',

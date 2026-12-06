@@ -50,9 +50,25 @@ export function EmailLogin({ next }: { next?: string }) {
 
   if (!open) {
     return (
-      <Button variant="secondary" size="lg" block onClick={() => setOpen(true)}>
-        이메일로 로그인
-      </Button>
+      <div className="space-y-2.5">
+        <Button variant="secondary" size="lg" block onClick={() => setOpen(true)}>
+          이메일로 로그인
+        </Button>
+        {/*
+          **가입 링크를 폼 밖에 둔다.** 전에는 폼을 펼쳐야 보였는데, 계정이 없는 사람은
+          "로그인" 을 눌러볼 이유가 없어서 거기까지 가지 않는다 — 가입 경로를 만들어 두고
+          찾을 수 없게 둔 셈이었다 (사용자 지적).
+        */}
+        <p className="text-center text-[13px] text-(--color-ink-soft)">
+          계정이 없나요?{' '}
+          <Link
+            href={next ? `/signup?next=${encodeURIComponent(next)}` : '/signup'}
+            className="text-(--color-brand) underline"
+          >
+            이메일로 가입
+          </Link>
+        </p>
+      </div>
     );
   }
 
