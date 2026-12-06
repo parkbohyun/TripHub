@@ -2144,6 +2144,16 @@ try {
     check('확인 상태 조회 200', vStatus.status === 200, `status=${vStatus.status}`);
     check('  └ 미확인으로 보고한다', vBody.verified === false, `verified=${vBody.verified}`);
     check('  └ 방금 보냈으므로 재발송이 막혀 있다', vBody.canSend === false, `canSend=${vBody.canSend}`);
+    /**
+     * **발송 수단이 실제로 켜져 있는가.**
+     *
+     * 위의 `mailed=false` 만으로는 "예약 도메인이라 안 보냈다" 와 "토큰이 없어서
+     * 못 보냈다" 를 구분할 수 없다 — 둘 다 `false` 다. 토큰이 빠진 채로 배포되면
+     * **진짜 사용자의 확인 메일이 조용히 안 나가고**, 아무 오류도 보이지 않는다.
+     * 그 상태를 잡는 검사는 이것뿐이다.
+     */
+    check('  └ 메일 발송 수단이 설정돼 있다 (POSTMARK_SERVER_TOKEN)',
+      vBody.mailerEnabled === true, `mailerEnabled=${vBody.mailerEnabled}`);
 
     /** 쿨다운(60초)은 **서버가** 판정한다 — 화면이 따로 세면 기준이 두 벌이 된다 */
     const tooSoon = await fetch(`${BASE}/api/me/email-verification`, {
