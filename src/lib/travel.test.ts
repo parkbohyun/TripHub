@@ -151,18 +151,25 @@ describe('formatDistance', () => {
 
 describe('legLabel', () => {
   it('실제 경로는 단일값으로 쓴다', () => {
-    const label = legLabel(
-      { meters: 6415, seconds: 1838, source: 'kakao' },
-      'car',
-    );
-    expect(label).toBe('🚗 31분 · 6.4km');
+    const label = legLabel({ meters: 6415, seconds: 1838, source: 'kakao' });
+    expect(label).toBe('31분 · 6.4km');
   });
 
   it('추정은 범위로 쓴다 (단일값처럼 보이지 않게)', () => {
     const leg = estimateLeg(경복궁, 남산타워, 'walk');
-    const label = legLabel(leg, 'walk');
+    const label = legLabel(leg);
     expect(label).toContain('약');
-    expect(label).toContain('🚶');
+    expect(label).toContain('~');
+  });
+
+  /**
+   * 이동수단은 이 문자열에 **들어가지 않는다.** 전에는 앞에 이모지가 붙었고, 그 때문에
+   * 지도 화면만 아이콘 세트 밖에 있었다. 수단은 구간 목록 위의 칩이 말한다.
+   */
+  it('이동수단 기호를 섞지 않는다', () => {
+    const label = legLabel({ meters: 6415, seconds: 1838, source: 'kakao' });
+    expect(label).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
+    expect(label.startsWith('3')).toBe(true);
   });
 });
 

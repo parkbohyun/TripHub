@@ -15,7 +15,8 @@ export function TopBar({ loggedIn }: { loggedIn: boolean }) {
     <header className="sticky top-0 z-10 border-b border-(--color-line) bg-(--color-card)/95 backdrop-blur">
       <div className="mx-auto flex h-12 max-w-md items-center gap-1 px-3">
         <Link href="/" className="flex items-center gap-1.5 rounded-(--radius-chip) px-2 py-1.5">
-          <BrandMark size={18} className="text-(--color-brand-ink)" />
+          {/* 글자색 클래스를 주지 않는다 — 마크는 배포된 앱 아이콘과 같은 고정 3색이다 */}
+          <BrandMark size={18} />
           <span className="text-body font-bold tracking-tight">TripHub</span>
         </Link>
 

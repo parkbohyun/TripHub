@@ -188,7 +188,7 @@ export function MembersBoard({
   async function share(invite: Invite) {
     const result = await shareOrCopy({
       title: `${tripName} 여행 초대`,
-      text: `${tripName} 여행에 초대합니다 🧳\n${invite.url}`,
+      text: `${tripName} 여행에 초대합니다 🧳\n${invite.url}`, // allow-emoji: 앱 밖으로 나가는 공유 문구
     });
     if (result === 'canceled') return;
     if (result === 'failed') {
@@ -459,7 +459,7 @@ export function MembersBoard({
                         description: '일정과 지출을 함께 관리하고 자동으로 N분의 1 정산해요',
                         path: `/i/${invite.token}`,
                         buttonTitle: '초대 수락하기',
-                        fallbackText: `${tripName} 여행에 초대합니다 🧳`,
+                        fallbackText: `${tripName} 여행에 초대합니다 🧳`, // allow-emoji: 카톡으로 나가는 문구
                       }}
                     />
                     <div className="flex gap-2">
@@ -596,7 +596,7 @@ export function MembersBoard({
 
 /* ────────────────────────── 여행 정보 수정 (총무 전용) ────────────────────────── */
 
-const EMOJIS = ['🧳', '🏝️', '⛰️', '🗼', '🍜', '🚗', '🎿', '🏕️', '🍻', '✈️'];
+const EMOJIS = ['🧳', '🏝️', '⛰️', '🗼', '🍜', '🚗', '🎿', '🏕️', '🍻', '✈️']; // allow-emoji: 사용자가 고르는 표지
 
 /** 정산 반올림 단위 — 잔돈을 어디까지 맞출지. 표시 문구는 기준 통화 최소 단위 기준이다. */
 const ROUNDING = [
@@ -815,9 +815,7 @@ function TripEdit({
                         onChange={() => toggleTab(tab.key)}
                         className={`size-4 shrink-0 accent-(--color-brand) ${FOCUS_RING}`}
                       />
-                      <span aria-hidden className="text-base">
-                        {tab.icon}
-                      </span>
+                      <Icon name={tab.icon} size={20} className="text-(--color-ink-soft)" />
                       <span className="min-w-0 flex-1">
                         <span className="block text-body">{tab.label}</span>
                         <span className="block text-caption text-(--color-ink-soft)">
@@ -994,13 +992,7 @@ function TripDanger({
           )}
 
           {!confirming ? (
-            // 무게가 필요한 자리라 테두리를 더한다 (`danger` 변형은 테두리가 기본이 아니다)
-            <Button
-              variant="danger"
-              block
-              onClick={() => setConfirming(true)}
-              className="border border-(--color-minus)/40"
-            >
+            <Button variant="danger-outline" block onClick={() => setConfirming(true)}>
               여행 삭제
             </Button>
           ) : (

@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { Icon } from '@/components/icons';
 import { Button, INPUT_CLASS } from '@/components/ui';
 import {
   normalizeTabs,
@@ -25,8 +26,8 @@ const PRESETS = {
     submit: '만들기',
     nameLabel: '여행 이름',
     namePlaceholder: '예) 오사카 3박4일',
-    emojis: ['🧳', '🏝️', '⛰️', '🗼', '🍜', '🚗', '🎿', '🏕️'],
-    defaultEmoji: '🧳',
+    emojis: ['🧳', '🏝️', '⛰️', '🗼', '🍜', '🚗', '🎿', '🏕️'], // allow-emoji: 사용자가 고르는 표지
+    defaultEmoji: '🧳', // allow-emoji: 위 목록의 기본값
   },
   /**
    * 화면에 보이는 이름은 **'모임'** 이다 (DB 의 `kind` 는 여전히 `'drink'` — 제약과
@@ -41,8 +42,8 @@ const PRESETS = {
     submit: '만들기',
     nameLabel: '모임 이름',
     namePlaceholder: '예) 금요일 팀 회식',
-    emojis: ['🍽️', '🎉', '🍜', '🍖', '🎤', '🎂', '☕', '🎳'],
-    defaultEmoji: '🍽️',
+    emojis: ['🍽️', '🎉', '🍜', '🍖', '🎤', '🎂', '☕', '🎳'], // allow-emoji: 사용자가 고르는 표지
+    defaultEmoji: '🍽️', // allow-emoji: 위 목록의 기본값
   },
 } as const;
 
@@ -314,7 +315,8 @@ export function NewTripButton({
                   onClick={() => toggleTab(tab.key)}
                   className="text-meta"
                 >
-                  {tab.icon} {tab.label}
+                  <Icon name={tab.icon} size={16} />
+                  {tab.label}
                 </Button>
               ))}
             </div>

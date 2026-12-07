@@ -19,11 +19,23 @@ import { oklchToHex, type Oklch, parseThemeTokens } from './contrast';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
 
-function tsxFiles(dir: string, found: string[] = []): string[] {
+/**
+ * **`.ts` 도 읽는다.** 전에는 `.tsx` 만 읽었고, 그 한 줄이 이 파일을 반쯤 눈멀게 했다:
+ * 이모지가 **들어 있던** 곳은 `lib/trip-tabs.ts`·`lib/travel.ts` 의 상수 테이블이었고
+ * `.ts` 라 한 번도 읽힌 적이 없다. 테스트는 초록이었고 이모지는 화면에 남아 있었다.
+ *
+ * 그린 아이콘을 쓰는 규칙은 **아이콘을 그리는 파일**이 아니라 **아이콘 이름을 들고 있는
+ * 파일**에서 깨진다 — 거기가 보통 `.ts` 다.
+ *
+ * 다만 **규칙마다 보는 범위가 다르다**(아래 `TSX_ONLY`·`UI_SOURCE` 참고). 넓히면서
+ * 전부에 같은 범위를 주면 메일 템플릿의 hex 같은, 애초에 이 규칙의 대상이 아닌 것들이
+ * 쏟아진다 — 그걸 통과시키려고 예외를 쌓으면 검사가 거짓말을 하기 시작한다.
+ */
+function sourceFiles(dir: string, found: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) tsxFiles(path, found);
-    else if (name.endsWith('.tsx')) found.push(path);
+    if (statSync(path).isDirectory()) sourceFiles(path, found);
+    else if (name.endsWith('.tsx') || name.endsWith('.ts')) found.push(path);
   }
   return found;
 }
@@ -43,17 +55,62 @@ function stripComments(source: string): string {
     .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 }
 
-const FILES = tsxFiles(SRC).map((path) => ({
-  path: path.slice(SRC.length).replace(/\\/g, '/'),
-  text: stripComments(readFileSync(path, 'utf8')),
-}));
+const FILES = sourceFiles(SRC).map((path) => {
+  const raw = readFileSync(path, 'utf8');
+  return {
+    path: path.slice(SRC.length).replace(/\\/g, '/'),
+    text: stripComments(raw),
+    // 줄 단위 예외 표시(`allow-…`)는 주석 안에 있으므로 **지우기 전** 원본에서 찾아야 한다.
+    // `stripComments` 가 줄 번호를 보존하므로 두 배열의 인덱스는 서로 맞는다.
+    rawLines: raw.split('\n'),
+  };
+});
 
-/** 규칙을 어긴 자리를 `파일:줄` 로 모은다 — 개수만 알려주면 어디를 고쳐야 할지 모른다. */
-function offenders(pattern: RegExp, skip?: (file: string) => boolean): string[] {
+/**
+ * **Tailwind 클래스 규칙**(글자 크기·모서리·흰검정·hex)이 보는 범위.
+ *
+ * 이 넷은 전부 "화면에 붙는 클래스" 에 대한 규칙이라 `.tsx` 밖에서는 의미가 없다.
+ * `.ts` 까지 넓히면 `app/manifest.ts`(설치 배너 색 — 매니페스트는 CSS 변수를 못 읽는다)와
+ * `server/mail/templates.ts`(메일 HTML — 메일 클라이언트는 CSS 변수를 못 읽는다)가 걸리는데,
+ * 둘 다 **토큰을 우회한 게 아니라 토큰이 닿지 않는 자리**다. 범위를 좁히는 쪽이 맞다.
+ */
+const TSX_ONLY = (file: string) => !file.endsWith('.tsx');
+
+/**
+ * **이모지 규칙**이 보는 범위 — 우리 UI 를 그리는 코드.
+ *
+ * `server/` 는 제외한다. 거기서 나가는 이모지는 **카톡 메시지·메일·푸시 본문**이고,
+ * 그건 우리 화면이 아니라 **다른 앱이 그리는 글**이다. `Icon` 이 닿을 수 없는 자리에
+ * "아이콘으로 그려라" 를 요구하면 규칙이 아니라 방해가 된다.
+ *
+ * `*.test.ts(x)` 도 제외한다 — 테스트는 아무것도 렌더하지 않는다. 거기 이모지는 입력값이다.
+ *
+ * `lib/euckr-table.ts` 는 **사람이 쓰는 파일이 아니다**(`scripts/gen-euckr-table.mjs` 가 만든다).
+ * 거기 들어 있는 ★·♨ 는 EUC-KR 이 실제로 담고 있는 글자이고, 줄 단위 표시를 붙여도
+ * 다음 생성에서 지워진다. 예외의 범위를 파일로 두는 게 맞는 유일한 경우다 —
+ * 근거("이 파일 전체가 생성된 문자표다")가 파일 전체에 걸려 있다.
+ */
+const GENERATED = new Set(['lib/euckr-table.ts']);
+const UI_SOURCE = (file: string) =>
+  file.startsWith('server/') || /\.test\.tsx?$/.test(file) || GENERATED.has(file);
+
+/**
+ * 규칙을 어긴 자리를 `파일:줄` 로 모은다 — 개수만 알려주면 어디를 고쳐야 할지 모른다.
+ *
+ * `allow` 는 **줄 단위** 예외다. 파일 단위로 두면 안 되는 이유를 이 파일이 직접 겪었다:
+ * 여행 표지 이모지(사용자가 고른 데이터)를 이유로 `new-trip.tsx` 전체를 면제했더니
+ * **같은 파일 안의 UI 아이콘 이모지까지 같이 면제됐다.** 예외의 범위는 그 예외를 정당화하는
+ * 근거의 범위와 같아야 한다.
+ */
+function offenders(
+  pattern: RegExp,
+  options: { skip?: (file: string) => boolean; allow?: RegExp } = {},
+): string[] {
   const hits: string[] = [];
   for (const file of FILES) {
-    if (skip?.(file.path)) continue;
+    if (options.skip?.(file.path)) continue;
     file.text.split('\n').forEach((line, i) => {
+      if (options.allow?.test(file.rawLines[i] ?? '')) return;
       for (const m of line.matchAll(pattern)) hits.push(`${file.path}:${i + 1}  ${m[0]}`);
     });
   }
@@ -62,12 +119,12 @@ function offenders(pattern: RegExp, skip?: (file: string) => boolean): string[] 
 
 describe('디자인 토큰이 우회되지 않는다', () => {
   it('글자 크기를 픽셀로 박지 않는다 — --text-* 를 쓴다', () => {
-    expect(offenders(/text-\[\d+px\]/g)).toEqual([]);
+    expect(offenders(/text-\[\d+px\]/g, { skip: TSX_ONLY })).toEqual([]);
   });
 
   it('모서리에 Tailwind 기본값을 쓰지 않는다 — --radius-* 를 쓴다', () => {
     // `rounded-full`(원형)과 `rounded-t-3xl`(시트)은 토큰이 담당하는 개념이 아니다
-    expect(offenders(/\brounded-(?:sm|md|lg|xl|2xl|3xl)\b/g)).toEqual([]);
+    expect(offenders(/\brounded-(?:sm|md|lg|xl|2xl|3xl)\b/g, { skip: TSX_ONLY })).toEqual([]);
   });
 
   it('흰색·검정을 직접 쓰지 않는다 — 칠한 색 위의 글자는 --color-on-* 이다', () => {
@@ -91,9 +148,9 @@ describe('디자인 토큰이 우회되지 않는다', () => {
       'components/pay-row.tsx',
       'components/qr-code.tsx',
     ]);
-    const hits = offenders(/\b(?:text|bg)-(?:white|black)\b/g, (file) =>
-      PROVEN_ELSEWHERE.has(file),
-    );
+    const hits = offenders(/\b(?:text|bg)-(?:white|black)\b/g, {
+      skip: (file) => TSX_ONLY(file) || PROVEN_ELSEWHERE.has(file),
+    });
     expect(hits).toEqual([]);
   });
 
@@ -122,10 +179,56 @@ describe('디자인 토큰이 우회되지 않는다', () => {
      * 직접 비교한다.** 적어야 하는 값이라고 틀려도 되는 건 아니다.
      */
     const EXEMPT = new Set(['components/qr-code.tsx', 'app/layout.tsx']);
-    const hits = offenders(/#[0-9A-Fa-f]{3,8}\b/g, (file) => EXEMPT.has(file)).filter(
-      (hit) => !THIRD_PARTY.has(hit.slice(hit.lastIndexOf('#'))),
-    );
+
+    /**
+     * **배포된 PNG 자산과 같은 그림이어야 하는 색.**
+     *
+     * 브랜드 마크는 `public/icon-*.png`(스토어·홈 화면·파비콘)와 **같은 도형·같은 색**이다.
+     * 그 PNG 는 테마를 따르지 않으므로 마크만 토큰을 따르면 두 그림이 갈린다 —
+     * 마크가 두 벌이던 상태로 되돌아간다. 값의 원본은 `scripts/gen-icons.mjs` 이고,
+     * 두 값이 같은지는 아래 '브랜드 마크 색이 …' 가 직접 비교한다.
+     *
+     * `THIRD_PARTY` 에 끼워 넣지 않는 이유: 그건 **남의 색**을 모아둔 곳이다. 우리 브랜드색을
+     * 거기 넣으면 자료구조가 거짓말을 하고, 다음 사람이 `#3b6fd4` 를 타사 색으로 읽는다.
+     * 예외가 다르면 이름도 달라야 한다.
+     */
+    const PINNED_TO_SHIPPED_ASSET = new Set(['#3b6fd4', '#e8b552', '#ffffff']);
+
+    const hits = offenders(/#[0-9A-Fa-f]{3,8}\b/g, {
+      skip: (file) => TSX_ONLY(file) || EXEMPT.has(file),
+    })
+      .filter((hit) => !THIRD_PARTY.has(hit.slice(hit.lastIndexOf('#'))))
+      .filter(
+        (hit) =>
+          !(
+            hit.startsWith('components/brand.tsx:') &&
+            PINNED_TO_SHIPPED_ASSET.has(hit.slice(hit.lastIndexOf('#')))
+          ),
+      );
     expect(hits).toEqual([]);
+  });
+
+  it('브랜드 마크 색이 배포된 앱 아이콘과 같다', () => {
+    /**
+     * `components/brand.tsx`(상단 바·랜딩·로그인)와 `scripts/gen-icons.mjs`(스토어·홈 화면·
+     * 파비콘 PNG)는 **같은 그림**이어야 한다. 값이 두 곳에 적혀 있으므로 한쪽만 고치는 일이
+     * 반드시 생긴다 — `layout.tsx` 의 `themeColor` 를 토큰과 비교하는 것과 같은 이유로
+     * 여기서 직접 맞춰 본다. 두 벌이던 마크를 한 벌로 합친 작업을 조용히 되돌리지 않게.
+     */
+    const script = readFileSync(
+      fileURLToPath(new URL('../../scripts/gen-icons.mjs', import.meta.url)),
+      'utf8',
+    );
+    const brand = FILES.find((f) => f.path === 'components/brand.tsx');
+    expect(brand, 'components/brand.tsx 를 찾지 못했습니다').toBeDefined();
+
+    for (const name of ['BRAND', 'WHITE', 'GOLD']) {
+      const inScript = new RegExp(`const ${name} = '(#[0-9a-fA-F]{3,8})'`).exec(script)?.[1];
+      const inMark = new RegExp(`const ${name} = '(#[0-9a-fA-F]{3,8})'`).exec(brand?.text ?? '')?.[1];
+      expect(inScript, `gen-icons.mjs 에서 ${name} 을 읽지 못했습니다`).toBeDefined();
+      expect(inMark, `brand.tsx 에서 ${name} 을 읽지 못했습니다`).toBeDefined();
+      expect(inMark?.toLowerCase(), `${name} 이 두 곳에서 다릅니다`).toBe(inScript?.toLowerCase());
+    }
   });
 
   it('브라우저 크롬 색이 --color-surface 와 같다', () => {
@@ -159,17 +262,59 @@ describe('디자인 토큰이 우회되지 않는다', () => {
      * 이모지가 UI 아이콘이면 안 되는 이유는 `components/icons.tsx` 주석에 있다 —
      * 상태를 표현할 수 없고, 플랫폼마다 다른 그림이 나오고, 절제된 팔레트를 이긴다.
      *
-     * 여행 표지 이모지는 **사용자가 고른 값**이라 남는다. 그 선택지를 들고 있는
-     * 파일과, 카톡으로 나가는 문구만 예외다.
+     * 여행 표지 이모지는 **사용자가 고른 값**이라 남는다. 예외는 그 선택지가 **적혀 있는
+     * 줄**에만 준다 — 그 줄 끝에 `allow-emoji: 이유` 주석을 붙이면 그 줄만 넘어간다.
+     *
+     * 전에는 예외가 **파일 단위**였다. 근거(표지 선택지)는 배열 리터럴 한 줄짜리인데
+     * 면제는 파일 전체에 걸렸고, 그래서 같은 파일에서 그려지던 UI 아이콘 이모지
+     * (`쓸 탭 고르기` 의 📋🗺️🎒🏨)가 **같이 면제돼 통과했다.**
      */
-    const DATA_FILES = new Set([
-      'app/new-trip.tsx',
-      'app/t/[id]/members/members-board.tsx',
-    ]);
-    const hits = offenders(
-      /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu,
-      (file) => DATA_FILES.has(file),
-    );
+    const hits = offenders(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/gu, {
+      skip: UI_SOURCE,
+      allow: /allow-emoji/,
+    });
     expect(hits).toEqual([]);
+  });
+});
+
+describe('같은 개념은 같은 아이콘으로 그린다', () => {
+  /**
+   * **사용자가 지적한 바로 그 문제를 막는다.** "쓸 탭 고르기" 의 `일정` 은 📋 인데
+   * 그 탭을 켜면 탭바에는 `calendar` 가 나왔다 — 고르는 대상과 그 결과가 같은 것임을
+   * 화면이 말해주지 않았다.
+   *
+   * 이모지 검사만으로는 이걸 못 잡는다. 📋 를 아무 아이콘 이름으로나 바꿔도 통과하기
+   * 때문이다. 타입(`IconName`)도 못 잡는다 — `calendar` 든 `bed` 든 둘 다 올바른 이름이다.
+   * **같은 라벨이 화면마다 다른 그림으로 나오는 것**은 사람 눈으로만 보이던 종류의 어긋남이고,
+   * 그래서 여기서 센다.
+   *
+   * 아이콘 테이블을 import 하지 않고 **본문에서 읽는** 이유: 이 테이블들은 `'use client'`
+   * 컴포넌트 안에 있거나 모듈 밖으로 내보내지 않는다. 검사하려고 export 를 늘리면
+   * 테스트가 제품 코드의 모양을 바꾸게 된다 — `layout.tsx` 의 `themeColor` 를 읽는
+   * 위 검사와 같은 방식을 쓴다.
+   */
+  it('라벨이 같으면 아이콘도 같다', () => {
+    const byLabel = new Map<string, { icon: string; where: string }>();
+    const conflicts: string[] = [];
+
+    for (const file of FILES) {
+      file.text.split('\n').forEach((line, i) => {
+        // `{ … label: '지출', icon: 'receipt' … }` — 순서는 파일마다 다르다
+        const label = /label: '([^']+)'/.exec(line)?.[1];
+        const icon = /icon: '([^']+)'/.exec(line)?.[1];
+        if (!label || !icon) return;
+
+        const where = `${file.path}:${i + 1}`;
+        const seen = byLabel.get(label);
+        if (!seen) byLabel.set(label, { icon, where });
+        else if (seen.icon !== icon) {
+          conflicts.push(`'${label}' — ${seen.where} 는 ${seen.icon}, ${where} 는 ${icon}`);
+        }
+      });
+    }
+
+    expect(conflicts).toEqual([]);
+    // 검사가 아무것도 못 읽고 통과하는 쪽으로 사라지지 않게 한다
+    expect(byLabel.size).toBeGreaterThan(10);
   });
 });

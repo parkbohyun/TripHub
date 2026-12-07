@@ -268,9 +268,11 @@ function Row({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <span aria-hidden className="text-lg">
-        <Icon name={icon} size={20} />
-      </span>
+      {/*
+        `text-lg` 로 감싼 `span` 이 있었다 — 이모지 시절의 잔재다. `Icon` 은 `size` 로 크기를
+        정하므로 글자 크기 클래스는 아무 일도 하지 않고, `aria-hidden` 도 `Icon` 이 이미 붙인다.
+      */}
+      <Icon name={icon} size={20} className="text-(--color-ink-soft)" />
       <div className="min-w-0 flex-1">
         <p className="text-body font-medium">
           {title}

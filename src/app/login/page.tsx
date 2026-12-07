@@ -34,7 +34,7 @@ export default async function LoginPage({
       <TopBar loggedIn={false} />
       <main className="mx-auto flex max-w-md flex-col justify-center gap-8 px-6 py-16">
       <div className="space-y-3">
-        <BrandMark size={32} className="text-(--color-brand-ink)" />
+        <BrandMark size={32} />
         <h1 className="text-heading font-bold tracking-tight">TripHub</h1>
         <p className="text-body leading-relaxed text-(--color-ink-soft)">
           여행 일정과 지출을 함께 관리합니다.
