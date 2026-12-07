@@ -59,11 +59,11 @@ export function EmailLogin({ next }: { next?: string }) {
           "로그인" 을 눌러볼 이유가 없어서 거기까지 가지 않는다 — 가입 경로를 만들어 두고
           찾을 수 없게 둔 셈이었다 (사용자 지적).
         */}
-        <p className="text-center text-[13px] text-(--color-ink-soft)">
+        <p className="text-center text-meta text-(--color-ink-soft)">
           계정이 없나요?{' '}
           <Link
             href={next ? `/signup?next=${encodeURIComponent(next)}` : '/signup'}
-            className="text-(--color-brand) underline"
+            className="text-(--color-brand-ink) underline"
           >
             이메일로 가입
           </Link>
@@ -75,7 +75,7 @@ export function EmailLogin({ next }: { next?: string }) {
           비밀번호를 한 번 넣어 본 다음에야 찾기 링크를 보게 된다. 가입 입구를
           폼 안에만 뒀던 것과 **같은 종류의 누락**이다 (사용자가 그걸 지적했다).
         */}
-        <p className="text-center text-[12px] text-(--color-ink-soft)">
+        <p className="text-center text-caption text-(--color-ink-soft)">
           <Link href="/forgot-password" className="underline">
             비밀번호를 잊으셨나요?
           </Link>
@@ -87,7 +87,7 @@ export function EmailLogin({ next }: { next?: string }) {
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
       <div className="space-y-1.5">
-        <label htmlFor={emailId} className="block text-[12px] font-medium text-(--color-ink-soft)">
+        <label htmlFor={emailId} className="block text-caption font-medium text-(--color-ink-soft)">
           이메일
         </label>
         <input
@@ -118,7 +118,7 @@ export function EmailLogin({ next }: { next?: string }) {
         required
       />
 
-      {error && <p className="text-[13px] text-(--color-minus)">{error}</p>}
+      {error && <p className="text-meta text-(--color-minus)">{error}</p>}
 
       <Button
         type="submit"
@@ -132,13 +132,13 @@ export function EmailLogin({ next }: { next?: string }) {
         로그인
       </Button>
 
-      <div className="flex items-baseline justify-between text-[13px]">
+      <div className="flex items-baseline justify-between text-meta">
         <Button variant="ghost" size="sm" onClick={() => setOpen(false)} className="px-1">
           닫기
         </Button>
         <Link
           href={next ? `/signup?next=${encodeURIComponent(next)}` : '/signup'}
-          className="text-(--color-brand) underline"
+          className="text-(--color-brand-ink) underline"
         >
           이메일로 가입
         </Link>
@@ -152,8 +152,8 @@ export function EmailLogin({ next }: { next?: string }) {
         다만 **확인된 주소에만** 보낼 수 있으므로 카카오 경로도 함께 남긴다 —
         조건을 못 채우는 사람에게 유일한 길이다.
       */}
-      <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
-        <Link href="/forgot-password" className="text-(--color-brand) underline">
+      <p className="text-caption leading-relaxed text-(--color-ink-soft)">
+        <Link href="/forgot-password" className="text-(--color-brand-ink) underline">
           비밀번호를 잊으셨나요?
         </Link>{' '}
         확인된 이메일로 재설정 링크를 보내 드립니다. 계정에 카카오를 연결해 두셨다면 위의{' '}

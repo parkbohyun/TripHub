@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons';
 import Link from 'next/link';
 import { TopBar } from '@/components/top-bar';
 import { getCurrentUser } from '@/server/auth';
@@ -37,8 +38,8 @@ export default async function VerifyEmailPage({
       <TopBar loggedIn={user !== null} />
       <main className="mx-auto max-w-md px-6 py-12">
         <header className="pb-7">
-          <p className="text-4xl">✉️</p>
-          <h1 className="pt-3 text-2xl font-bold tracking-tight">이메일 확인</h1>
+          <Icon name="mail" size={36} className="text-(--color-ink-soft) opacity-60" />
+          <h1 className="pt-3 text-heading font-bold tracking-tight">이메일 확인</h1>
         </header>
 
         {token ? (
@@ -50,12 +51,12 @@ export default async function VerifyEmailPage({
            * 여기서 할 수 있는 일이 없다.
            */
           <div className="space-y-4">
-            <p className="text-[15px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-body leading-relaxed text-(--color-ink-soft)">
               확인 링크가 올바르지 않습니다. 메일에 있는 링크를 <strong>전체</strong>
               복사해 다시 열어 주세요 — 메일 앱이 긴 링크를 줄이면서 끊는 경우가 있습니다.
             </p>
-            <p className="text-[14px]">
-              <Link href={user ? '/settings' : '/login'} className="text-(--color-brand) underline">
+            <p className="text-body">
+              <Link href={user ? '/settings' : '/login'} className="text-(--color-brand-ink) underline">
                 {user ? '설정에서 다시 보내기' : '로그인하고 다시 보내기'}
               </Link>
             </p>

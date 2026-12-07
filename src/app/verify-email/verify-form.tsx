@@ -68,7 +68,7 @@ export function VerifyEmailForm({ token, loggedIn }: { token: string; loggedIn: 
   if (phase.kind === 'done') {
     return (
       <div className="space-y-5">
-        <div className="rounded-(--radius-card) bg-(--color-plus)/10 px-4 py-3.5 text-[14px] leading-relaxed text-(--color-plus)">
+        <div className="rounded-(--radius-card) bg-(--color-plus)/10 px-4 py-3.5 text-body leading-relaxed text-(--color-plus)">
           <strong className="font-semibold">{phase.email}</strong> 확인이 끝났습니다.
         </div>
         {/*
@@ -86,7 +86,7 @@ export function VerifyEmailForm({ token, loggedIn }: { token: string; loggedIn: 
           {loggedIn ? 'TripHub 로 돌아가기' : '로그인하기'}
         </Button>
         {!loggedIn && (
-          <p className="text-[13px] leading-relaxed text-(--color-ink-soft)">
+          <p className="text-meta leading-relaxed text-(--color-ink-soft)">
             이 기기에서는 로그인되어 있지 않습니다. 가입한 기기에서는 그대로 쓰실 수 있습니다.
           </p>
         )}
@@ -97,22 +97,22 @@ export function VerifyEmailForm({ token, loggedIn }: { token: string; loggedIn: 
   if (phase.kind === 'failed') {
     return (
       <div className="space-y-5">
-        <div className="rounded-(--radius-card) bg-(--color-minus)/10 px-4 py-3.5 text-[14px] leading-relaxed text-(--color-minus)">
+        <div className="rounded-(--radius-card) bg-(--color-minus)/10 px-4 py-3.5 text-body leading-relaxed text-(--color-minus)">
           {phase.message}
         </div>
 
         {phase.retry ? (
-          <p className="text-[14px] leading-relaxed">
+          <p className="text-body leading-relaxed">
             {loggedIn ? (
               <>
-                <Link href="/settings" className="text-(--color-brand) underline">
+                <Link href="/settings" className="text-(--color-brand-ink) underline">
                   설정
                 </Link>
                 에서 확인 메일을 다시 보낼 수 있습니다.
               </>
             ) : (
               <>
-                <Link href="/login" className="text-(--color-brand) underline">
+                <Link href="/login" className="text-(--color-brand-ink) underline">
                   로그인
                 </Link>
                 하면 확인 메일을 다시 보낼 수 있습니다.
@@ -120,8 +120,8 @@ export function VerifyEmailForm({ token, loggedIn }: { token: string; loggedIn: 
             )}
           </p>
         ) : (
-          <p className="text-[14px]">
-            <Link href={loggedIn ? '/' : '/login'} className="text-(--color-brand) underline">
+          <p className="text-body">
+            <Link href={loggedIn ? '/' : '/login'} className="text-(--color-brand-ink) underline">
               {loggedIn ? 'TripHub 로 돌아가기' : '로그인하기'}
             </Link>
           </p>
@@ -132,7 +132,7 @@ export function VerifyEmailForm({ token, loggedIn }: { token: string; loggedIn: 
 
   return (
     <div className="space-y-5">
-      <p className="text-[15px] leading-relaxed text-(--color-ink-soft)">
+      <p className="text-body leading-relaxed text-(--color-ink-soft)">
         아래 버튼을 누르면 이메일 확인이 끝납니다.
       </p>
       <Button

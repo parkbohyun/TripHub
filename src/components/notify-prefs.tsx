@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Icon, type IconName } from './icons';
 import { Button, FOCUS_RING } from './ui';
 
 interface Prefs {
@@ -31,13 +32,13 @@ type Category = Exclude<keyof Prefs, 'planLeadMinutes'>;
  * → 테두리를 넣어 OFF 도 형태가 보이게 하고, **켜짐/꺼짐 글자를 함께** 적고,
  *   줄 전체를 버튼으로 만들었다.
  */
-const CATEGORIES: { key: Category; icon: string; label: string; detail: string }[] = [
-  { key: 'settle', icon: '💰', label: '정산', detail: '확정 · 보냈어요 · 입금 확인' },
-  { key: 'expense', icon: '🧾', label: '지출', detail: '등록 · 금액 변경 · 삭제' },
-  { key: 'plan', icon: '📋', label: '일정', detail: '등록 · 시간 변경 · 삭제 · 시작 임박' },
-  { key: 'member', icon: '🙋', label: '멤버', detail: '참여 · 나감 · 권한 변경' },
-  { key: 'packing', icon: '🎒', label: '준비물', detail: '추가 · 내 담당 지정 · 전부 완료' },
-  { key: 'booking', icon: '🏨', label: '예약', detail: '등록 · 지출로 등록' },
+const CATEGORIES: { key: Category; icon: IconName; label: string; detail: string }[] = [
+  { key: 'settle', icon: 'wallet', label: '정산', detail: '확정 · 보냈어요 · 입금 확인' },
+  { key: 'expense', icon: 'receipt', label: '지출', detail: '등록 · 금액 변경 · 삭제' },
+  { key: 'plan', icon: 'calendar', label: '일정', detail: '등록 · 시간 변경 · 삭제 · 시작 임박' },
+  { key: 'member', icon: 'users', label: '멤버', detail: '참여 · 나감 · 권한 변경' },
+  { key: 'packing', icon: 'backpack', label: '준비물', detail: '추가 · 내 담당 지정 · 전부 완료' },
+  { key: 'booking', icon: 'bed', label: '예약', detail: '등록 · 지출로 등록' },
 ];
 
 const LEADS = [
@@ -93,7 +94,7 @@ export function NotifyPrefs() {
   }
 
   if (!prefs) {
-    return <p className="text-[12px] text-(--color-ink-soft)">설정을 불러오는 중…</p>;
+    return <p className="text-caption text-(--color-ink-soft)">설정을 불러오는 중…</p>;
   }
 
   const allOff = CATEGORIES.every((c) => !prefs[c.key]);
@@ -117,10 +118,10 @@ export function NotifyPrefs() {
                 onClick={() => save({ [cat.key]: !on } as Partial<Prefs>)}
                 className={`flex w-full items-center gap-3 rounded-(--radius-chip) py-3 text-left disabled:opacity-50 ${FOCUS_RING}`}
               >
-                <span className="text-lg">{cat.icon}</span>
+                <Icon name={cat.icon} size={20} className="text-(--color-ink-soft)" />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[14px] font-medium">{cat.label}</span>
-                  <span className="block text-[11px] leading-relaxed text-(--color-ink-soft)">
+                  <span className="block text-body font-medium">{cat.label}</span>
+                  <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
                     {cat.detail}
                   </span>
                 </span>
@@ -128,8 +129,8 @@ export function NotifyPrefs() {
                 {/* 상태를 글자로도 적는다 — 색과 위치만으로는 판단이 안 된다 */}
                 <span
                   aria-hidden
-                  className={`shrink-0 text-[11px] font-semibold ${
-                    on ? 'text-(--color-brand)' : 'text-(--color-ink-soft)'
+                  className={`shrink-0 text-caption font-semibold ${
+                    on ? 'text-(--color-brand-ink)' : 'text-(--color-ink-soft)'
                   }`}
                 >
                   {on ? '켜짐' : '꺼짐'}
@@ -143,8 +144,13 @@ export function NotifyPrefs() {
                       : 'border-(--color-line) bg-(--color-muted)'
                   }`}
                 >
+                  {/*
+                    손잡이에 테두리를 둔다. 켜짐일 때는 브랜드색 트랙 위라 바탕만으로도
+                    보이지만, **꺼짐일 때는 연한 회색 트랙 위**라 바탕 차이가 1.1:1 밖에
+                    안 된다 — 그림자에만 기대면 사실상 안 보인다.
+                  */}
                   <span
-                    className={`absolute top-0.5 size-5 rounded-full bg-white shadow-md transition-transform ${
+                    className={`absolute top-0.5 size-5 rounded-full border border-(--color-control-line) bg-(--color-card) shadow-md transition-transform ${
                       on ? 'translate-x-[22px]' : 'translate-x-0.5'
                     }`}
                   />
@@ -165,7 +171,7 @@ export function NotifyPrefs() {
               Object.fromEntries(CATEGORIES.map((c) => [c.key, true])) as Partial<Prefs>,
             )
           }
-          className="flex-1 text-[12px]"
+          className="flex-1 text-caption"
         >
           전체 켜기
         </Button>
@@ -178,15 +184,15 @@ export function NotifyPrefs() {
               Object.fromEntries(CATEGORIES.map((c) => [c.key, false])) as Partial<Prefs>,
             )
           }
-          className="flex-1 text-[12px]"
+          className="flex-1 text-caption"
         >
           전체 끄기
         </Button>
       </div>
 
       {prefs.plan && (
-        <div className="rounded-xl bg-(--color-muted) px-3.5 py-3">
-          <p className="pb-2 text-[12px] font-medium">일정 시작 알림 시점</p>
+        <div className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-3">
+          <p className="pb-2 text-caption font-medium">일정 시작 알림 시점</p>
           <div className="flex flex-wrap gap-1.5">
             {LEADS.map((lead) => (
               <Button
@@ -197,13 +203,13 @@ export function NotifyPrefs() {
                 selected={prefs.planLeadMinutes === lead.value}
                 disabled={busy}
                 onClick={() => save({ planLeadMinutes: lead.value })}
-                className="px-2.5 py-1.5 text-[12px]"
+                className="px-2.5 py-1.5 text-caption"
               >
                 {lead.label}
               </Button>
             ))}
           </div>
-          <p className="pt-2 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <p className="pt-2 text-caption leading-relaxed text-(--color-ink-soft)">
             <strong>시각을 입력한 일정만</strong> 알립니다. 날짜만 정해둔 일정은 언제 알려야
             할지 알 수 없어 보내지 않습니다.
           </p>
@@ -211,12 +217,12 @@ export function NotifyPrefs() {
       )}
 
       {allOff && (
-        <p className="rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[12px] text-(--color-ink-soft)">
+        <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-caption text-(--color-ink-soft)">
           모든 종류를 껐습니다. 알림이 오지 않습니다.
         </p>
       )}
 
-      {error && <p className="text-[12px] text-(--color-minus)">{error}</p>}
+      {error && <p className="text-caption text-(--color-minus)">{error}</p>}
     </div>
   );
 }

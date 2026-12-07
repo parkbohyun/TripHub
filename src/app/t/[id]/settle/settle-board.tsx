@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon } from '@/components/icons';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { useUndoableDelete } from '@/components/snackbar';
@@ -125,8 +126,8 @@ export function SettleBoard({
   return (
     <>
       <header className="pb-4">
-        <h1 className="text-xl font-bold tracking-tight">정산</h1>
-        <p className="text-[13px] text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">정산</h1>
+        <p className="text-meta text-(--color-ink-soft)">
           총 <Money minor={summary.total} currency={baseCurrency} /> · 1인 평균{' '}
           <Money minor={summary.average} currency={baseCurrency} />
           {roundingUnit > 1 && ` · ${roundingUnit}원 단위로 맞춤`}
@@ -155,8 +156,8 @@ export function SettleBoard({
 
       {summary.total === 0 ? (
         <div className="py-12 text-center">
-          <p className="text-3xl">💰</p>
-          <p className="pt-2 text-[14px] text-(--color-ink-soft)">
+          <Icon name="wallet" size={36} className="text-(--color-ink-soft) opacity-60" />
+          <p className="pt-2 text-body text-(--color-ink-soft)">
             지출을 입력하면 여기서 자동으로 정산됩니다
           </p>
         </div>
@@ -176,7 +177,7 @@ export function SettleBoard({
                           call('cancel', `/api/trips/${tripId}/settlement`, 'DELETE');
                         }
                       }}
-                      className="px-1.5 py-0.5 text-[12px]"
+                      className="px-1.5 py-0.5 text-caption"
                     >
                       확정 취소
                     </Button>
@@ -210,7 +211,7 @@ export function SettleBoard({
                            * 확인까지 됐으면 위의 `받았어요` 가 맞다(그게 잔액을 지운다).
                            */
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+                            <p className="text-caption leading-relaxed text-(--color-ink-soft)">
                               {nameOf.get(s.fromUser) ?? '상대'}님이 보냈다고 했지만 아직 확인하지
                               못했다면
                             </p>
@@ -218,7 +219,7 @@ export function SettleBoard({
                               size="sm"
                               state={busy === s.id ? 'loading' : 'idle'}
                               onClick={() => call(s.id, `/api/settlements/${s.id}/sent`)}
-                              className="px-2.5 py-1.5 text-[11px]"
+                              className="px-2.5 py-1.5 text-caption"
                             >
                               보냄 표시
                             </Button>
@@ -257,7 +258,7 @@ export function SettleBoard({
                 ))}
               </ul>
               {summary.addedAfterFinalize > 0 && (
-                <p className="pt-2 text-[12px] text-(--color-ink-soft)">
+                <p className="pt-2 text-caption text-(--color-ink-soft)">
                   확정 이후 지출 {summary.addedAfterFinalize}건이 추가됐습니다. 아래 예상 송금은
                   그걸 포함한 최신 계산입니다.
                 </p>
@@ -270,8 +271,9 @@ export function SettleBoard({
             <SectionTitle>{finalized ? '최신 계산 (미확정)' : '보낼 돈'}</SectionTitle>
             {summary.transfers.length === 0 ? (
               <Card>
-                <p className="py-2 text-center text-[15px] font-semibold text-(--color-plus)">
-                  정산 완료 🎉
+                <p className="flex items-center justify-center gap-1.5 py-2 text-center text-body font-semibold text-(--color-plus)">
+                  <Icon name="check" size={18} strokeWidth={2.25} />
+                  정산 완료
                 </p>
               </Card>
             ) : (
@@ -343,32 +345,64 @@ export function SettleBoard({
             rows={contributions}
           />
 
-          {/* 개인별 잔액 — 접어두지 않고 막대로 한눈에 */}
+          {/*
+            개인별 잔액 — 접어두지 않고 막대로 한눈에.
+
+            **막대는 0 을 가운데 두고 양쪽으로 자란다.** 전에는 전부 왼쪽에서 자랐고
+            받을 돈/보낼 돈을 **색으로만** 구분했는데, 초록-빨강은 적록색각이상에서
+            거의 같은 색이다(측정: 라이트 ΔE 5.6 · 다크 3.2, 기준 8). 그 경우 막대는
+            "길이가 다른 회색 막대" 가 되어 아무 말도 하지 않았다.
+
+            방향을 **위치**로 옮기면 색과 무관하게 읽힌다 — 가운데 왼쪽이면 보낼 돈,
+            오른쪽이면 받을 돈. 색은 같은 말을 한 번 더 하는 역할로 내려온다.
+          */}
           <section className="pb-6">
             <SectionTitle>개인별 잔액</SectionTitle>
             <Card className="space-y-3">
+              <p className="text-caption text-(--color-ink-soft)">
+                가운데가 0 · 왼쪽 보낼 돈 · 오른쪽 받을 돈
+              </p>
               {summary.balances.map((b) => (
                 <div key={b.userId}>
-                  <div className="flex items-baseline justify-between text-[14px]">
+                  <div className="flex items-baseline justify-between text-body">
                     <span>
                       {nameOf.get(b.userId) ?? '?'}
                       {b.userId === myUserId && (
-                        <span className="pl-1 text-[11px] text-(--color-ink-soft)">나</span>
+                        <span className="pl-1 text-caption text-(--color-ink-soft)">나</span>
                       )}
                     </span>
                     <Money minor={b.net} currency={baseCurrency} signed className="font-semibold" />
                   </div>
-                  <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-(--color-muted)">
-                    <div
-                      className={b.net >= 0 ? 'bg-(--color-plus)' : 'bg-(--color-minus)'}
-                      style={{ width: `${(Math.abs(b.net) / maxAbs) * 100}%` }}
+                  {/*
+                    가장 큰 잔액이 반쪽을 꽉 채운다 (`/ maxAbs * 50`). 양쪽이 **같은 자**를
+                    쓰므로 "지훈이 가람보다 얼마나 더" 를 길이로 비교할 수 있다.
+                    0 쪽 끝은 각지게 두고 바깥 끝만 둥글린다 — 기준선에 붙어 있다는 표시다.
+                  */}
+                  <div className="relative mt-1.5 h-2">
+                    <div className="h-2 overflow-hidden rounded-full bg-(--color-muted)">
+                      {b.net !== 0 && (
+                        <span
+                          aria-hidden
+                          className={`absolute inset-y-0 ${
+                            b.net > 0
+                              ? 'left-1/2 rounded-r-full bg-(--color-plus)'
+                              : 'right-1/2 rounded-l-full bg-(--color-minus)'
+                          }`}
+                          style={{ width: `${(Math.abs(b.net) / maxAbs) * 50}%` }}
+                        />
+                      )}
+                    </div>
+                    {/* 0 기준선 — 막대 위아래로 조금 넘겨 눈금처럼 읽히게 한다 */}
+                    <span
+                      aria-hidden
+                      className="absolute -inset-y-1 left-1/2 w-px -translate-x-1/2 bg-(--color-ink-soft)"
                     />
                   </div>
                   {/*
                     보낸 돈·받은 돈을 결제액과 **따로** 적는다. 둘을 합치면 숫자는 맞지만
                     "왜 이 잔액인지" 를 설명할 수 없다 — 회비를 낸 사람은 결제한 게 아니다.
                   */}
-                  <p className="pt-0.5 text-[11px] text-(--color-ink-soft)">
+                  <p className="pt-0.5 text-caption text-(--color-ink-soft)">
                     낸 돈 <Money minor={b.paid} currency={baseCurrency} /> · 부담{' '}
                     <Money minor={b.owed} currency={baseCurrency} />
                     {b.sent > 0 && (
@@ -392,7 +426,7 @@ export function SettleBoard({
       )}
 
       {error && (
-        <p className="pb-4 text-center text-[14px] text-(--color-minus)">{error}</p>
+        <p className="pb-4 text-center text-body text-(--color-minus)">{error}</p>
       )}
 
       <ShareButton tripId={tripId} kind="settle" label="정산 요약 공유" />
@@ -427,7 +461,7 @@ function PayeePicker({
 }) {
   return (
     <div className="pt-3">
-      <p className="px-1 pb-1.5 text-[12px] font-medium text-(--color-ink-soft)">
+      <p className="px-1 pb-1.5 text-caption font-medium text-(--color-ink-soft)">
         정산 받을 사람 (선택)
       </p>
       <div className="flex flex-wrap gap-1.5">
@@ -436,7 +470,7 @@ function PayeePicker({
           size="sm"
           selected={value === null}
           onClick={() => onChange(null)}
-          className="text-[12px]"
+          className="text-caption"
         >
           지정 안 함
         </Button>
@@ -447,14 +481,14 @@ function PayeePicker({
             size="sm"
             selected={value === m.userId}
             onClick={() => onChange(value === m.userId ? null : m.userId)}
-            className="text-[12px]"
+            className="text-caption"
           >
             {nameOf.get(m.userId) ?? '?'}
             {m.userId === myUserId ? ' (나)' : ''}
           </Button>
         ))}
       </div>
-      <p className="px-1 pt-1.5 text-[11px] leading-relaxed text-(--color-ink-soft)">
+      <p className="px-1 pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
         {value === null
           ? '송금 건수가 가장 적은 경로로 확정합니다.'
           : `${nameOf.get(value) ?? '이 사람'}님이 전부 받고 받을 사람들에게 다시 보냅니다. 송금 건수는 늘어날 수 있습니다.`}
@@ -546,7 +580,7 @@ function ContributionSection({
             variant="link"
             size="sm"
             onClick={() => setOpen((v) => !v)}
-            className="px-1.5 py-0.5 text-[12px]"
+            className="px-1.5 py-0.5 text-caption"
             aria-expanded={open}
           >
             {open ? '닫기' : '+ 보낸 돈'}
@@ -557,7 +591,7 @@ function ContributionSection({
       </SectionTitle>
 
       {rows.length === 0 && !open && (
-        <p className="px-1 text-[12px] leading-relaxed text-(--color-ink-soft)">
+        <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
           회비를 미리 걷었거나 따로 송금했다면 적어 두세요. 각자 낸 만큼 잔액에서 빠지고,
           모자란 돈만 정산됩니다. 남으면 돌려줄 금액으로 잡힙니다.
         </p>
@@ -570,17 +604,17 @@ function ContributionSection({
             return (
               <div key={r.id} className="flex items-center gap-2 px-4 py-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px]">
+                  <p className="truncate text-body">
                     {nameOf.get(r.fromUser) ?? '?'} → {nameOf.get(r.toUser) ?? '?'}
                   </p>
                   {r.memo && (
-                    <p className="truncate text-[11px] text-(--color-ink-soft)">{r.memo}</p>
+                    <p className="truncate text-caption text-(--color-ink-soft)">{r.memo}</p>
                   )}
                 </div>
                 <Money
                   minor={r.amount}
                   currency={baseCurrency}
-                  className="shrink-0 text-[14px] font-semibold"
+                  className="shrink-0 text-body font-semibold"
                 />
                 {(isOwner || mine) && (
                   <Button
@@ -594,15 +628,15 @@ function ContributionSection({
                         message: `보낸 돈 기록을 삭제했습니다`,
                       })
                     }
-                    className="px-2 py-1 text-[11px]"
+                    className="px-2 py-1 text-caption"
                   >
-                    ✕
+                    <Icon name="close" size={16} />
                   </Button>
                 )}
               </div>
             );
           })}
-          <div className="flex justify-between px-4 py-2.5 text-[13px]">
+          <div className="flex justify-between px-4 py-2.5 text-meta">
             <span className="text-(--color-ink-soft)">합계</span>
             <Money minor={total} currency={baseCurrency} className="font-semibold" />
           </div>
@@ -613,7 +647,7 @@ function ContributionSection({
         <form onSubmit={submit} className="pt-2">
           <Card className="space-y-3">
             <div>
-              <p className="pb-1.5 text-[12px] font-medium text-(--color-ink-soft)">보낸 사람</p>
+              <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">보낸 사람</p>
               <div className="flex flex-wrap gap-1.5">
                 {members.map((m) => (
                   <Button
@@ -622,7 +656,7 @@ function ContributionSection({
                     size="sm"
                     selected={from === m.userId}
                     onClick={() => setFrom(m.userId)}
-                    className="text-[12px]"
+                    className="text-caption"
                   >
                     {m.displayName}
                     {m.userId === myUserId ? ' (나)' : ''}
@@ -632,7 +666,7 @@ function ContributionSection({
             </div>
 
             <div>
-              <p className="pb-1.5 text-[12px] font-medium text-(--color-ink-soft)">받은 사람</p>
+              <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">받은 사람</p>
               <div className="flex flex-wrap gap-1.5">
                 {members
                   .filter((m) => m.userId !== from)
@@ -643,7 +677,7 @@ function ContributionSection({
                       size="sm"
                       selected={to === m.userId}
                       onClick={() => setTo(m.userId)}
-                      className="text-[12px]"
+                      className="text-caption"
                     >
                       {m.displayName}
                       {m.userId === myUserId ? ' (나)' : ''}
@@ -658,7 +692,7 @@ function ContributionSection({
               inputMode="numeric"
               placeholder="0"
               aria-label="보낸 금액"
-              className="w-full rounded-(--radius-control) border border-(--color-line) bg-(--color-card) px-3.5 py-3 text-right text-xl font-bold tnum outline-none focus:border-(--color-brand)"
+              className="w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-right text-amount font-bold tnum outline-none focus:border-(--color-brand)"
             />
             <input
               value={memo}
@@ -672,16 +706,16 @@ function ContributionSection({
               적는 순간 확정이라는 사실을 미리 알린다 — 정산 송금과 달리 받는 쪽 확인 단계가
               없다. 그 이유는 서버 주석(`addContribution`) 참고.
             */}
-            <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-caption leading-relaxed text-(--color-ink-soft)">
               적으면 바로 잔액에 반영됩니다. 고칠 때는 지우고 다시 적어 주세요.
             </p>
 
             {!mayRecord && (
-              <p className="text-[12px] text-(--color-minus)">
+              <p className="text-caption text-(--color-minus)">
                 내가 주고받은 돈이거나 총무일 때만 적을 수 있습니다.
               </p>
             )}
-            {error && <p className="text-[13px] text-(--color-minus)">{error}</p>}
+            {error && <p className="text-meta text-(--color-minus)">{error}</p>}
 
             <Button
               type="submit"
@@ -722,30 +756,30 @@ function TransferCard({
 }) {
   return (
     <div
-      className={`rounded-2xl border bg-(--color-card) ${
+      className={`rounded-(--radius-card) border bg-(--color-card) ${
         highlight ? 'border-(--color-brand)' : 'border-(--color-line)'
       }`}
     >
       <div className="flex items-center gap-3 p-4">
         <div className="min-w-0 flex-1">
-          <p className="text-[15px]">
+          <p className="text-body">
             <span className="font-semibold">{from}</span>
             <span className="px-1.5 text-(--color-ink-soft)">→</span>
             <span className="font-semibold">{to}</span>
           </p>
           {status && (
-            <p className="text-[12px] text-(--color-ink-soft)">
+            <p className="text-caption text-(--color-ink-soft)">
               {status === 'pending'
                 ? '보내기 대기'
                 : status === 'sent'
                   ? '보냄 · 받은 사람 확인 대기'
                   : status === 'confirmed'
-                    ? '완료 ✓'
+                    ? '완료'
                     : '취소됨'}
             </p>
           )}
         </div>
-        <Money minor={amount} currency={currency} className="shrink-0 text-[15px] font-bold" />
+        <Money minor={amount} currency={currency} className="shrink-0 text-body font-bold" />
         {action}
       </div>
       {pay && <div className="border-t border-(--color-line) px-4 py-3">{pay}</div>}
@@ -770,7 +804,7 @@ function ActionButton({
       size="sm"
       onClick={onClick}
       state={busy ? 'loading' : 'idle'}
-      className="text-[12px]"
+      className="text-caption"
     >
       {children}
     </Button>

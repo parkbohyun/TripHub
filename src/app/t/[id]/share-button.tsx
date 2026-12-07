@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useState } from 'react';
 import { Button } from '@/components/ui';
 import { canUseShareSheet, RESULT_TEXT, shareOrCopy } from '@/lib/share';
@@ -59,12 +60,12 @@ export function ShareButton({
         onClick={run}
         state={state === 'busy' ? 'loading' : state === 'done' ? 'success' : 'idle'}
         loadingLabel="준비 중…"
-        className="text-[13px]"
+        className="text-meta"
       >
-        {state === 'done' ? '완료 ✓' : `${canUseShareSheet() ? '📤' : '📋'} ${label}`}
+        {state === 'done' ? ( '완료' ) : ( <><Icon name={canUseShareSheet() ? 'share' : 'copy'} size={14} /> {label}</> )}
       </Button>
       {notice && (
-        <p className="pt-1 text-center text-[11px] leading-relaxed text-(--color-ink-soft)">
+        <p className="pt-1 text-center text-caption leading-relaxed text-(--color-ink-soft)">
           {notice}
         </p>
       )}

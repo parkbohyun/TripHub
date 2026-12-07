@@ -2,7 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { Icon, type IconName } from '@/components/icons';
 import { enabledTabs, type OptionalTab } from '@/lib/trip-tabs';
+
+interface Tab {
+  seg: string;
+  label: string;
+  icon: IconName;
+  optional: boolean;
+}
 
 /**
  * 하단 탭. `seg` 가 빈 문자열이면 여행 홈이다.
@@ -12,22 +20,22 @@ import { enabledTabs, type OptionalTab } from '@/lib/trip-tabs';
  * 들어가므로 여기에 없다.
  */
 const TRIP_TABS = [
-  { seg: '', label: '홈', icon: '🏠', optional: false },
-  { seg: 'plan', label: '일정', icon: '📋', optional: true },
-  { seg: 'map', label: '지도', icon: '🗺️', optional: true },
-  { seg: 'expense', label: '지출', icon: '🧾', optional: false },
-  { seg: 'settle', label: '정산', icon: '💰', optional: false },
-] as const;
+  { seg: '', label: '홈', icon: 'home', optional: false },
+  { seg: 'plan', label: '일정', icon: 'calendar', optional: true },
+  { seg: 'map', label: '지도', icon: 'map', optional: true },
+  { seg: 'expense', label: '지출', icon: 'receipt', optional: false },
+  { seg: 'settle', label: '정산', icon: 'wallet', optional: false },
+] as const satisfies readonly Tab[];
 
 /**
  * 모임에는 일정·준비물·예약이 없다 — 하루에 끝나고, 차수와 돈만 있다.
  * 안 쓰는 탭을 남겨두면 눌러보고 빈 화면을 만나게 된다.
  */
 const DRINK_TABS = [
-  { seg: 'drink', label: '차수', icon: '🍽️', optional: false },
-  { seg: 'expense', label: '지출', icon: '🧾', optional: false },
-  { seg: 'settle', label: '정산', icon: '💰', optional: false },
-] as const;
+  { seg: 'drink', label: '차수', icon: 'utensils', optional: false },
+  { seg: 'expense', label: '지출', icon: 'receipt', optional: false },
+  { seg: 'settle', label: '정산', icon: 'wallet', optional: false },
+] as const satisfies readonly Tab[];
 
 /** 모바일 하단 탭바. 그 외 화면(멤버·준비물 등)은 홈에서 들어간다. */
 export function TabBar({
@@ -63,11 +71,27 @@ export function TabBar({
             <li key={tab.seg} className="flex-1">
               <Link
                 href={href}
-                className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] ${
-                  active ? 'font-semibold text-(--color-brand)' : 'text-(--color-ink-soft)'
+                /**
+                 * **현재 위치를 세 가지로 말한다**: 아이콘 뒤의 연한 바탕, 색, 글자 굵기.
+                 *
+                 * 전에는 색과 굵기뿐이었다. 아이콘이 이모지라 어느 상태에서나 똑같은
+                 * 그림이었기 때문인데, 그러면 색으로 구분하기 어려운 사람에게는 굵기
+                 * 차이만 남는다 — 작은 글자에서 그건 거의 차이가 아니다.
+                 *
+                 * `aria-current` 도 없었다 — 스크린리더는 지금 어느 탭인지 알 수 없었다.
+                 */
+                aria-current={active ? 'page' : undefined}
+                className={`flex flex-col items-center gap-1 py-2 text-caption ${
+                  active ? 'font-semibold text-(--color-brand-ink)' : 'text-(--color-ink-soft)'
                 }`}
               >
-                <span className="text-lg leading-none">{tab.icon}</span>
+                <span
+                  className={`flex h-7 w-12 items-center justify-center rounded-full ${
+                    active ? 'bg-(--color-brand-soft)' : ''
+                  }`}
+                >
+                  <Icon name={tab.icon} size={20} strokeWidth={active ? 2 : 1.5} />
+                </span>
                 {tab.label}
               </Link>
             </li>

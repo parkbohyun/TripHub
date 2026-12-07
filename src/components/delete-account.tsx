@@ -85,13 +85,13 @@ export function DeleteAccount({ nickname }: { nickname: string }) {
 
   return (
     <div className="space-y-3">
-      <p className="text-[13px] leading-relaxed">
+      <p className="text-meta leading-relaxed">
         계정을 삭제하면 <strong>카카오 연결이 끊기고</strong> 닉네임·프로필 사진·송금받을 계좌·알림
         설정이 지워집니다. <strong>되돌릴 수 없습니다.</strong>
       </p>
 
       {!preview ? (
-        <p className="text-[12px] text-(--color-ink-soft)">삭제 대상을 확인하는 중…</p>
+        <p className="text-caption text-(--color-ink-soft)">삭제 대상을 확인하는 중…</p>
       ) : (
         <div className="space-y-2">
           {blocked && (
@@ -166,7 +166,7 @@ export function DeleteAccount({ nickname }: { nickname: string }) {
             </Box>
           )}
 
-          <p className="text-[12px] leading-relaxed text-(--color-ink-soft)">
+          <p className="text-caption leading-relaxed text-(--color-ink-soft)">
             {[
               preview.hasPayoutAccount ? '등록한 계좌 삭제' : null,
               preview.devices > 0 ? `알림 기기 ${preview.devices}대 해제` : null,
@@ -180,7 +180,7 @@ export function DeleteAccount({ nickname }: { nickname: string }) {
 
       {!blocked && preview && (
         <label className="block space-y-1.5">
-          <span className="text-[12px] text-(--color-ink-soft)">
+          <span className="text-caption text-(--color-ink-soft)">
             확인을 위해 닉네임 <strong>{nickname}</strong> 을 그대로 입력해 주세요
           </span>
           <input
@@ -188,12 +188,12 @@ export function DeleteAccount({ nickname }: { nickname: string }) {
             onChange={(e) => setTyped(e.target.value)}
             placeholder={nickname}
             autoComplete="off"
-            className="w-full rounded-xl border border-(--color-line) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-minus)"
+            className="w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-minus)"
           />
         </label>
       )}
 
-      {error && <p className="text-[13px] text-(--color-minus)">{error}</p>}
+      {error && <p className="text-meta text-(--color-minus)">{error}</p>}
 
       <div className="flex gap-2">
         <Button
@@ -235,7 +235,7 @@ function Box({
         ? 'border-(--color-line) bg-(--color-brand-soft)'
         : 'border-(--color-line) bg-(--color-muted)';
   return (
-    <div className={`rounded-xl border px-3.5 py-2.5 text-[12px] leading-relaxed ${cls}`}>
+    <div className={`rounded-(--radius-control) border px-3.5 py-2.5 text-caption leading-relaxed ${cls}`}>
       {children}
     </div>
   );

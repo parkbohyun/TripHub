@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useEffect, useRef, useState } from 'react';
 import { isStaleResponse, placeQueryDecision } from '@/lib/place-query';
 import {
@@ -208,7 +209,7 @@ export function PlaceSearch({
           {recent.length > 0 && (
             <div>
               <div className="flex items-baseline justify-between px-1 pb-1">
-                <p className="text-[11px] font-medium text-(--color-ink-soft)">최근 선택</p>
+                <p className="text-caption font-medium text-(--color-ink-soft)">최근 선택</p>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -216,7 +217,7 @@ export function PlaceSearch({
                     clearRecent();
                     setRecent([]);
                   }}
-                  className="px-1 py-0 text-[11px]"
+                  className="px-1 py-0 text-caption"
                 >
                   지우기
                 </Button>
@@ -228,7 +229,7 @@ export function PlaceSearch({
                     variant="tonal"
                     size="sm"
                     onClick={() => pick(p)}
-                    className="max-w-full px-2.5 py-1.5 text-[12px]"
+                    className="max-w-full px-2.5 py-1.5 text-caption"
                     title={p.address || p.name}
                   >
                     <span className="truncate">{p.name}</span>
@@ -240,7 +241,7 @@ export function PlaceSearch({
 
           {suggestions.length > 0 && (
             <div>
-              <p className="px-1 pb-1 text-[11px] font-medium text-(--color-ink-soft)">
+              <p className="px-1 pb-1 text-caption font-medium text-(--color-ink-soft)">
                 이런 걸 찾으시나요
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -252,7 +253,7 @@ export function PlaceSearch({
                     // 추천은 **검색어**다 — 누르면 입력칸을 채워 평소 검색 경로를 그대로 탄다.
                     // 따로 조회하면 디바운스·낡은응답 차단을 두 번 구현하게 된다.
                     onClick={() => onChangeName(q)}
-                    className="px-2.5 py-1.5 text-[12px]"
+                    className="px-2.5 py-1.5 text-caption"
                   >
                     {q}
                   </Button>
@@ -264,21 +265,21 @@ export function PlaceSearch({
       )}
 
       {state === 'searching' && (
-        <p className="px-1 text-[11px] text-(--color-ink-soft)">검색 중…</p>
+        <p className="px-1 text-caption text-(--color-ink-soft)">검색 중…</p>
       )}
       {state === 'off' && message && (
-        <p className="px-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
+        <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
           {message} 그때까지는 장소 이름을 직접 적어 주세요.
         </p>
       )}
       {state === 'error' && (
-        <p className="px-1 text-[11px] text-(--color-ink-soft)">
+        <p className="px-1 text-caption text-(--color-ink-soft)">
           검색에 실패했습니다. 이름을 직접 적어도 됩니다.
         </p>
       )}
 
       {results && results.length > 0 && (
-        <ul className="max-h-52 divide-y divide-(--color-line) overflow-y-auto rounded-xl border border-(--color-line)">
+        <ul className="max-h-52 divide-y divide-(--color-line) overflow-y-auto rounded-(--radius-control) border border-(--color-line)">
           {results.map((place) => (
             <li key={`${place.name}-${place.lat}-${place.lng}`}>
               <button
@@ -288,15 +289,15 @@ export function PlaceSearch({
                 // 포커스 표시만 공통으로 가져온다
                 className={`w-full px-3.5 py-2.5 text-left hover:bg-(--color-muted) ${FOCUS_RING}`}
               >
-                <p className="text-[14px]">
+                <p className="text-body">
                   {place.name}
                   {place.category && (
-                    <span className="pl-1.5 text-[11px] text-(--color-ink-soft)">
+                    <span className="pl-1.5 text-caption text-(--color-ink-soft)">
                       {place.category}
                     </span>
                   )}
                 </p>
-                <p className="truncate text-[11px] text-(--color-ink-soft)">{place.address}</p>
+                <p className="truncate text-caption text-(--color-ink-soft)">{place.address}</p>
               </button>
             </li>
           ))}
@@ -309,11 +310,11 @@ export function PlaceSearch({
       */}
       {results && results.length === 0 && (
         <div className="rounded-(--radius-control) border border-(--color-line) px-3.5 py-4 text-center">
-          <p className="text-[13px]">
-            <span aria-hidden>🔍</span> &lsquo;{emptyQuery ?? value.trim()}&rsquo; 에 대한 결과가
+          <p className="text-meta">
+            <Icon name="search" size={14} className="inline" /> &lsquo;{emptyQuery ?? value.trim()}&rsquo; 에 대한 결과가
             없습니다
           </p>
-          <p className="pt-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <p className="pt-1 text-caption leading-relaxed text-(--color-ink-soft)">
             {destination?.trim()
               ? `지역명을 붙여 보세요 (예: ${destination.trim()} ${emptyQuery ?? value.trim()}). `
               : '가게 이름이나 주소를 그대로 넣어 보세요. '}

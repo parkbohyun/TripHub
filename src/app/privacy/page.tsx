@@ -31,15 +31,15 @@ export default function PrivacyPage() {
       <TopBar loggedIn={false} />
       <main className="mx-auto max-w-md px-5 pt-6 pb-16">
         <header className="pb-6">
-          <Link href="/" className="text-[13px] text-(--color-ink-soft)">
+          <Link href="/" className="text-meta text-(--color-ink-soft)">
             ← 처음으로
           </Link>
-          <h1 className="pt-1 text-xl font-bold tracking-tight">개인정보처리방침</h1>
-          <p className="pt-1 text-[13px] text-(--color-ink-soft)">
+          <h1 className="pt-1 text-heading font-bold tracking-tight">개인정보처리방침</h1>
+          <p className="pt-1 text-meta text-(--color-ink-soft)">
             TripHub 은 여행 일정과 지출을 함께 관리하고 정산하는 서비스입니다. 아래는 이 서비스가
             실제로 저장하는 것과 쓰는 곳입니다.
           </p>
-          <p className="pt-2 text-[12px] text-(--color-ink-soft)">최종 수정 2026-12-07</p>
+          <p className="pt-2 text-caption text-(--color-ink-soft)">최종 수정 2026-12-07</p>
         </header>
 
         <Section title="1. 수집하는 정보">
@@ -87,7 +87,7 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="2. 누구에게 보이는지">
-          <ul className="space-y-2 text-[13px] leading-relaxed">
+          <ul className="space-y-2 text-meta leading-relaxed">
             <Li>
               여행의 일정·지출·정산은 <strong>그 여행의 멤버에게만</strong> 보입니다. 멤버가 아닌
               사람은 여행이 존재하는지도 알 수 없습니다.
@@ -117,7 +117,7 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="3. 외부 서비스로 나가는 정보">
-          <p className="pb-3 text-[13px] leading-relaxed text-(--color-ink-soft)">
+          <p className="pb-3 text-meta leading-relaxed text-(--color-ink-soft)">
             아래 기능을 쓸 때만, 그 기능에 필요한 값만 나갑니다.
           </p>
           <Table
@@ -174,7 +174,7 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="4. 보관과 삭제">
-          <ul className="space-y-2 text-[13px] leading-relaxed">
+          <ul className="space-y-2 text-meta leading-relaxed">
             <Li>
               여행을 <strong>영구 삭제</strong>하면 그 여행의 일정·지출·정산·초대 링크·모임통장·회비가
               함께 사라집니다 (여행 만든 사람만 가능).
@@ -228,7 +228,7 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="5. 안전하게 다루는 방법">
-          <ul className="space-y-2 text-[13px] leading-relaxed">
+          <ul className="space-y-2 text-meta leading-relaxed">
             <Li>모든 통신은 HTTPS 로 암호화됩니다.</Li>
             <Li>
               로그인 상태는 서명된 쿠키로 관리하며,{' '}
@@ -273,7 +273,7 @@ export default function PrivacyPage() {
         </Section>
 
         <Section title="6. 아동">
-          <p className="text-[13px] leading-relaxed">
+          <p className="text-meta leading-relaxed">
             만 14세 미만 아동을 대상으로 하지 않으며, 해당 연령대의 정보를 의도적으로 수집하지
             않습니다.
           </p>
@@ -281,23 +281,23 @@ export default function PrivacyPage() {
 
         <Section title="7. 문의 · 삭제 요청">
           <Card className="space-y-1.5">
-            <p className="text-[13px]">
+            <p className="text-meta">
               운영자 <strong>디브</strong>
             </p>
-            <p className="text-[13px]">
+            <p className="text-meta">
               이메일{' '}
               <a href="mailto:dhub@d-hub.kr" className="underline">
                 dhub@d-hub.kr
               </a>
             </p>
-            <p className="pt-1 text-[12px] leading-relaxed text-(--color-ink-soft)">
+            <p className="pt-1 text-caption leading-relaxed text-(--color-ink-soft)">
               열람 · 정정 · 삭제 · 처리 정지 요청을 받습니다. 앱을 지운 뒤에도 이 페이지와
               이메일로 요청할 수 있습니다.
             </p>
           </Card>
         </Section>
 
-        <p className="pt-2 text-[12px] leading-relaxed text-(--color-ink-soft)">
+        <p className="pt-2 text-caption leading-relaxed text-(--color-ink-soft)">
           이 방침이 바뀌면 이 페이지에 최종 수정일과 함께 올립니다. 중요한 변경은 앱 안에서도
           알립니다.
         </p>
@@ -320,8 +320,8 @@ function Table({ rows }: { rows: [string, string][] }) {
     <Card className="divide-y divide-(--color-line) p-0">
       {rows.map(([what, why]) => (
         <div key={what} className="px-4 py-2.5">
-          <p className="text-[13px]">{what}</p>
-          <p className="pt-0.5 text-[11px] leading-relaxed text-(--color-ink-soft)">{why}</p>
+          <p className="text-meta">{what}</p>
+          <p className="pt-0.5 text-caption leading-relaxed text-(--color-ink-soft)">{why}</p>
         </div>
       ))}
     </Card>
@@ -330,7 +330,7 @@ function Table({ rows }: { rows: [string, string][] }) {
 
 function Note({ children }: { children: React.ReactNode }) {
   return (
-    <p className="mt-2 rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[12px] leading-relaxed">
+    <p className="mt-2 rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-caption leading-relaxed">
       {children}
     </p>
   );

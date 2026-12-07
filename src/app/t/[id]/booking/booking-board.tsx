@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { Icon, type IconName } from '@/components/icons';
 import { useUndoableDelete } from '@/components/snackbar';
 import { Button, Card, formatMinor, INPUT_CLASS, SectionTitle } from '@/components/ui';
 import { Sheet } from '../plan/plan-board';
@@ -38,14 +39,14 @@ interface Member {
 }
 
 const KINDS = [
-  { value: 'stay', label: '숙소', icon: '🏨' },
-  { value: 'flight', label: '항공', icon: '✈️' },
-  { value: 'train', label: '기차', icon: '🚄' },
-  { value: 'bus', label: '버스', icon: '🚌' },
-  { value: 'car', label: '렌터카', icon: '🚗' },
-  { value: 'ticket', label: '티켓', icon: '🎫' },
-  { value: 'etc', label: '기타', icon: '•' },
-] as const;
+  { value: 'stay', label: '숙소', icon: 'bed' },
+  { value: 'flight', label: '항공', icon: 'plane' },
+  { value: 'train', label: '기차', icon: 'train' },
+  { value: 'bus', label: '버스', icon: 'bus' },
+  { value: 'car', label: '렌터카', icon: 'car' },
+  { value: 'ticket', label: '티켓', icon: 'ticket' },
+  { value: 'etc', label: '기타', icon: 'dot' },
+] as const satisfies readonly { value: string; label: string; icon: IconName }[];
 
 const KIND_MAP = Object.fromEntries(KINDS.map((k) => [k.value, k]));
 
@@ -135,8 +136,8 @@ export function BookingBoard({
   return (
     <>
       <header className="pb-4">
-        <h1 className="text-xl font-bold tracking-tight">예약 · 링크</h1>
-        <p className="text-[13px] text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">예약 · 링크</h1>
+        <p className="text-meta text-(--color-ink-soft)">
           예약은 금액과 결제자를 넣으면 지출로 바로 올릴 수 있습니다
         </p>
       </header>
@@ -144,7 +145,7 @@ export function BookingBoard({
       <section className="pb-6">
         <SectionTitle>예약 {bookings.length > 0 ? `(${bookings.length})` : ''}</SectionTitle>
         {bookings.length === 0 ? (
-          <p className="px-1 text-[12px] leading-relaxed text-(--color-ink-soft)">
+          <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
             숙소·항공·티켓의 예약번호와 체크인 시각을 여기 모아두면 현장에서 찾기 쉽습니다.
           </p>
         ) : (
@@ -153,10 +154,10 @@ export function BookingBoard({
               <li key={b.id}>
                 <Card className="space-y-2">
                   <div className="flex items-start gap-3">
-                    <span className="text-lg">{KIND_MAP[b.kind]?.icon ?? '•'}</span>
+                    <Icon name={KIND_MAP[b.kind]?.icon ?? "dot"} size={20} className="text-(--color-ink-soft)" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[15px] font-medium">{b.name}</p>
-                      <p className="text-[12px] text-(--color-ink-soft)">
+                      <p className="text-body font-medium">{b.name}</p>
+                      <p className="text-caption text-(--color-ink-soft)">
                         {[
                           KIND_MAP[b.kind]?.label,
                           b.checkIn ? fmtDateTime(b.checkIn) : null,
@@ -166,20 +167,20 @@ export function BookingBoard({
                           .join(' · ')}
                       </p>
                       {b.address && (
-                        <p className="pt-0.5 text-[12px] text-(--color-ink-soft)">{b.address}</p>
+                        <p className="pt-0.5 text-caption text-(--color-ink-soft)">{b.address}</p>
                       )}
                       {b.confirmNo && (
-                        <p className="pt-0.5 text-[13px]">
+                        <p className="pt-0.5 text-meta">
                           예약번호 <span className="tnum font-medium">{b.confirmNo}</span>
                         </p>
                       )}
                     </div>
                     {b.amount != null && (
                       <div className="shrink-0 text-right">
-                        <p className="tnum text-[15px] font-semibold">
+                        <p className="tnum text-body font-semibold">
                           {formatMinor(b.amount, b.currency ?? baseCurrency)}
                         </p>
-                        <p className="text-[11px] text-(--color-ink-soft)">
+                        <p className="text-caption text-(--color-ink-soft)">
                           {b.currency ?? baseCurrency}
                           {b.payerUserId ? ` · ${nameOf.get(b.payerUserId) ?? '?'}` : ''}
                         </p>
@@ -188,7 +189,7 @@ export function BookingBoard({
                   </div>
 
                   {b.memo && (
-                    <p className="text-[13px] whitespace-pre-wrap text-(--color-ink-soft)">
+                    <p className="text-meta whitespace-pre-wrap text-(--color-ink-soft)">
                       {b.memo}
                     </p>
                   )}
@@ -199,14 +200,14 @@ export function BookingBoard({
                         href={b.url}
                         target="_blank"
                         rel="noreferrer noopener"
-                        className="rounded-lg bg-(--color-muted) px-2.5 py-1.5 text-[12px] text-(--color-brand)"
+                        className="rounded-(--radius-chip) bg-(--color-muted) px-2.5 py-1.5 text-caption text-(--color-brand-ink)"
                       >
                         예약 페이지
                       </a>
                     )}
                     {b.expenseId ? (
-                      <span className="rounded-lg bg-(--color-muted) px-2.5 py-1.5 text-[12px] text-(--color-plus)">
-                        지출 등록됨 ✓
+                      <span className="rounded-(--radius-chip) bg-(--color-muted) px-2.5 py-1.5 text-caption text-(--color-plus)">
+                        지출 등록됨 <Icon name="check" size={14} />
                       </span>
                     ) : (
                       canEdit && (
@@ -222,7 +223,7 @@ export function BookingBoard({
                               'POST',
                             )
                           }
-                          className="px-2.5 py-1.5 text-[12px]"
+                          className="px-2.5 py-1.5 text-caption"
                         >
                           지출로 올리기
                         </Button>
@@ -233,7 +234,7 @@ export function BookingBoard({
                         variant="ghost"
                         size="sm"
                         onClick={() => setEditing(b)}
-                        className="px-2.5 py-1.5 text-[12px]"
+                        className="px-2.5 py-1.5 text-caption"
                       >
                         수정
                       </Button>
@@ -243,7 +244,7 @@ export function BookingBoard({
                         variant="danger"
                         size="sm"
                         onClick={() => remove(b)}
-                        className="px-2.5 py-1.5 text-[12px]"
+                        className="px-2.5 py-1.5 text-caption"
                       >
                         삭제
                       </Button>
@@ -271,7 +272,7 @@ export function BookingBoard({
       <section className="pb-6">
         <SectionTitle>링크 {links.length > 0 ? `(${links.length})` : ''}</SectionTitle>
         {links.length === 0 ? (
-          <p className="px-1 pb-2 text-[12px] leading-relaxed text-(--color-ink-soft)">
+          <p className="px-1 pb-2 text-caption leading-relaxed text-(--color-ink-soft)">
             가고 싶은 맛집·블로그 글을 모아두는 곳입니다.
           </p>
         ) : (
@@ -284,10 +285,10 @@ export function BookingBoard({
                   rel="noreferrer noopener"
                   className="min-w-0 flex-1"
                 >
-                  <p className="truncate text-[14px] text-(--color-brand)">
+                  <p className="truncate text-body text-(--color-brand-ink)">
                     {l.title || hostOf(l.url)}
                   </p>
-                  <p className="truncate text-[11px] text-(--color-ink-soft)">{l.url}</p>
+                  <p className="truncate text-caption text-(--color-ink-soft)">{l.url}</p>
                 </a>
                 {/*
                   링크는 **hard delete** 라 되돌릴 수 없다(복원할 행이 남지 않는다).
@@ -303,10 +304,10 @@ export function BookingBoard({
                         call(l.id, `/api/trips/${tripId}/links/${l.id}`, 'DELETE');
                       }
                     }}
-                    className="px-2 text-[12px]"
+                    className="px-2 text-caption"
                     aria-label="링크 삭제"
                   >
-                    ✕
+                    <Icon name="close" size={16} />
                   </Button>
                 )}
               </div>
@@ -348,7 +349,7 @@ export function BookingBoard({
         <ShareButton tripId={tripId} kind="booking" label="예약 정보 공유" />
       </div>
 
-      {error && <p className="pb-4 text-center text-[14px] text-(--color-minus)">{error}</p>}
+      {error && <p className="pb-4 text-center text-body text-(--color-minus)">{error}</p>}
 
       {editing && (
         <BookingSheet
@@ -456,9 +457,9 @@ function BookingSheet({
               size="sm"
               selected={form.kind === k.value}
               onClick={() => set('kind', k.value)}
-              className="text-[13px]"
+              className="text-meta"
             >
-              {k.icon} {k.label}
+              <Icon name={k.icon} size={16} /> {k.label}
             </Button>
           ))}
         </div>
@@ -475,7 +476,7 @@ function BookingSheet({
 
         <div className="grid grid-cols-2 gap-3">
           <label className="block space-y-1.5">
-            <span className="text-[12px] text-(--color-ink-soft)">시작 (체크인)</span>
+            <span className="text-caption text-(--color-ink-soft)">시작 (체크인)</span>
             <input
               type="datetime-local"
               value={form.checkIn}
@@ -484,7 +485,7 @@ function BookingSheet({
             />
           </label>
           <label className="block space-y-1.5">
-            <span className="text-[12px] text-(--color-ink-soft)">종료 (체크아웃)</span>
+            <span className="text-caption text-(--color-ink-soft)">종료 (체크아웃)</span>
             <input
               type="datetime-local"
               value={form.checkOut}
@@ -518,7 +519,7 @@ function BookingSheet({
 
         <div>
           <label className="block space-y-1.5">
-            <span className="text-[12px] text-(--color-ink-soft)">
+            <span className="text-caption text-(--color-ink-soft)">
               금액 ({baseCurrency}) — 넣으면 지출로 올릴 수 있습니다
             </span>
             <input
@@ -532,7 +533,7 @@ function BookingSheet({
         </div>
 
         <div>
-          <p className="pb-1.5 text-[12px] text-(--color-ink-soft)">결제한 사람 (선택)</p>
+          <p className="pb-1.5 text-caption text-(--color-ink-soft)">결제한 사람 (선택)</p>
           <div className="flex flex-wrap gap-1.5">
             {members.map((m) => (
               <Button
@@ -544,7 +545,7 @@ function BookingSheet({
                 onClick={() =>
                   set('payerUserId', form.payerUserId === m.userId ? '' : m.userId)
                 }
-                className="text-[13px]"
+                className="text-meta"
               >
                 {m.displayName}
                 {m.userId === myUserId ? ' (나)' : ''}
@@ -561,7 +562,7 @@ function BookingSheet({
           className={inputClass}
         />
 
-        {error && <p className="text-[14px] text-(--color-minus)">{error}</p>}
+        {error && <p className="text-body text-(--color-minus)">{error}</p>}
 
         <Button
           type="submit"

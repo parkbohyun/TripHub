@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { PayRow } from '@/components/pay-row';
@@ -134,7 +135,7 @@ export function DuesSection({
                 variant="link"
                 size="sm"
                 onClick={() => setOpen((v) => (v === 'pot' ? 'none' : 'pot'))}
-                className="px-1.5 py-0.5 text-[12px]"
+                className="px-1.5 py-0.5 text-caption"
                 aria-expanded={open === 'pot'}
               >
                 {pot ? '모임통장' : '+ 모임통장'}
@@ -143,7 +144,7 @@ export function DuesSection({
                 variant="link"
                 size="sm"
                 onClick={() => setOpen((v) => (v === 'create' ? 'none' : 'create'))}
-                className="px-1.5 py-0.5 text-[12px]"
+                className="px-1.5 py-0.5 text-caption"
                 aria-expanded={open === 'create'}
               >
                 {open === 'create' ? '닫기' : '+ 회비 모으기'}
@@ -154,7 +155,7 @@ export function DuesSection({
       >
         회비 모으기
         {todo > 0 && (
-          <span className="pl-1.5 text-[11px] font-medium text-(--color-minus)">
+          <span className="pl-1.5 text-caption font-medium text-(--color-minus)">
             낼 회비 {todo}건
           </span>
         )}
@@ -181,7 +182,7 @@ export function DuesSection({
       )}
 
       {visible.length === 0 && open === 'none' && (
-        <p className="px-1 text-[12px] leading-relaxed text-(--color-ink-soft)">
+        <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
           {isOwner
             ? '회비를 걷을 때 쓰세요. 금액·대상자·마감일을 정하면 멤버들에게 납부 요청이 표시되고, 각자 토스로 보낼 수 있습니다.'
             : '아직 요청된 회비가 없습니다.'}
@@ -237,7 +238,7 @@ function DuesCard({
   const p = dues.progress;
 
   /** 수령 대상 표시 — **모임통장과 개인을 분명히 구분한다** (요청 항목) */
-  const payeeIcon = dues.account.source === 'pot' ? '🏦' : '👤';
+  const payeeIcon: IconName = dues.account.source === 'pot' ? 'bank' : 'user';
   const payeeName =
     dues.account.source === 'pot'
       ? dues.account.holderName
@@ -300,20 +301,20 @@ function DuesCard({
       {/* ── 머리말 ── */}
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-[15px] font-semibold">
+          <p className="flex items-center gap-1.5 text-body font-semibold">
             <span className="truncate">{dues.title}</span>
             {closed && (
-              <span className="shrink-0 rounded-md bg-(--color-muted) px-1.5 py-0.5 text-[10px] font-medium text-(--color-ink-soft)">
+              <span className="shrink-0 rounded-(--radius-chip) bg-(--color-muted) px-1.5 py-0.5 text-caption font-medium text-(--color-ink-soft)">
                 종료
               </span>
             )}
             {p.done && !closed && (
-              <span className="shrink-0 rounded-md bg-(--color-plus)/15 px-1.5 py-0.5 text-[10px] font-medium text-(--color-plus)">
+              <span className="shrink-0 rounded-(--radius-chip) bg-(--color-plus)/15 px-1.5 py-0.5 text-caption font-medium text-(--color-plus)">
                 전원 완료
               </span>
             )}
           </p>
-          <p className="pt-0.5 text-[12px] text-(--color-ink-soft)">
+          <p className="pt-0.5 text-caption text-(--color-ink-soft)">
             1인 <Money minor={dues.amount} currency={baseCurrency} /> · {p.total}명
             {due && (
               <span className={overdue ? ' text-(--color-minus)' : ''}>
@@ -323,15 +324,15 @@ function DuesCard({
             )}
           </p>
           {dues.memo && (
-            <p className="pt-1 text-[12px] leading-relaxed text-(--color-ink-soft)">{dues.memo}</p>
+            <p className="pt-1 text-caption leading-relaxed text-(--color-ink-soft)">{dues.memo}</p>
           )}
         </div>
       </div>
 
       {/* ── 수령 대상 (모임통장 / 개인 구분) ── */}
       <div className="rounded-(--radius-control) bg-(--color-muted) px-3 py-2.5">
-        <p className="text-[12px]">
-          <span aria-hidden>{payeeIcon}</span>{' '}
+        <p className="text-caption">
+          <Icon name={payeeIcon} size={14} className="inline" />{' '}
           <strong className="font-semibold">{payeeName}</strong>
           <span className="text-(--color-ink-soft)">
             {' · '}
@@ -339,7 +340,7 @@ function DuesCard({
           </span>
         </p>
         {dues.account.accountNo === null && (
-          <p className="pt-1 text-[11px] text-(--color-ink-soft)">
+          <p className="pt-1 text-caption text-(--color-ink-soft)">
             납부 대상이 아니라 계좌번호는 표시하지 않습니다.
           </p>
         )}
@@ -349,12 +350,12 @@ function DuesCard({
       {dues.mine && (
         <div className="space-y-2 border-t border-(--color-line) pt-3">
           <div className="flex items-baseline justify-between">
-            <p className="text-[13px] font-medium">내가 낼 회비</p>
+            <p className="text-meta font-medium">내가 낼 회비</p>
             <p className="flex items-baseline gap-1.5">
               <Money
                 minor={dues.mine.amount}
                 currency={baseCurrency}
-                className="text-[15px] font-semibold"
+                className="text-body font-semibold"
               />
               <StatusBadge status={dues.mine.status} />
             </p>
@@ -388,7 +389,7 @@ function DuesCard({
               state={busy === `${myUserId}:sent` ? 'loading' : 'idle'}
               loadingLabel="표시 중…"
               onClick={() => void patchStatus(myUserId, 'sent')}
-              className="text-[13px]"
+              className="text-meta"
             >
               보냈어요로 표시
             </Button>
@@ -396,7 +397,7 @@ function DuesCard({
 
           {!closed && dues.mine.status === 'sent' && (
             <div className="space-y-1.5">
-              <p className="text-[12px] leading-relaxed text-(--color-ink-soft)">
+              <p className="text-caption leading-relaxed text-(--color-ink-soft)">
                 총무가 입금을 확인하면 납부 완료가 됩니다. 토스는 이체 결과를 알려주지 않아서
                 사람이 확인해야 합니다.
               </p>
@@ -405,7 +406,7 @@ function DuesCard({
                 size="sm"
                 state={busy === `${myUserId}:unpaid` ? 'loading' : 'idle'}
                 onClick={() => void patchStatus(myUserId, 'unpaid')}
-                className="text-[12px]"
+                className="text-caption"
               >
                 잘못 눌렀어요 (미납으로)
               </Button>
@@ -413,7 +414,7 @@ function DuesCard({
           )}
 
           {dues.mine.status === 'paid' && (
-            <p className="text-[12px] text-(--color-plus)">
+            <p className="text-caption text-(--color-plus)">
               총무가 입금을 확인했습니다.
             </p>
           )}
@@ -423,7 +424,7 @@ function DuesCard({
       {/* ── 총무 현황 ── */}
       {isOwner && (
         <div className="space-y-2.5 border-t border-(--color-line) pt-3">
-          <div className="flex items-baseline justify-between text-[13px]">
+          <div className="flex items-baseline justify-between text-meta">
             <span className="font-medium">
               납부 {p.paidCount}/{p.total}명
             </span>
@@ -449,7 +450,7 @@ function DuesCard({
             />
           </div>
 
-          <p className="text-[11px] text-(--color-ink-soft)">
+          <p className="text-caption text-(--color-ink-soft)">
             미납 <Money minor={p.outstanding} currency={baseCurrency} />
             {p.sentCount > 0 && (
               <>
@@ -463,7 +464,7 @@ function DuesCard({
             variant="link"
             size="sm"
             onClick={() => setExpanded((v) => !v)}
-            className="px-1 py-0.5 text-[12px]"
+            className="px-1 py-0.5 text-caption"
             aria-expanded={expanded}
           >
             {expanded ? '명단 닫기' : `명단 보기 (${p.total}명)`}
@@ -480,16 +481,16 @@ function DuesCard({
                 );
                 return (
                   <li key={m.userId} className="flex items-center gap-2 px-3 py-2">
-                    <span className="min-w-0 flex-1 truncate text-[13px]">
+                    <span className="min-w-0 flex-1 truncate text-meta">
                       {nameOf.get(m.userId) ?? '?'}
                       {m.userId === myUserId && (
-                        <span className="pl-1 text-[11px] text-(--color-ink-soft)">나</span>
+                        <span className="pl-1 text-caption text-(--color-ink-soft)">나</span>
                       )}
                     </span>
                     <Money
                       minor={m.amount}
                       currency={baseCurrency}
-                      className="shrink-0 text-[12px] tnum"
+                      className="shrink-0 text-caption tnum"
                     />
                     <StatusBadge status={m.status} />
                     {m.status === 'paid'
@@ -499,7 +500,7 @@ function DuesCard({
                             size="sm"
                             state={busy === `${m.userId}:unpaid` ? 'loading' : 'idle'}
                             onClick={() => void patchStatus(m.userId, 'unpaid')}
-                            className="shrink-0 text-[11px]"
+                            className="shrink-0 text-caption"
                           >
                             되돌리기
                           </Button>
@@ -510,7 +511,7 @@ function DuesCard({
                             size="sm"
                             state={busy === `${m.userId}:paid` ? 'loading' : 'idle'}
                             onClick={() => void patchStatus(m.userId, 'paid')}
-                            className="shrink-0 text-[11px]"
+                            className="shrink-0 text-caption"
                           >
                             입금 확인
                           </Button>
@@ -528,7 +529,7 @@ function DuesCard({
                 size="sm"
                 state={busy === 'open' ? 'loading' : 'idle'}
                 onClick={() => void setDuesStatus('open')}
-                className="text-[12px]"
+                className="text-caption"
               >
                 다시 열기
               </Button>
@@ -538,7 +539,7 @@ function DuesCard({
                 size="sm"
                 state={busy === 'closed' ? 'loading' : 'idle'}
                 onClick={() => void setDuesStatus('closed')}
-                className="text-[12px]"
+                className="text-caption"
               >
                 종료
               </Button>
@@ -555,21 +556,21 @@ function DuesCard({
                   message: `회비 "${dues.title}" 를 삭제했습니다`,
                 })
               }
-              className="shrink-0 text-[11px]"
+              className="shrink-0 text-caption"
             >
               삭제
             </Button>
           </div>
 
           {!closed && p.unpaidCount > 0 && (
-            <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-caption leading-relaxed text-(--color-ink-soft)">
               종료하면 납부 상태를 더 바꿀 수 없습니다. 미납 {p.unpaidCount}명이 남아 있습니다.
             </p>
           )}
         </div>
       )}
 
-      {error && <p className="text-[12px] text-(--color-minus)">{error}</p>}
+      {error && <p className="text-caption text-(--color-minus)">{error}</p>}
     </Card>
   );
 }
@@ -580,11 +581,11 @@ function StatusBadge({ status }: { status: DuesPaymentStatus }) {
     status === 'paid'
       ? 'bg-(--color-plus)/15 text-(--color-plus)'
       : status === 'sent'
-        ? 'bg-(--color-brand-soft) text-(--color-brand)'
+        ? 'bg-(--color-brand-soft) text-(--color-brand-ink)'
         : 'bg-(--color-muted) text-(--color-ink-soft)';
 
   return (
-    <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${tone}`}>
+    <span className={`shrink-0 rounded-(--radius-chip) px-1.5 py-0.5 text-caption font-medium ${tone}`}>
       {PAYMENT_LABEL[status]}
     </span>
   );
@@ -655,8 +656,8 @@ function PotForm({
 
   return (
     <Card className="mb-3 space-y-3">
-      <p className="text-[13px] font-semibold">모임통장</p>
-      <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+      <p className="text-meta font-semibold">모임통장</p>
+      <p className="text-caption leading-relaxed text-(--color-ink-soft)">
         여행당 하나를 등록합니다. 등록해 두면 회비를 만들 때 계좌를 다시 입력하지 않아도
         됩니다. <strong>멤버 전원이 볼 수 있습니다</strong> — 공동 계좌이므로 회비를 내려면
         알아야 합니다.
@@ -688,12 +689,12 @@ function PotForm({
         aria-label="예금주"
       />
       {/* 예금주를 왜 받는지 적는다 — 통장 이름과 다를 수 있다는 것을 모르면 빈칸으로 둔다 */}
-      <p className="px-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
+      <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
         토스·은행 앱에서 보이는 이름을 그대로 적어 주세요. 보내는 사람이 화면과 다른 이름을
         보면 거기서 멈춥니다.
       </p>
 
-      {error && <p className="text-[12px] text-(--color-minus)">{error}</p>}
+      {error && <p className="text-caption text-(--color-minus)">{error}</p>}
 
       <div className="flex items-center gap-2">
         <Button
@@ -703,21 +704,21 @@ function PotForm({
           loadingLabel="저장 중…"
           disabled={!canSave}
           onClick={() => void save()}
-          className="flex-1 text-[13px]"
+          className="flex-1 text-meta"
         >
           저장
         </Button>
         {pot && (
-          <Button variant="danger" size="sm" onClick={() => void remove()} className="text-[12px]">
+          <Button variant="danger" size="sm" onClick={() => void remove()} className="text-caption">
             삭제
           </Button>
         )}
-        <Button variant="ghost" size="sm" onClick={onDone} className="text-[12px]">
+        <Button variant="ghost" size="sm" onClick={onDone} className="text-caption">
           닫기
         </Button>
       </div>
       {pot && (
-        <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+        <p className="text-caption leading-relaxed text-(--color-ink-soft)">
           지워도 <strong>이미 만든 회비는 그대로</strong>입니다 — 수령 계좌가 각 회비에
           복사돼 있습니다.
         </p>
@@ -741,7 +742,7 @@ function BankPicker({ value, onChange }: { value: string; onChange: (v: string) 
           className={INPUT_CLASS}
           aria-label="은행명"
         />
-        <Button variant="ghost" size="sm" onClick={() => setManual(false)} className="text-[12px]">
+        <Button variant="ghost" size="sm" onClick={() => setManual(false)} className="text-caption">
           목록에서 고르기
         </Button>
       </div>
@@ -758,13 +759,13 @@ function BankPicker({ value, onChange }: { value: string; onChange: (v: string) 
             size="sm"
             selected={value === b}
             onClick={() => onChange(b)}
-            className="text-[12px]"
+            className="text-caption"
           >
             {b}
           </Button>
         ))}
       </div>
-      <Button variant="ghost" size="sm" onClick={() => setManual(true)} className="text-[12px]">
+      <Button variant="ghost" size="sm" onClick={() => setManual(true)} className="text-caption">
         목록에 없어요 (직접 입력)
       </Button>
     </div>
@@ -901,14 +902,14 @@ function CreateDuesForm({
             aria-label="납부 마감일"
           />
         </div>
-        <p className="px-1 text-[11px] text-(--color-ink-soft)">
+        <p className="px-1 text-caption text-(--color-ink-soft)">
           마감일은 비워도 됩니다. 지나도 계속 걷을 수 있고, 화면에 "며칠 지남" 으로 표시됩니다.
         </p>
 
         {/* ── 납부 대상자 ── */}
         <div>
           <div className="flex items-baseline justify-between pb-1.5">
-            <p className="text-[12px] font-medium text-(--color-ink-soft)">
+            <p className="text-caption font-medium text-(--color-ink-soft)">
               납부 대상자 {targets.length}명
             </p>
             <Button
@@ -917,7 +918,7 @@ function CreateDuesForm({
               onClick={() =>
                 setTargets(targets.length === members.length ? [] : members.map((m) => m.userId))
               }
-              className="px-1.5 py-0.5 text-[12px]"
+              className="px-1.5 py-0.5 text-caption"
             >
               {targets.length === members.length ? '전체 해제' : '전체 선택'}
             </Button>
@@ -930,7 +931,7 @@ function CreateDuesForm({
                 size="sm"
                 selected={targets.includes(m.userId)}
                 onClick={() => toggle(m.userId)}
-                className={`text-[13px] ${targets.includes(m.userId) ? '' : 'line-through'}`}
+                className={`text-meta ${targets.includes(m.userId) ? '' : 'line-through'}`}
               >
                 {m.displayName}
                 {m.userId === myUserId ? ' (나)' : ''}
@@ -941,7 +942,7 @@ function CreateDuesForm({
 
         {/* ── 수령 방식 ── */}
         <div>
-          <p className="px-1 pb-1.5 text-[12px] font-medium text-(--color-ink-soft)">
+          <p className="px-1 pb-1.5 text-caption font-medium text-(--color-ink-soft)">
             회비 수령 방식
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -950,32 +951,32 @@ function CreateDuesForm({
               size="sm"
               selected={source === 'pot'}
               onClick={() => setSource('pot')}
-              className="text-[12px]"
+              className="text-caption"
             >
-              🏦 모임통장
+              <Icon name="bank" size={14} /> 모임통장
             </Button>
             <Button
               variant="tonal"
               size="sm"
               selected={source === 'member'}
               onClick={() => setSource('member')}
-              className="text-[12px]"
+              className="text-caption"
             >
-              👤 내 계좌
+              <Icon name="user" size={14} /> 내 계좌
             </Button>
             <Button
               variant="tonal"
               size="sm"
               selected={source === 'custom'}
               onClick={() => setSource('custom')}
-              className="text-[12px]"
+              className="text-caption"
             >
               + 전용 계좌 입력
             </Button>
           </div>
 
           {source === 'pot' && (
-            <p className="px-1 pt-1.5 text-[11px] leading-relaxed text-(--color-ink-soft)">
+            <p className="px-1 pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
               {pot ? (
                 <>
                   {pot.label} · {pot.bankName} · 예금주 {pot.holderName}
@@ -989,7 +990,7 @@ function CreateDuesForm({
           )}
 
           {source === 'member' && (
-            <p className="px-1 pt-1.5 text-[11px] leading-relaxed text-(--color-ink-soft)">
+            <p className="px-1 pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
               {myAccountRegistered ? (
                 '설정에 등록한 내 송금받을 계좌로 받습니다.'
               ) : (
@@ -1019,7 +1020,7 @@ function CreateDuesForm({
                 className={INPUT_CLASS}
                 aria-label="예금주"
               />
-              <p className="px-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
+              <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
                 이 회비에만 쓰는 계좌입니다. 모임통장으로 저장하려면 위의 [+ 모임통장] 을
                 쓰세요.
               </p>
@@ -1037,13 +1038,13 @@ function CreateDuesForm({
 
         {/* 왜 이 숫자인지 입력 중에도 보여준다 (지출 입력 화면과 같은 방식) */}
         {amount > 0 && targets.length > 0 && (
-          <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-[13px]">
+          <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-meta">
             {targets.length}명 × <Money minor={amount} currency={baseCurrency} /> ={' '}
             <Money minor={total} currency={baseCurrency} className="font-semibold" /> 목표
           </p>
         )}
 
-        {error && <p className="text-[13px] text-(--color-minus)">{error}</p>}
+        {error && <p className="text-meta text-(--color-minus)">{error}</p>}
 
         <div className="flex gap-2">
           <Button
@@ -1056,7 +1057,7 @@ function CreateDuesForm({
           >
             회비 모으기 시작
           </Button>
-          <Button variant="ghost" onClick={onDone} className="text-[13px]">
+          <Button variant="ghost" onClick={onDone} className="text-meta">
             취소
           </Button>
         </div>
@@ -1064,7 +1065,7 @@ function CreateDuesForm({
           만든 뒤에 금액·대상자를 못 고치는 조건을 **미리** 알린다. 누군가 보낸 다음에
           알게 되면 그때는 새로 만드는 수밖에 없다.
         */}
-        <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+        <p className="text-caption leading-relaxed text-(--color-ink-soft)">
           만든 뒤에도 제목·마감일·메모는 고칠 수 있습니다. <strong>금액·대상자</strong>는
           아무도 보내지 않았을 때만 고칠 수 있고, <strong>수령 계좌는 고칠 수 없습니다</strong> —
           이미 보낸 사람이 옛 계좌로 보낸 상태가 되기 때문입니다.

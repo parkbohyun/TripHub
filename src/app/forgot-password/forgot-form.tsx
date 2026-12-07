@@ -50,14 +50,14 @@ export function ForgotPasswordForm() {
   if (sentTo) {
     return (
       <div className="space-y-4">
-        <div className="rounded-(--radius-card) bg-(--color-brand-soft) px-4 py-3.5 text-[14px] leading-relaxed">
+        <div className="rounded-(--radius-card) bg-(--color-brand-soft) px-4 py-3.5 text-body leading-relaxed">
           <strong className="font-semibold">{sentTo}</strong> 로 재설정 메일을 보냈습니다
           <span className="text-(--color-ink-soft)">
             {' '}
             — 가입된 주소이고 이메일 확인이 끝난 경우에만 도착합니다.
           </span>
         </div>
-        <p className="text-[13px] leading-relaxed text-(--color-ink-soft)">
+        <p className="text-meta leading-relaxed text-(--color-ink-soft)">
           링크는 <strong>1시간</strong> 동안만 유효하고 한 번만 쓸 수 있습니다. 메일이 보이지
           않으면 <strong>스팸함</strong>을 확인해 주세요.
         </p>
@@ -75,7 +75,7 @@ export function ForgotPasswordForm() {
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
       <div className="space-y-1.5">
-        <label htmlFor={emailId} className="block text-[12px] font-medium text-(--color-ink-soft)">
+        <label htmlFor={emailId} className="block text-caption font-medium text-(--color-ink-soft)">
           이메일
         </label>
         <input
@@ -93,7 +93,7 @@ export function ForgotPasswordForm() {
         />
       </div>
 
-      {error && <p className="text-[13px] text-(--color-minus)">{error}</p>}
+      {error && <p className="text-meta text-(--color-minus)">{error}</p>}
 
       <Button
         type="submit"

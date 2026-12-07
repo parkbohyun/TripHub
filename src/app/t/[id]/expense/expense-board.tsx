@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { Icon } from '@/components/icons';
 import { useUndoableDelete } from '@/components/snackbar';
 import {
   Button,
@@ -99,8 +100,8 @@ export function ExpenseBoard({
   return (
     <>
       <header className="pb-4">
-        <h1 className="text-xl font-bold tracking-tight">지출</h1>
-        <p className="text-[13px] text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">지출</h1>
+        <p className="text-meta text-(--color-ink-soft)">
           총 <Money minor={total} currency={baseCurrency} />
           {' · 내 부담 '}
           <Money minor={myShare} currency={baseCurrency} />
@@ -109,8 +110,8 @@ export function ExpenseBoard({
 
       {expenses.length === 0 ? (
         <div className="py-12 text-center">
-          <p className="text-3xl">🧾</p>
-          <p className="pt-2 text-[14px] leading-relaxed text-(--color-ink-soft)">
+          <Icon name="receipt" size={36} className="text-(--color-ink-soft) opacity-60" />
+          <p className="pt-2 text-body leading-relaxed text-(--color-ink-soft)">
             첫 지출을 입력해 보세요.
             <br />
             금액과 결제자만 넣으면 자동으로 N분의 1 됩니다.
@@ -121,17 +122,17 @@ export function ExpenseBoard({
           {byDay.map(([day, list]) => (
             <section key={day}>
               <div className="flex items-baseline justify-between px-1 pb-1.5">
-                <h2 className="text-[12px] font-semibold text-(--color-ink-soft)">
+                <h2 className="text-caption font-semibold text-(--color-ink-soft)">
                   {day.slice(5).replace('-', '/')}
                 </h2>
-                <span className="text-[12px] text-(--color-ink-soft)">
+                <span className="text-caption text-(--color-ink-soft)">
                   <Money
                     minor={list.reduce((s, e) => s + e.amountBase, 0)}
                     currency={baseCurrency}
                   />
                 </span>
               </div>
-              <ul className="divide-y divide-(--color-line) overflow-hidden rounded-2xl border border-(--color-line) bg-(--color-card)">
+              <ul className="divide-y divide-(--color-line) overflow-hidden rounded-(--radius-card) border border-(--color-line) bg-(--color-card)">
                 {list.map((e) => (
                   <li key={e.id}>
                     <button
@@ -140,23 +141,19 @@ export function ExpenseBoard({
                       // 줄 전체가 탭 영역 — 포커스 표시만 공통으로 가져온다
                       className={`flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-(--color-muted) ${FOCUS_RING}`}
                     >
-                      <span className="text-lg">{CATEGORY_ICON[e.category] ?? '•'}</span>
+                      <Icon name={CATEGORY_ICON[e.category] ?? 'dot'} size={20} className="text-(--color-ink-soft)" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[15px]">{e.title}</p>
-                        <p className="text-[12px] text-(--color-ink-soft)">
+                        <p className="line-clamp-2 text-body leading-snug">{e.title}</p>
+                        <p className="text-caption text-(--color-ink-soft)">
                           {nameOf.get(e.payerUserId) ?? '?'}
                           {e.payers.length > 1 ? ` 외 ${e.payers.length - 1}명` : ''} 결제 ·{' '}
                           {e.shares.length}명 분담
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
-                        <Money
-                          minor={e.amountBase}
-                          currency={baseCurrency}
-                          className="text-[15px] font-semibold"
-                        />
+                        <Money minor={e.amountBase} currency={baseCurrency} size="list" />
                         {e.currency !== baseCurrency && (
-                          <p className="text-[11px] text-(--color-ink-soft)">
+                          <p className="text-caption text-(--color-ink-soft)">
                             {formatMinor(e.amount, e.currency)} {e.currency}
                           </p>
                         )}
@@ -180,16 +177,17 @@ export function ExpenseBoard({
         <Sheet title="지출 상세" onClose={() => setDetail(null)}>
           <div className="space-y-4">
             <div>
-              <p className="text-[13px] text-(--color-ink-soft)">
+              <p className="text-meta text-(--color-ink-soft)">
                 {CATEGORY_LABEL[detail.category]} ·{' '}
                 {detail.occurredAt.slice(0, 10).replace(/-/g, '.')}
               </p>
-              <p className="text-lg font-semibold">{detail.title}</p>
-              <p className="pt-1 text-2xl font-bold">
-                <Money minor={detail.amountBase} currency={baseCurrency} />
+              <p className="text-title font-semibold">{detail.title}</p>
+              {/* 이 시트가 답하는 질문은 "얼마" 다 */}
+              <p className="pt-1">
+                <Money minor={detail.amountBase} currency={baseCurrency} size="hero" />
               </p>
               {detail.currency !== baseCurrency && (
-                <p className="text-[13px] text-(--color-ink-soft)">
+                <p className="text-meta text-(--color-ink-soft)">
                   원화 환산 · 입력값 {formatMinor(detail.amount, detail.currency)}{' '}
                   {detail.currency}
                 </p>
@@ -197,7 +195,7 @@ export function ExpenseBoard({
             </div>
 
             {/* 계산 근거를 항상 보여준다 — 정산 분쟁의 원인은 틀린 계산보다 '왜 이 숫자인지 모름' 이다 */}
-            <p className="rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[13px] text-(--color-ink-soft)">
+            <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-meta text-(--color-ink-soft)">
               {detail.explain}
             </p>
 
@@ -207,14 +205,14 @@ export function ExpenseBoard({
             */}
             {detail.payers.length > 1 && (
               <div>
-                <p className="pb-1.5 text-[12px] font-semibold text-(--color-ink-soft)">
+                <p className="pb-1.5 text-caption font-semibold text-(--color-ink-soft)">
                   나눠 결제 · {detail.payers.length}명
                 </p>
                 <ul className="divide-y divide-(--color-line) rounded-(--radius-control) border border-(--color-line)">
                   {detail.payers.map((p) => (
                     <li
                       key={p.userId}
-                      className="flex justify-between px-3.5 py-2.5 text-[14px]"
+                      className="flex justify-between px-3.5 py-2.5 text-body"
                     >
                       <span>{nameOf.get(p.userId) ?? '?'}</span>
                       <Money minor={p.paidAmount} currency={baseCurrency} />
@@ -225,14 +223,14 @@ export function ExpenseBoard({
             )}
 
             <div>
-              <p className="pb-1.5 text-[12px] font-semibold text-(--color-ink-soft)">
+              <p className="pb-1.5 text-caption font-semibold text-(--color-ink-soft)">
                 {detail.payers.length > 1
                   ? `분담 (대표 결제 ${nameOf.get(detail.payerUserId) ?? '?'})`
                   : `결제: ${nameOf.get(detail.payerUserId) ?? '?'}`}
               </p>
-              <ul className="divide-y divide-(--color-line) rounded-xl border border-(--color-line)">
+              <ul className="divide-y divide-(--color-line) rounded-(--radius-control) border border-(--color-line)">
                 {detail.shares.map((s) => (
-                  <li key={s.userId} className="flex justify-between px-3.5 py-2.5 text-[14px]">
+                  <li key={s.userId} className="flex justify-between px-3.5 py-2.5 text-body">
                     <span>{nameOf.get(s.userId) ?? '?'}</span>
                     <Money minor={s.shareAmount} currency={baseCurrency} />
                   </li>
@@ -241,7 +239,7 @@ export function ExpenseBoard({
             </div>
 
             {detail.memo && (
-              <p className="text-[14px] whitespace-pre-wrap text-(--color-ink-soft)">
+              <p className="text-body whitespace-pre-wrap text-(--color-ink-soft)">
                 {detail.memo}
               </p>
             )}
@@ -524,9 +522,9 @@ function ExpenseSheet({
             placeholder="0"
             required
             autoFocus
-            className="w-full rounded-(--radius-control) border border-(--color-line) bg-(--color-card) px-3.5 py-4 text-right text-2xl font-bold tnum outline-none focus:border-(--color-brand)"
+            className="w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-4 text-right text-amount font-bold tnum outline-none focus:border-(--color-brand)"
           />
-          <p className="pt-1 text-right text-[12px] text-(--color-ink-soft)">
+          <p className="pt-1 text-right text-caption text-(--color-ink-soft)">
             {baseCurrency} · {formatMinor(amount, baseCurrency)}
           </p>
         </div>
@@ -548,16 +546,16 @@ function ExpenseSheet({
               size="sm"
               selected={category === c}
               onClick={() => setCategory(c)}
-              className="text-[13px]"
+              className="text-meta"
             >
-              {CATEGORY_ICON[c]} {CATEGORY_LABEL[c]}
+              <Icon name={CATEGORY_ICON[c] ?? 'dot'} size={16} /> {CATEGORY_LABEL[c]}
             </Button>
           ))}
         </div>
 
         <div>
           <div className="flex items-baseline justify-between pb-1.5">
-            <p className="text-[12px] font-medium text-(--color-ink-soft)">
+            <p className="text-caption font-medium text-(--color-ink-soft)">
               결제한 사람
               {payMode === 'names' && payerIds.length > 1 && ` ${payerIds.length}명`}
             </p>
@@ -572,7 +570,7 @@ function ExpenseSheet({
                 size="sm"
                 selected={payMode === 'names'}
                 onClick={() => switchMode('names')}
-                className="text-[12px]"
+                className="text-caption"
               >
                 이름 선택
               </Button>
@@ -581,7 +579,7 @@ function ExpenseSheet({
                 size="sm"
                 selected={payMode === 'amounts'}
                 onClick={() => switchMode('amounts')}
-                className="text-[12px]"
+                className="text-caption"
               >
                 금액 입력
               </Button>
@@ -599,7 +597,7 @@ function ExpenseSheet({
                     size="sm"
                     selected={payerIds.includes(m.userId)}
                     onClick={() => togglePayer(m.userId)}
-                    className="text-[13px]"
+                    className="text-meta"
                   >
                     {m.displayName}
                     {m.userId === myUserId ? ' (나)' : ''}
@@ -613,7 +611,7 @@ function ExpenseSheet({
                 맞나" 를 저장 후에 확인하러 가야 한다.
               */}
               {payerIds.length > 1 && amount > 0 && evenPayers && (
-                <p className="px-1 pt-2 text-[12px] tnum text-(--color-ink-soft)">
+                <p className="px-1 pt-2 text-caption tnum text-(--color-ink-soft)">
                   {payerIds.length}명이 똑같이 나눠 결제 ·{' '}
                   {formatMinor(Math.floor(amount / payerIds.length), baseCurrency)}씩
                   {/*
@@ -629,14 +627,14 @@ function ExpenseSheet({
                 </p>
               )}
               {payerIds.length > 1 && amount > 0 && !evenPayers && (
-                <p className="px-1 pt-2 text-[12px] text-(--color-minus)">
+                <p className="px-1 pt-2 text-caption text-(--color-minus)">
                   총액이 {payerIds.length}명으로 나눌 수 없을 만큼 작습니다. 금액 입력으로
                   바꾸거나 인원을 줄여 주세요.
                 </p>
               )}
               {/* 금액이 다를 때 어디로 가야 하는지 알려준다 — 안 적으면 방식을 못 찾는다 */}
               {payerIds.length > 1 && (
-                <p className="px-1 pt-1 text-[11px] text-(--color-ink-soft)">
+                <p className="px-1 pt-1 text-caption text-(--color-ink-soft)">
                   낸 금액이 서로 다르면 <strong>금액 입력</strong>으로 바꿔 주세요.
                 </p>
               )}
@@ -645,7 +643,7 @@ function ExpenseSheet({
             <div className="space-y-1.5">
               {active.map((m) => (
                 <label key={m.userId} className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-[14px]">
+                  <span className="min-w-0 flex-1 truncate text-body">
                     {m.displayName}
                     {m.userId === myUserId ? ' (나)' : ''}
                   </span>
@@ -655,7 +653,7 @@ function ExpenseSheet({
                     inputMode="numeric"
                     placeholder="0"
                     aria-label={`${m.displayName} 낸 금액`}
-                    className="w-28 rounded-(--radius-control) border border-(--color-line) bg-(--color-card) px-3 py-2 text-right text-[14px] tnum outline-none focus:border-(--color-brand)"
+                    className="w-28 rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3 py-2 text-right text-input tnum outline-none focus:border-(--color-brand)"
                   />
                 </label>
               ))}
@@ -665,7 +663,7 @@ function ExpenseSheet({
                 둘 다 거부하는데, 그 순간에야 알게 되면 어디가 틀렸는지 찾아야 한다.
               */}
               <p
-                className={`px-1 pt-1 text-[12px] tnum ${
+                className={`px-1 pt-1 text-caption tnum ${
                   paidGap === 0 ? 'text-(--color-ink-soft)' : 'text-(--color-minus)'
                 }`}
               >
@@ -680,7 +678,7 @@ function ExpenseSheet({
 
         <div>
           <div className="flex items-baseline justify-between pb-1.5">
-            <p className="text-[12px] font-medium text-(--color-ink-soft)">
+            <p className="text-caption font-medium text-(--color-ink-soft)">
               나눠 낼 사람 {selected.length}명
             </p>
             <Button
@@ -689,7 +687,7 @@ function ExpenseSheet({
               onClick={() =>
                 setSelected(selected.length === active.length ? [] : active.map((m) => m.userId))
               }
-              className="px-1.5 py-0.5 text-[12px]"
+              className="px-1.5 py-0.5 text-caption"
             >
               {selected.length === active.length ? '전체 해제' : '전체 선택'}
             </Button>
@@ -703,7 +701,7 @@ function ExpenseSheet({
                 selected={selected.includes(m.userId)}
                 onClick={() => toggle(m.userId)}
                 // 제외된 사람은 취소선으로도 표시한다 — 색만으로는 "빠졌다" 가 약하다
-                className={`text-[13px] ${selected.includes(m.userId) ? '' : 'line-through'}`}
+                className={`text-meta ${selected.includes(m.userId) ? '' : 'line-through'}`}
               >
                 {m.displayName}
               </Button>
@@ -713,7 +711,7 @@ function ExpenseSheet({
 
         {/* 왜 이 숫자인지 입력 중에도 보여준다 */}
         {amount > 0 && selected.length > 0 && (
-          <p className="rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[13px]">
+          <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-meta">
             {selected.length}명 ÷ {formatMinor(amount, baseCurrency)} ={' '}
             <span className="font-semibold">{formatMinor(perPerson, baseCurrency)}</span>씩
             {remainder > 0 && ` · 잔여 ${remainder}은 결제자 우선 부담`}
@@ -728,9 +726,9 @@ function ExpenseSheet({
           className={inputClass}
         />
 
-        {error && <p className="text-[14px] text-(--color-minus)">{error}</p>}
+        {error && <p className="text-body text-(--color-minus)">{error}</p>}
         {queued && (
-          <p className="rounded-xl bg-(--color-brand-soft) px-3.5 py-2.5 text-[13px]">
+          <p className="rounded-(--radius-control) bg-(--color-brand-soft) px-3.5 py-2.5 text-meta">
             대기열에 저장했습니다 · {queued}
           </p>
         )}

@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { Sheet } from './sheet';
 import { Button } from './ui';
@@ -111,11 +112,11 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
   return (
     <>
       {variant === 'banner' ? (
-        <div className="flex items-center gap-3 rounded-2xl border border-(--color-line) bg-(--color-card) p-3.5">
-          <span className="text-xl">📲</span>
+        <div className="flex items-center gap-3 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) p-3.5">
+          <Icon name="arrowUp" size={22} className="text-(--color-brand-ink)" />
           <div className="min-w-0 flex-1">
-            <p className="text-[14px] font-medium">홈 화면에 추가</p>
-            <p className="text-[12px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-body font-medium">홈 화면에 추가</p>
+            <p className="text-caption leading-relaxed text-(--color-ink-soft)">
               앱처럼 바로 열 수 있고, 알림도 받을 수 있습니다.
             </p>
           </div>
@@ -124,7 +125,7 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
             size="sm"
             onClick={action}
             state={busy ? 'loading' : 'idle'}
-            className="text-[12px]"
+            className="text-caption"
           >
             추가
           </Button>
@@ -136,9 +137,9 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
               setDismissed(true);
             }}
             aria-label="닫기"
-            className="px-1 text-[13px]"
+            className="px-1 text-meta"
           >
-            ✕
+            <Icon name="close" size={16} />
           </Button>
         </div>
       ) : (
@@ -148,14 +149,14 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
           state={busy ? 'loading' : 'idle'}
           loadingLabel="처리 중…"
         >
-          📲 홈 화면에 추가
+          <Icon name="arrowUp" size={16} /> 홈 화면에 추가
         </Button>
       )}
 
       {guide && (
         <Sheet title="홈 화면에 추가하기" onClose={() => setGuide(false)}>
           <div className="space-y-4">
-            <p className="text-[14px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-body leading-relaxed text-(--color-ink-soft)">
               {mode === 'ios'
                 ? 'iPhone·iPad 는 브라우저가 자동 설치를 제공하지 않아 직접 추가해야 합니다.'
                 : '이 브라우저는 아직 설치 버튼을 내주지 않았습니다. 메뉴에서 직접 추가할 수 있습니다.'}{' '}
@@ -165,34 +166,32 @@ export function InstallButton({ variant = 'inline' }: { variant?: 'inline' | 'ba
             <ol className="space-y-2.5">
               {(mode === 'ios'
                 ? ([
-                    ['1', '사파리 하단(또는 상단)의 공유 버튼을 누릅니다', '⬆️'],
-                    ['2', '목록을 내려 “홈 화면에 추가”를 선택합니다', '➕'],
-                    ['3', '오른쪽 위 “추가”를 누릅니다', '✓'],
-                    ['4', '홈 화면에 생긴 TripHub 아이콘으로 여세요', '🧳'],
-                  ] as const)
+                    ['1', '사파리 하단(또는 상단)의 공유 버튼을 누릅니다', 'share'],
+                    ['2', '목록을 내려 “홈 화면에 추가”를 선택합니다', 'plus'],
+                    ['3', '오른쪽 위 “추가”를 누릅니다', 'check'],
+                    ['4', '홈 화면에 생긴 TripHub 아이콘으로 여세요', 'luggage'],
+                  ] as const satisfies readonly [string, string, IconName][])
                 : ([
-                    ['1', '브라우저 오른쪽 위 메뉴(⋮)를 누릅니다', '⋮'],
-                    ['2', '“앱 설치” 또는 “홈 화면에 추가”를 선택합니다', '➕'],
-                    ['3', '설치를 확인합니다', '✓'],
-                    ['4', '홈 화면에 생긴 TripHub 아이콘으로 여세요', '🧳'],
-                  ] as const)
+                    ['1', '브라우저 오른쪽 위 메뉴(⋮)를 누릅니다', 'settings'],
+                    ['2', '“앱 설치” 또는 “홈 화면에 추가”를 선택합니다', 'plus'],
+                    ['3', '설치를 확인합니다', 'check'],
+                    ['4', '홈 화면에 생긴 TripHub 아이콘으로 여세요', 'luggage'],
+                  ] as const satisfies readonly [string, string, IconName][])
               ).map(([step, text, icon]) => (
                 <li
                   key={step}
-                  className="flex items-start gap-3 rounded-xl bg-(--color-muted) px-3.5 py-3"
+                  className="flex items-start gap-3 rounded-(--radius-control) bg-(--color-muted) px-3.5 py-3"
                 >
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-(--color-card) text-[12px] font-semibold">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-(--color-card) text-caption font-semibold">
                     {step}
                   </span>
-                  <p className="flex-1 text-[14px] leading-relaxed">{text}</p>
-                  <span aria-hidden className="text-[15px]">
-                    {icon}
-                  </span>
+                  <p className="flex-1 text-body leading-relaxed">{text}</p>
+                  <Icon name={icon} size={18} className="mt-0.5 text-(--color-ink-soft)" />
                 </li>
               ))}
             </ol>
 
-            <p className="text-[12px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-caption leading-relaxed text-(--color-ink-soft)">
               {mode === 'ios'
                 ? '크롬 앱으로 보고 있다면 사파리로 이 페이지를 다시 열어야 “홈 화면에 추가”가 나타납니다. 알림은 이렇게 추가한 아이콘으로 열었을 때만 동작합니다(iOS 16.4 이상).'
                 : '메뉴에 항목이 없으면 이 페이지를 몇 번 더 사용한 뒤 다시 확인해 주세요 — 크롬은 어느 정도 사용한 사이트에만 설치를 제안합니다.'}

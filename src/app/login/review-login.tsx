@@ -51,7 +51,7 @@ export function ReviewLogin({ next }: { next?: string }) {
         variant="ghost"
         size="sm"
         onClick={() => setOpen(true)}
-        className="self-start px-1 text-[12px] underline underline-offset-2"
+        className="self-start px-1 text-caption underline underline-offset-2"
       >
         심사용 로그인
       </Button>
@@ -59,8 +59,8 @@ export function ReviewLogin({ next }: { next?: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-2xl border border-(--color-line) p-4">
-      <p className="text-[12px] font-medium text-(--color-ink-soft)">
+    <form onSubmit={submit} className="space-y-3 rounded-(--radius-card) border border-(--color-line) p-4">
+      <p className="text-caption font-medium text-(--color-ink-soft)">
         심사용 로그인 (Reviewer sign-in)
       </p>
 
@@ -71,7 +71,7 @@ export function ReviewLogin({ next }: { next?: string }) {
         onChange={(e) => setId(e.target.value)}
         placeholder="아이디"
         aria-label="심사용 아이디"
-        className="w-full rounded-xl border border-(--color-line) px-3 py-2.5 text-[15px]"
+        className="w-full rounded-(--radius-control) border border-(--color-line) px-3 py-2.5 text-body"
       />
       <input
         name="review-password"
@@ -81,10 +81,10 @@ export function ReviewLogin({ next }: { next?: string }) {
         onChange={(e) => setPassword(e.target.value)}
         placeholder="비밀번호"
         aria-label="심사용 비밀번호"
-        className="w-full rounded-xl border border-(--color-line) px-3 py-2.5 text-[15px]"
+        className="w-full rounded-(--radius-control) border border-(--color-line) px-3 py-2.5 text-body"
       />
 
-      {error && <p className="text-[13px] text-(--color-minus)">{error}</p>}
+      {error && <p className="text-meta text-(--color-minus)">{error}</p>}
 
       <div className="flex gap-2">
         <Button

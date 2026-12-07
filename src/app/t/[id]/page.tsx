@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { Icon, type IconName } from '@/components/icons';
 import { Avatar, Card, Empty, KIND_ICON, Money, SectionTitle } from '@/components/ui';
 import { enabledTabs, type OptionalTab } from '@/lib/trip-tabs';
 import { ddayLabel, dayLabel, periodLabel, todayInSeoul } from '@/lib/dates';
@@ -41,21 +42,28 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
   const todayItems = items.filter((i) => i.dayDate === today);
   const nextItems = items.filter((i) => i.dayDate && i.dayDate > today).slice(0, 3);
 
+  /** 하단 탭바에 없는 화면들. `tab: null` 은 끌 수 없다는 뜻이다. */
+  const moreLinks: { href: string; icon: IconName; label: string; tab: string | null }[] = [
+    { href: `/t/${id}/pack`, icon: 'backpack', label: '준비물', tab: 'pack' },
+    { href: `/t/${id}/booking`, icon: 'bed', label: '예약·링크', tab: 'booking' },
+    { href: `/t/${id}/drink`, icon: 'utensils', label: '모임', tab: null },
+  ];
+
   return (
     <>
       <header className="pb-6">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-3xl">{trip.coverEmoji}</p>
-            <h1 className="pt-1 text-xl font-bold tracking-tight">{trip.name}</h1>
-            <p className="text-[13px] text-(--color-ink-soft)">
+            <h1 className="pt-1 text-heading font-bold tracking-tight">{trip.name}</h1>
+            <p className="text-meta text-(--color-ink-soft)">
               {[trip.destination, periodLabel(trip.startDate, trip.endDate)]
                 .filter(Boolean)
                 .join(' · ')}
             </p>
           </div>
           {dday && (
-            <span className="mt-1 shrink-0 rounded-lg bg-(--color-brand-soft) px-2.5 py-1 text-[13px] font-semibold text-(--color-brand)">
+            <span className="mt-1 shrink-0 rounded-(--radius-chip) bg-(--color-brand-soft) px-2.5 py-1 text-meta font-semibold text-(--color-brand-ink)">
               {dday}
             </span>
           )}
@@ -72,7 +80,7 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
       <section className="pb-6">
         <SectionTitle
           action={
-            <Link href={`/t/${id}/settle`} className="text-[12px] text-(--color-brand)">
+            <Link href={`/t/${id}/settle`} className="text-caption text-(--color-brand-ink)">
               정산 보기
             </Link>
           }
@@ -81,21 +89,17 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
         </SectionTitle>
         <Card>
           {settlement.total === 0 ? (
-            <p className="py-2 text-center text-[14px] text-(--color-ink-soft)">
+            <p className="py-2 text-center text-body text-(--color-ink-soft)">
               아직 지출이 없습니다
             </p>
           ) : (
             <>
-              <div className="flex items-baseline justify-between">
-                <span className="text-[14px] text-(--color-ink-soft)">
+              {/* 이 화면이 내놓는 결론 — `hero` 는 화면당 하나뿐이다 */}
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-body text-(--color-ink-soft)">
                   {me && me.net > 0 ? '받을 돈' : me && me.net < 0 ? '보낼 돈' : '정산 완료'}
                 </span>
-                <Money
-                  minor={me?.net ?? 0}
-                  currency={trip.baseCurrency}
-                  signed
-                  className="text-xl font-bold"
-                />
+                <Money minor={me?.net ?? 0} currency={trip.baseCurrency} signed size="hero" />
               </div>
               <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-(--color-line) pt-3 text-center">
                 <Stat label="총 지출" value={settlement.total} currency={trip.baseCurrency} />
@@ -115,7 +119,7 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
       <section className="pb-6">
         <SectionTitle
           action={
-            <Link href={`/t/${id}/plan`} className="text-[12px] text-(--color-brand)">
+            <Link href={`/t/${id}/plan`} className="text-caption text-(--color-brand-ink)">
               전체 일정
             </Link>
           }
@@ -124,14 +128,14 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
         </SectionTitle>
         <Card className="divide-y divide-(--color-line) p-0">
           {(todayItems.length > 0 ? todayItems : nextItems).length === 0 ? (
-            <Empty icon="📋">아직 일정이 없습니다</Empty>
+            <Empty icon="calendar">아직 일정이 없습니다</Empty>
           ) : (
             (todayItems.length > 0 ? todayItems : nextItems).map((item) => (
               <div key={item.id} className="flex items-center gap-3 px-4 py-3">
-                <span className="text-lg">{KIND_ICON[item.kind] ?? '•'}</span>
+                <Icon name={KIND_ICON[item.kind] ?? 'dot'} size={20} className="text-(--color-ink-soft)" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[15px]">{item.title}</p>
-                  <p className="text-[12px] text-(--color-ink-soft)">
+                  <p className="truncate text-body">{item.title}</p>
+                  <p className="text-caption text-(--color-ink-soft)">
                     {[
                       todayItems.length === 0 && item.dayDate ? dayLabel(item.dayDate) : null,
                       item.startTime?.slice(0, 5),
@@ -152,7 +156,7 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
       <section className="pb-6">
         <SectionTitle
           action={
-            <Link href={`/t/${id}/members`} className="text-[12px] text-(--color-brand)">
+            <Link href={`/t/${id}/members`} className="text-caption text-(--color-brand-ink)">
               관리
             </Link>
           }
@@ -166,12 +170,12 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
               .map((m) => (
                 <li
                   key={m.userId}
-                  className="flex items-center gap-1.5 rounded-full bg-(--color-muted) py-1 pr-3 pl-1 text-[13px]"
+                  className="flex items-center gap-1.5 rounded-full bg-(--color-muted) py-1 pr-3 pl-1 text-meta"
                 >
                   <Avatar src={m.avatarUrl} name={m.displayName} userId={m.userId} size={22} />
                   {m.displayName}
                   {m.role === 'owner' && (
-                    <span className="text-[11px] text-(--color-ink-soft)">총무</span>
+                    <span className="text-caption text-(--color-ink-soft)">총무</span>
                   )}
                 </li>
               ))}
@@ -188,20 +192,16 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
           모임(차수)은 끌 수 없다 — 여행 안에서 회식을 적는 경로다.
         */}
         <div className="grid grid-cols-3 gap-2">
-          {[
-            { href: `/t/${id}/pack`, icon: '🎒', label: '준비물', tab: 'pack' },
-            { href: `/t/${id}/booking`, icon: '🏨', label: '예약·링크', tab: 'booking' },
-            { href: `/t/${id}/drink`, icon: '🍽️', label: '모임', tab: null },
-          ]
+          {moreLinks
             .filter((entry) => entry.tab === null || onTabs.has(entry.tab as OptionalTab))
             .map((entry) => (
             <Link
               key={entry.href}
               href={entry.href}
-              className="flex flex-col items-center gap-1 rounded-2xl border border-(--color-line) bg-(--color-card) py-3.5"
+              className="flex flex-col items-center gap-1 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) py-3.5"
             >
-              <span className="text-xl">{entry.icon}</span>
-              <span className="text-[12px] font-medium">{entry.label}</span>
+              <Icon name={entry.icon} size={22} className="text-(--color-ink-soft)" />
+              <span className="text-caption font-medium">{entry.label}</span>
             </Link>
           ))}
         </div>
@@ -213,14 +213,14 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
       </div>
 
       {settlement.snapshot.length > 0 && (
-        <p className="pt-4 text-center text-[12px] text-(--color-ink-soft)">
+        <p className="pt-4 text-center text-caption text-(--color-ink-soft)">
           진행 중인 정산 {settlement.snapshot.filter((s) => s.status !== 'confirmed').length}건
           {settlement.addedAfterFinalize > 0 &&
             ` · 확정 이후 추가된 지출 ${settlement.addedAfterFinalize}건`}
         </p>
       )}
 
-      <p className="pt-6 text-center text-[12px] text-(--color-ink-soft)">
+      <p className="pt-6 text-center text-caption text-(--color-ink-soft)">
         {nameOf.get(ctx.userId)} 님으로 참여 중
       </p>
     </>
@@ -238,8 +238,8 @@ function Stat({
 }) {
   return (
     <div>
-      <dt className="text-[11px] text-(--color-ink-soft)">{label}</dt>
-      <dd className="text-[14px] font-semibold">
+      <dt className="text-caption text-(--color-ink-soft)">{label}</dt>
+      <dd className="text-body font-semibold">
         <Money minor={value} currency={currency} />
       </dd>
     </div>

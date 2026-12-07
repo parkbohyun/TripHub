@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/server/auth';
@@ -28,9 +29,9 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   } catch {
     return (
       <Shell>
-        <p className="text-5xl">🔗</p>
-        <h1 className="text-xl font-bold">초대 링크가 올바르지 않습니다</h1>
-        <p className="text-[15px] text-(--color-ink-soft)">
+        <Icon name="link" size={36} className="text-(--color-ink-soft) opacity-60" />
+        <h1 className="text-heading font-bold">초대 링크가 올바르지 않습니다</h1>
+        <p className="text-body text-(--color-ink-soft)">
           링크가 잘렸을 수 있습니다. 보내주신 분께 다시 요청해 주세요.
         </p>
       </Shell>
@@ -50,8 +51,8 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     <Shell>
       <div className="space-y-2">
         <p className="text-5xl">{preview.coverEmoji}</p>
-        <h1 className="text-xl font-bold">{preview.tripName}</h1>
-        <p className="text-[14px] text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold">{preview.tripName}</h1>
+        <p className="text-body text-(--color-ink-soft)">
           {[preview.destination, period, `${preview.memberCount}명 참여 중`]
             .filter(Boolean)
             .join(' · ')}
@@ -59,7 +60,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
       </div>
 
       {preview.invalidReason ? (
-        <p className="rounded-xl bg-(--color-brand-soft) px-4 py-3 text-[14px]">
+        <p className="rounded-(--radius-control) bg-(--color-brand-soft) px-4 py-3 text-body">
           {INVALID_TEXT[preview.invalidReason]}
         </p>
       ) : user ? (
@@ -68,11 +69,11 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
         <div className="space-y-3">
           <Link
             href={`/login?next=${encodeURIComponent(`/i/${token}`)}`}
-            className="block rounded-2xl bg-[#FEE500] px-5 py-4 text-center text-[15px] font-semibold text-[#191600]"
+            className="block rounded-(--radius-card) bg-[#FEE500] px-5 py-4 text-center text-body font-semibold text-[#191600]"
           >
             카카오로 로그인하고 참여
           </Link>
-          <p className="text-[13px] text-(--color-ink-soft)">
+          <p className="text-meta text-(--color-ink-soft)">
             정산 대상을 정확히 가리기 위해 로그인이 필요합니다.
           </p>
         </div>

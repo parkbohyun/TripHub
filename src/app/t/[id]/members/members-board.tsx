@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -281,8 +282,8 @@ export function MembersBoard({
   return (
     <>
       <header className="pb-4">
-        <h1 className="text-xl font-bold tracking-tight">관리</h1>
-        <p className="text-[13px] text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">관리</h1>
+        <p className="text-meta text-(--color-ink-soft)">
           {trip.name} · {active.length}명 참여 중
         </p>
       </header>
@@ -305,13 +306,13 @@ export function MembersBoard({
                     size={36}
                   />
                   <div className="min-w-0">
-                    <p className="truncate text-[15px]">
+                    <p className="truncate text-body">
                       {m.displayName}
                       {m.userId === myUserId && (
-                        <span className="pl-1 text-[11px] text-(--color-ink-soft)">나</span>
+                        <span className="pl-1 text-caption text-(--color-ink-soft)">나</span>
                       )}
                     </p>
-                    <p className="text-[12px] text-(--color-ink-soft)">{ROLE_LABEL[m.role]}</p>
+                    <p className="text-caption text-(--color-ink-soft)">{ROLE_LABEL[m.role]}</p>
                   </div>
                 </div>
                 {(isOwner || m.userId === myUserId) && (
@@ -320,7 +321,7 @@ export function MembersBoard({
                     size="sm"
                     onClick={() => removeMember(m)}
                     state={busy === m.userId ? 'loading' : 'idle'}
-                    className="px-2 py-1 text-[12px]"
+                    className="px-2 py-1 text-caption"
                   >
                     {m.userId === myUserId ? '나가기' : '내보내기'}
                   </Button>
@@ -341,7 +342,7 @@ export function MembersBoard({
                       selected={m.role === role}
                       onClick={() => changeRole(m, role)}
                       disabled={busy === m.userId || m.role === role}
-                      className="px-2.5 py-1 text-[11px]"
+                      className="px-2.5 py-1 text-caption"
                     >
                       {role === 'editor' ? '편집' : '보기'}
                     </Button>
@@ -350,7 +351,7 @@ export function MembersBoard({
                     size="sm"
                     onClick={() => transferOwner(m)}
                     state={busy === m.userId ? 'loading' : 'idle'}
-                    className="px-2.5 py-1 text-[11px]"
+                    className="px-2.5 py-1 text-caption"
                   >
                     총무 넘기기
                   </Button>
@@ -373,7 +374,7 @@ export function MembersBoard({
                       나간 멤버는 아바타를 **흐리게** 둔다. 참여 중인 사람과 같은 선명도로
                       두면 목록을 훑을 때 아직 있는 사람으로 읽힌다.
                     */}
-                    <p className="flex items-center gap-2 text-[14px]">
+                    <p className="flex items-center gap-2 text-body">
                       <Avatar
                         name={m.displayName}
                         userId={m.userId}
@@ -382,7 +383,7 @@ export function MembersBoard({
                       />
                       {m.displayName}
                     </p>
-                    <p className="text-[11px] text-(--color-ink-soft)">
+                    <p className="text-caption text-(--color-ink-soft)">
                       {m.leftAt.slice(0, 10)} 나감
                       {m.purgeable
                         ? ' · 남은 기록 없음'
@@ -405,18 +406,18 @@ export function MembersBoard({
                             purge(m);
                           }
                         }}
-                        className="px-2.5 py-1.5 text-[12px]"
+                        className="px-2.5 py-1.5 text-caption"
                       >
                         정리
                       </Button>
                     ) : (
-                      <span className="shrink-0 py-1.5 text-[11px] text-(--color-ink-soft)">
+                      <span className="shrink-0 py-1.5 text-caption text-(--color-ink-soft)">
                         정리 불가
                       </span>
                     ))}
                 </div>
                 {!m.purgeable && (
-                  <p className="pt-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
+                  <p className="pt-1 text-caption leading-relaxed text-(--color-ink-soft)">
                     지출·정산 화면에서 이 이름이 필요하므로 목록에 남겨둡니다.
                   </p>
                 )}
@@ -424,7 +425,7 @@ export function MembersBoard({
             ))}
           </Card>
           {isOwner && left.some((m) => m.purgeable) && (
-            <p className="px-1 pt-2 text-[11px] leading-relaxed text-(--color-ink-soft)">
+            <p className="px-1 pt-2 text-caption leading-relaxed text-(--color-ink-soft)">
               기록이 없는 멤버만 정리할 수 있습니다. 정리해도 누가 있었는지는 변경 이력에
               남습니다.
             </p>
@@ -436,7 +437,7 @@ export function MembersBoard({
         <section className="pb-6">
           <SectionTitle>초대 링크</SectionTitle>
           {invites.length === 0 ? (
-            <p className="px-1 pb-3 text-[13px] text-(--color-ink-soft)">
+            <p className="px-1 pb-3 text-meta text-(--color-ink-soft)">
               링크를 만들어 카톡으로 보내면 됩니다. 링크를 아는 사람은 참여할 수 있으니
               필요할 때만 만들고, 다 모이면 중지하세요.
             </p>
@@ -445,8 +446,8 @@ export function MembersBoard({
               {invites.map((invite) => (
                 <li key={invite.token}>
                   <Card className="space-y-2">
-                    <p className="break-all text-[12px] text-(--color-ink-soft)">{invite.url}</p>
-                    <p className="text-[11px] text-(--color-ink-soft)">
+                    <p className="break-all text-caption text-(--color-ink-soft)">{invite.url}</p>
+                    <p className="text-caption text-(--color-ink-soft)">
                       {invite.usedCount}회 사용
                       {invite.maxUses ? ` / 최대 ${invite.maxUses}회` : ''}
                       {invite.expiresAt ? ` · ${invite.expiresAt.slice(0, 10)} 만료` : ' · 무기한'}
@@ -466,9 +467,9 @@ export function MembersBoard({
                         onClick={() => share(invite)}
                         // 공유 직후에만 성공 상태로 바꾼다 — 눌렀는지 알려주는 신호다
                         state={copied === invite.token ? 'success' : 'idle'}
-                        className="flex-1 py-2.5 text-[13px]"
+                        className="flex-1 py-2.5 text-meta"
                       >
-                        {copied === invite.token ? '완료 ✓' : '다른 앱으로 공유'}
+                        {copied === invite.token ? '완료' : '다른 앱으로 공유'}
                       </Button>
                       {/*
                         QR — **지금 눈앞에 있는 사람**에게 주는 방법이다. 공유 시트와
@@ -478,7 +479,7 @@ export function MembersBoard({
                       {invite.qr && (
                         <Button
                           onClick={() => setQrFor(invite.token)}
-                          className="py-2.5 text-[13px]"
+                          className="py-2.5 text-meta"
                           aria-label="QR 코드로 초대"
                         >
                           QR
@@ -488,7 +489,7 @@ export function MembersBoard({
                         variant="danger"
                         onClick={() => revoke(invite.token)}
                         state={busy === invite.token ? 'loading' : 'idle'}
-                        className="py-2.5 text-[13px]"
+                        className="py-2.5 text-meta"
                       >
                         중지
                       </Button>
@@ -523,20 +524,18 @@ export function MembersBoard({
           href="/settings"
           className={`flex items-center gap-3 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) px-4 py-3.5 shadow-(--shadow-card) ${FOCUS_RING}`}
         >
-          <span aria-hidden className="text-lg">
-            ⚙️
-          </span>
+          <Icon name="settings" size={20} className="text-(--color-ink-soft)" />
           <span className="min-w-0 flex-1">
-            <span className="block text-[14px] font-medium">설정으로 이동</span>
-            <span className="block text-[12px] leading-relaxed text-(--color-ink-soft)">
+            <span className="block text-body font-medium">설정으로 이동</span>
+            <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
               알림 · 화면 테마 · 송금받을 계좌 · 로그아웃
             </span>
           </span>
-          <span aria-hidden className="shrink-0 text-[15px] text-(--color-ink-soft)">
+          <span aria-hidden className="shrink-0 text-body text-(--color-ink-soft)">
             ›
           </span>
         </Link>
-        <p className="px-1 pt-2 text-[11px] leading-relaxed text-(--color-ink-soft)">
+        <p className="px-1 pt-2 text-caption leading-relaxed text-(--color-ink-soft)">
           이 항목들은 여행이 아니라 <strong>계정 전체</strong>에 적용됩니다.
         </p>
       </section>
@@ -562,10 +561,10 @@ export function MembersBoard({
             <div className="flex justify-center">
               <QrCode svg={qrSheet.qr} label={`${tripName} 초대 링크 QR 코드`} />
             </div>
-            <p className="text-center text-[13px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-center text-meta leading-relaxed text-(--color-ink-soft)">
               상대방 카메라로 찍으면 초대 화면이 열립니다.
             </p>
-            <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-[12px] break-all">
+            <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-caption break-all">
               {qrSheet.url}
             </p>
             <Button
@@ -573,13 +572,13 @@ export function MembersBoard({
               onClick={() => share(qrSheet)}
               state={copied === qrSheet.token ? 'success' : 'idle'}
             >
-              {copied === qrSheet.token ? '완료 ✓' : '링크 복사 / 공유'}
+              {copied === qrSheet.token ? '완료' : '링크 복사 / 공유'}
             </Button>
             {/*
               QR 은 화면 밝기가 낮으면 잘 안 읽힌다. 기기 밝기를 우리가 바꿀 수는 없으니
               **무엇을 해야 하는지만** 알려준다.
             */}
-            <p className="text-center text-[11px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-center text-caption leading-relaxed text-(--color-ink-soft)">
               잘 안 읽히면 화면 밝기를 올려 보세요. 이 링크를 아는 사람은 참여할 수 있으니
               다 모이면 <strong>중지</strong>를 눌러 주세요.
             </p>
@@ -588,9 +587,9 @@ export function MembersBoard({
       )}
 
       {notice && (
-        <p className="pb-2 text-center text-[12px] text-(--color-ink-soft)">{notice}</p>
+        <p className="pb-2 text-center text-caption text-(--color-ink-soft)">{notice}</p>
       )}
-      {error && <p className="pb-4 text-center text-[14px] text-(--color-minus)">{error}</p>}
+      {error && <p className="pb-4 text-center text-body text-(--color-minus)">{error}</p>}
     </>
   );
 }
@@ -700,7 +699,7 @@ function TripEdit({
               variant="link"
               size="sm"
               onClick={() => setOpen((v) => !v)}
-              className="px-1.5 py-0.5 text-[12px]"
+              className="px-1.5 py-0.5 text-caption"
               aria-expanded={open}
             >
               {open ? '접기' : '수정'}
@@ -713,10 +712,10 @@ function TripEdit({
 
       {!open ? (
         <Card>
-          <p className="text-[15px] font-medium">
+          <p className="text-body font-medium">
             {trip.coverEmoji} {trip.name}
           </p>
-          <p className="pt-0.5 text-[13px] text-(--color-ink-soft)">
+          <p className="pt-0.5 text-meta text-(--color-ink-soft)">
             {[
               trip.destination,
               trip.startDate && trip.endDate
@@ -731,7 +730,7 @@ function TripEdit({
       ) : (
         <Card>
           <form onSubmit={submit} className="space-y-4">
-            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            <div className="-mx-1 flex gap-2 overflow-x-auto scrollbar-none px-1 pb-1">
               {EMOJIS.map((e) => (
                 <Button
                   key={e}
@@ -795,7 +794,7 @@ function TripEdit({
                     variant="tonal"
                     selected={form.roundingUnit === r.value}
                     onClick={() => set('roundingUnit', r.value)}
-                    className="flex-1 px-2 py-2.5 text-[13px]"
+                    className="flex-1 px-2 py-2.5 text-meta"
                   >
                     {r.label}
                   </Button>
@@ -820,8 +819,8 @@ function TripEdit({
                         {tab.icon}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[14px]">{tab.label}</span>
-                        <span className="block text-[11px] text-(--color-ink-soft)">
+                        <span className="block text-body">{tab.label}</span>
+                        <span className="block text-caption text-(--color-ink-soft)">
                           {tab.hint}
                         </span>
                       </span>
@@ -831,25 +830,25 @@ function TripEdit({
               </Field>
             )}
             {trip.kind !== 'drink' && (
-              <p className="-mt-2 text-[12px] leading-relaxed text-(--color-ink-soft)">
+              <p className="-mt-2 text-caption leading-relaxed text-(--color-ink-soft)">
                 끈 탭은 하단 탭바와 홈의 &lsquo;더보기&rsquo; 에서 사라집니다.{' '}
                 <strong>입력한 내용은 지워지지 않고</strong> 다시 켜면 그대로 보입니다.
                 지출·정산은 이 앱의 핵심이라 끌 수 없습니다.
               </p>
             )}
 
-            <p className="-mt-2 text-[12px] leading-relaxed text-(--color-ink-soft)">
+            <p className="-mt-2 text-caption leading-relaxed text-(--color-ink-soft)">
               송금 금액을 이 단위로 맞춥니다. 반올림으로 생기는 차액은 가장 많이 받을 사람이
               흡수합니다. 이미 저장된 지출·분담액은 바뀌지 않습니다.
             </p>
 
             {/* 기준 통화는 바꾸지 않는다 — 이미 저장된 amount_base 의 의미가 달라진다 */}
-            <p className="text-[12px] text-(--color-ink-soft)">
+            <p className="text-caption text-(--color-ink-soft)">
               기준 통화는 <strong>{trip.baseCurrency}</strong> 로 고정입니다. 지출이 이 통화로
               환산되어 저장되므로 나중에 바꾸면 과거 금액의 의미가 달라집니다.
             </p>
 
-            {error && <p className="text-[14px] text-(--color-minus)">{error}</p>}
+            {error && <p className="text-body text-(--color-minus)">{error}</p>}
 
             <Button
               type="submit"
@@ -861,7 +860,7 @@ function TripEdit({
               loadingLabel="저장 중…"
               disabled={form.name.trim().length === 0}
             >
-              {saved ? '저장됨 ✓' : '저장'}
+              {saved ? '저장됨' : '저장'}
             </Button>
           </form>
         </Card>
@@ -873,7 +872,7 @@ function TripEdit({
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0 space-y-1.5">
-      <span className="text-[12px] font-medium text-(--color-ink-soft)">{label}</span>
+      <span className="text-caption font-medium text-(--color-ink-soft)">{label}</span>
       {children}
     </label>
   );
@@ -948,8 +947,8 @@ function TripDanger({
 
       <Card className="space-y-3">
         <div>
-          <p className="text-[14px] font-medium">{archived ? '보관 해제' : '보관하기'}</p>
-          <p className="pt-0.5 text-[12px] leading-relaxed text-(--color-ink-soft)">
+          <p className="text-body font-medium">{archived ? '보관 해제' : '보관하기'}</p>
+          <p className="pt-0.5 text-caption leading-relaxed text-(--color-ink-soft)">
             {archived
               ? '목록 위쪽으로 다시 올라옵니다.'
               : '목록의 “지난 여행”으로 내려갑니다. 기록은 그대로 남고 언제든 되돌릴 수 있습니다.'}
@@ -969,8 +968,8 @@ function TripDanger({
       <div className="pt-3">
         <Card className="space-y-3 border-(--color-minus)/30">
           <div>
-            <p className="text-[14px] font-medium text-(--color-minus)">여행 영구 삭제</p>
-            <p className="pt-0.5 text-[12px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-body font-medium text-(--color-minus)">여행 영구 삭제</p>
+            <p className="pt-0.5 text-caption leading-relaxed text-(--color-ink-soft)">
               되돌릴 수 없습니다. <strong>다른 멤버의 정산 기록도 함께 사라집니다.</strong>
               {' 지우기 전에 '}
               <span className="font-medium">보관</span>
@@ -979,7 +978,7 @@ function TripDanger({
           </div>
 
           {info && (
-            <ul className="space-y-0.5 rounded-xl bg-(--color-muted) px-3.5 py-2.5 text-[12px] text-(--color-ink-soft)">
+            <ul className="space-y-0.5 rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-caption text-(--color-ink-soft)">
               <li>
                 지출 {info.expenses}건 (
                 <Money minor={info.expenseTotal} currency={baseCurrency} />)
@@ -1007,7 +1006,7 @@ function TripDanger({
           ) : (
             <div className="space-y-2">
               <label className="block space-y-1.5">
-                <span className="text-[12px] text-(--color-ink-soft)">
+                <span className="text-caption text-(--color-ink-soft)">
                   확인을 위해 여행 이름 <strong>{tripName}</strong> 을 그대로 입력해 주세요
                 </span>
                 <input
@@ -1047,7 +1046,7 @@ function TripDanger({
             </div>
           )}
 
-          {error && <p className="text-[13px] text-(--color-minus)">{error}</p>}
+          {error && <p className="text-meta text-(--color-minus)">{error}</p>}
         </Card>
       </div>
     </section>

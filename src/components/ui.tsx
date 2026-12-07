@@ -1,5 +1,8 @@
 /** 화면 전반에서 재사용하는 최소 단위들. 서버·클라이언트 양쪽에서 쓸 수 있게 순수하게 둔다. */
 
+import { avatarColor } from '@/lib/avatar-color';
+import { Icon, type IconName } from './icons';
+
 export function Card({
   children,
   className = '',
@@ -133,22 +136,39 @@ function buttonTone(a: {
 
 const BUTTON_BASE = [
   'inline-flex shrink-0 items-center justify-center gap-1.5 font-semibold',
-  // 색 전환만 준다. 모든 속성을 전환하면 폭이 변할 때 글자가 출렁인다.
-  'transition-[color,background-color,border-color,filter,transform] duration-100',
-  // 눌림 — 터치에서 "받았다" 는 신호가 색보다 확실하다
+  /**
+   * 바꿀 속성을 **이름으로 적는다.** `transition-all` 로 두면 폭·높이까지 전환돼
+   * 글자 수가 바뀔 때 버튼이 출렁인다.
+   *
+   * 150ms + `--ease-out`: 누른 직후 바로 움직여야 "받았다" 로 읽힌다. `ease-in` 은
+   * 그 순간에 아무 일도 안 일어나서 같은 시간인데도 굼떠 보인다.
+   */
+  'transition-[color,background-color,border-color,filter,transform] duration-150 ease-(--ease-out)',
+  // 눌림 — 터치에서는 색보다 확실한 신호다. 모든 변형이 같은 방식으로 눌린다.
   'active:scale-[0.97]',
   FOCUS_RING,
   'disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100',
 ].join(' ');
 
+/**
+ * `min-h-11`(44px)이 전부에 붙는 이유: 손가락이 닿는 것의 최소 크기다.
+ * `sm` 은 글자·여백만 보면 32px 이라 목록 카드마다 붙는 `수정`·`삭제` 가 전부 그 아래였다.
+ * 높이만 보장하고 **글자 크기는 그대로** 둔다 — 작아 보이되 누르기는 쉬운 쪽이 맞다.
+ */
 const BUTTON_SIZE: Record<ButtonSize, string> = {
-  sm: 'rounded-(--radius-chip) px-3 py-2 text-[12px]',
-  md: 'rounded-(--radius-control) px-4 py-3 text-[14px]',
-  lg: 'rounded-(--radius-control) px-5 py-3.5 text-[15px]',
+  sm: 'min-h-11 rounded-(--radius-chip) px-3 py-2 text-caption',
+  md: 'min-h-11 rounded-(--radius-control) px-4 py-3 text-body',
+  lg: 'min-h-12 rounded-(--radius-control) px-5 py-3.5 text-body',
 };
 
 const BUTTON_VARIANT: Record<ButtonVariant, string> = {
-  primary: 'bg-(--color-brand) text-white hover:brightness-110',
+  /**
+   * 글자색이 `text-white` 가 아니라 `--color-on-brand` 인 이유: 다크 모드에서 브랜드색은
+   * **밝아진다**(어두운 바탕 위에서 글자로 읽혀야 하므로). 그 밝은 색을 바탕으로 쓰는 이 버튼에
+   * 흰 글자를 얹으면 2.27:1 이 나왔다 — 주요 버튼이 사실상 안 읽혔다.
+   * `--color-on-brand` 는 라이트에서 흰색, 다크에서 어두운 잉크로 **뒤집힌다.**
+   */
+  primary: 'bg-(--color-brand) text-(--color-on-brand) hover:brightness-110',
   secondary:
     'border border-(--color-line) bg-(--color-card) hover:bg-(--color-muted) shadow-(--shadow-card)',
   /**
@@ -162,7 +182,7 @@ const BUTTON_VARIANT: Record<ButtonVariant, string> = {
    * 글자만 있는 동작 — "전체 선택", "자세히" 처럼 문단·헤더 옆에 붙는 것들.
    * `ghost` 와 다른 점은 **브랜드색** 이라 눌릴 것으로 읽힌다는 것이다.
    */
-  link: 'font-medium text-(--color-brand) hover:underline',
+  link: 'font-medium text-(--color-brand-ink) hover:underline',
   /**
    * 위험 동작 — **테두리가 없는 게 기본**이다. 목록 카드마다 붙는 작은 `삭제` 가 압도적으로
    * 많고, 거기에 빨간 테두리를 두르면 화면이 경고판이 된다. 무게가 필요한 자리
@@ -178,7 +198,7 @@ const BUTTON_VARIANT: Record<ButtonVariant, string> = {
    * 여기도 `className` 으로 색을 덮지 않고 변형을 따로 둔다 — 색을 두 번 적으면
    * 어느 쪽이 이기는지가 생성된 CSS 순서에 달린다.
    */
-  'danger-solid': 'bg-(--color-minus) text-white hover:brightness-110',
+  'danger-solid': 'bg-(--color-minus) text-(--color-on-minus) hover:brightness-110',
 };
 
 /**
@@ -186,13 +206,13 @@ const BUTTON_VARIANT: Record<ButtonVariant, string> = {
  * 선택/미선택 차이가 거의 보이지 않는다(둘 다 어두운 회색이다).
  */
 const BUTTON_SELECTED: Record<ButtonVariant, string> = {
-  primary: 'bg-(--color-brand) text-white brightness-110',
-  secondary: 'border border-(--color-brand) bg-(--color-brand-soft) text-(--color-brand)',
-  tonal: 'bg-(--color-brand-soft) font-semibold text-(--color-brand)',
-  ghost: 'bg-(--color-brand-soft) text-(--color-brand)',
-  link: 'font-semibold text-(--color-brand) underline',
+  primary: 'bg-(--color-brand) text-(--color-on-brand) brightness-110',
+  secondary: 'border border-(--color-brand) bg-(--color-brand-soft) text-(--color-brand-ink)',
+  tonal: 'bg-(--color-brand-soft) font-semibold text-(--color-brand-ink)',
+  ghost: 'bg-(--color-brand-soft) text-(--color-brand-ink)',
+  link: 'font-semibold text-(--color-brand-ink) underline',
   danger: 'border border-(--color-minus) bg-(--color-minus)/10 text-(--color-minus)',
-  'danger-solid': 'bg-(--color-minus) text-white brightness-110',
+  'danger-solid': 'bg-(--color-minus) text-(--color-on-minus) brightness-110',
 };
 
 /** 로딩 표시. `aria-hidden` — 상태는 `aria-busy` 가 이미 전달한다. */
@@ -225,11 +245,11 @@ function Spinner() {
  * 순간적이라 링이 적합하다 — 같은 상태라도 쓰임이 다르면 표현이 달라야 한다.
  */
 export const INPUT_CLASS =
-  'w-full rounded-(--radius-control) border border-(--color-line) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-brand)';
+  'w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-brand)';
 
 /** 값이 잘못된 입력칸 — 테두리로 알린다(문구는 입력칸 바로 아래에 따로 적는다) */
 export const INPUT_CLASS_ERROR =
-  'w-full rounded-(--radius-control) border border-(--color-minus) bg-(--color-card) px-3.5 py-3 text-[15px] outline-none focus:border-(--color-minus)';
+  'w-full rounded-(--radius-control) border border-(--color-minus) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-minus)';
 
 /* ────────────────────────────── 아바타 ───────────────────────────── */
 
@@ -288,18 +308,6 @@ export function Avatar({
   );
 }
 
-/**
- * 키 → 색. 명도·채도를 고정하고 **색상(hue)만** 돌린다.
- * 그래야 어떤 색이 나와도 흰 글자가 읽히고, 라이트·다크 양쪽에서 같은 무게로 보인다.
- */
-function avatarColor(key: string): string {
-  let hash = 0;
-  for (let i = 0; i < key.length; i += 1) {
-    hash = (hash * 31 + key.charCodeAt(i)) % 360;
-  }
-  return `oklch(0.58 0.12 ${hash})`;
-}
-
 /* ────────────────────────────── 스켈레톤 ───────────────────────────── */
 
 /**
@@ -354,7 +362,7 @@ export function SectionTitle({
 }) {
   return (
     <div className="flex items-end justify-between px-1 pb-2">
-      <h2 className="text-[13px] font-semibold tracking-tight text-(--color-ink-soft)">
+      <h2 className="text-meta font-semibold tracking-tight text-(--color-ink-soft)">
         {children}
       </h2>
       {action}
@@ -362,25 +370,55 @@ export function SectionTitle({
   );
 }
 
-export function Empty({ icon, children }: { icon: string; children: React.ReactNode }) {
+/**
+ * 빈 상태. 아이콘은 **연하게** 둔다 — 여기서 읽어야 할 것은 "무엇을 하면 되는지" 이지
+ * 그림이 아니다. 전에는 32px 짜리 총천연색 이모지라 안내 문구보다 먼저 보였다.
+ */
+export function Empty({ icon, children }: { icon: IconName; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 py-10 text-center">
-      <span className="text-3xl">{icon}</span>
-      <p className="text-[14px] leading-relaxed text-(--color-ink-soft)">{children}</p>
+    <div className="flex flex-col items-center gap-3 py-10 text-center">
+      <Icon name={icon} size={28} className="text-(--color-ink-soft) opacity-60" />
+      <p className="text-body leading-relaxed text-(--color-ink-soft)">{children}</p>
     </div>
   );
 }
+
+/**
+ * 금액 자리의 크기. **호출부가 픽셀을 고르지 못하게** 역할로만 받는다.
+ *
+ * 전에는 `className` 으로 크기를 넘겼고, 그 결과 정산 결과가 `text-2xl`, 같은 금액이
+ * 목록에서는 14px 이었다 — 이 제품이 내놓는 답(README "무엇이 다른가" 1·2항)이
+ * 메타데이터와 같은 무게로 놓였다. `Button` 과 같은 이유로 타입으로 만든다.
+ *
+ *   inline : 문장 안에 섞여 나오는 금액 ("총 1,519,000 · 내 부담 403,500")
+ *   list   : 목록 행 오른쪽의 금액 — 그 행에서 가장 먼저 읽혀야 한다
+ *   hero   : 화면이 내놓는 결론. **화면당 하나만** 쓴다
+ */
+export type MoneySize = 'inline' | 'list' | 'hero';
+
+const MONEY_SIZE: Record<MoneySize, string> = {
+  inline: '',
+  /**
+   * 목록 행의 금액은 **같은 행의 제목(`text-body`)보다 한 단계 크다** — 그래야 행에서 먼저
+   * 읽힌다. `text-amount`(24px)까지 키우지 않는 이유: 목록 행은 제목+메타 두 줄이라
+   * 24px 를 넣으면 금액이 행을 눌러 버리고, 목록이 "금액의 나열" 로만 보인다.
+   */
+  list: 'text-title font-semibold',
+  hero: 'text-display font-bold tracking-tight',
+};
 
 /** 금액 — 부호에 따라 색을 준다. 받을 돈/보낼 돈을 색으로 먼저 읽게 한다. */
 export function Money({
   minor,
   currency,
   signed = false,
+  size = 'inline',
   className = '',
 }: {
   minor: number;
   currency: string;
   signed?: boolean;
+  size?: MoneySize;
   className?: string;
 }) {
   const color =
@@ -391,7 +429,7 @@ export function Money({
         : 'text-(--color-minus)';
   const prefix = signed && minor > 0 ? '+' : '';
   return (
-    <span className={`tnum ${color} ${className}`}>
+    <span className={`tnum ${MONEY_SIZE[size]} ${color} ${className}`}>
       {prefix}
       {formatMinor(minor, currency)}
     </span>
@@ -421,14 +459,20 @@ export const CATEGORY_LABEL: Record<string, string> = {
   etc: '기타',
 };
 
-export const CATEGORY_ICON: Record<string, string> = {
-  food: '🍽️',
-  drink: '☕',
-  stay: '🏨',
-  move: '🚌',
-  ticket: '🎫',
-  shop: '🛍️',
-  etc: '•',
+/**
+ * 분류 아이콘. 이모지가 아니라 **이름**이다 — 그리는 건 `Icon` 이 한다.
+ *
+ * 전에는 `etc` 만 `•` 였다. 다른 여섯 개는 총천연색 이모지인데 혼자 점이라,
+ * 같은 자리에 오는데도 무게가 전혀 달랐다. 이제 일곱 개가 같은 선 굵기로 그려진다.
+ */
+export const CATEGORY_ICON: Record<string, IconName> = {
+  food: 'utensils',
+  drink: 'coffee',
+  stay: 'bed',
+  move: 'bus',
+  ticket: 'ticket',
+  shop: 'shoppingBag',
+  etc: 'dot',
 };
 
 export const KIND_LABEL: Record<string, string> = {
@@ -440,11 +484,11 @@ export const KIND_LABEL: Record<string, string> = {
   etc: '기타',
 };
 
-export const KIND_ICON: Record<string, string> = {
-  move: '🚌',
-  stay: '🏨',
-  eat: '🍽️',
-  see: '📸',
-  play: '🎡',
-  etc: '•',
+export const KIND_ICON: Record<string, IconName> = {
+  move: 'bus',
+  stay: 'bed',
+  eat: 'utensils',
+  see: 'camera',
+  play: 'sparkles',
+  etc: 'dot',
 };

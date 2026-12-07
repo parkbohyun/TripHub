@@ -172,7 +172,7 @@ export function NewTripButton({
           + 만들기
         </Button>
         {/* 왜 못 누르는지와 **무엇을 하면 되는지**를 버튼 바로 아래에 둔다 */}
-        <p className="text-center text-[12px] leading-relaxed text-(--color-ink-soft)">
+        <p className="text-center text-caption leading-relaxed text-(--color-ink-soft)">
           이메일 확인을 끝내면 만들 수 있습니다. 위의 확인 안내를 따라 주세요.
         </p>
       </div>
@@ -198,12 +198,12 @@ export function NewTripButton({
     return (
       <div className="space-y-2 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) p-4 shadow-(--shadow-card)">
         <div className="flex items-baseline justify-between">
-          <p className="text-[13px] font-semibold">무엇을 만들까요?</p>
+          <p className="text-meta font-semibold">무엇을 만들까요?</p>
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setStep('closed')}
-            className="px-1.5 py-0.5 text-[12px]"
+            className="px-1.5 py-0.5 text-caption"
           >
             닫기
           </Button>
@@ -219,8 +219,8 @@ export function NewTripButton({
               {PRESETS[k].defaultEmoji}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-semibold">{PICK_HINT[k].title}</span>
-              <span className="block pt-0.5 text-[12px] leading-relaxed font-normal text-(--color-ink-soft)">
+              <span className="block text-body font-semibold">{PICK_HINT[k].title}</span>
+              <span className="block pt-0.5 text-caption leading-relaxed font-normal text-(--color-ink-soft)">
                 {PICK_HINT[k].hint}
               </span>
             </span>
@@ -236,19 +236,19 @@ export function NewTripButton({
       className="space-y-4 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) p-4 shadow-(--shadow-card)"
     >
       <div className="flex items-baseline justify-between">
-        <p className="text-[13px] font-semibold">{preset.title}</p>
+        <p className="text-meta font-semibold">{preset.title}</p>
         {/* 종류를 잘못 골랐을 때 닫고 다시 열게 하면 입력한 이름이 날아간다 */}
         <Button
           variant="ghost"
           size="sm"
           onClick={() => setStep('pick')}
-          className="px-1.5 py-0.5 text-[12px]"
+          className="px-1.5 py-0.5 text-caption"
         >
           종류 바꾸기
         </Button>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="flex gap-2 overflow-x-auto scrollbar-none pb-1">
         {preset.emojis.map((e) => (
           <Button
             key={e}
@@ -312,7 +312,7 @@ export function NewTripButton({
                   size="sm"
                   selected={tabs.has(tab.key)}
                   onClick={() => toggleTab(tab.key)}
-                  className="text-[13px]"
+                  className="text-meta"
                 >
                   {tab.icon} {tab.label}
                 </Button>
@@ -322,7 +322,7 @@ export function NewTripButton({
         </>
       )}
 
-      {error && <p className="text-[14px] text-(--color-minus)">{error}</p>}
+      {error && <p className="text-body text-(--color-minus)">{error}</p>}
 
       <div className="flex gap-2">
         <Button variant="ghost" onClick={() => setStep('closed')}>
@@ -389,7 +389,7 @@ const inputClass = INPUT_CLASS;
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block min-w-0 space-y-1.5">
-      <span className="text-[12px] font-medium text-(--color-ink-soft)">{label}</span>
+      <span className="text-caption font-medium text-(--color-ink-soft)">{label}</span>
       {children}
     </label>
   );

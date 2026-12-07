@@ -9,23 +9,122 @@
   --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont,
     system-ui, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
 
-  /* 라이트 (기본) — 이동/야외 환경에서 대비가 충분해야 한다 */
-  --color-surface: oklch(0.99 0.002 250);
+  /**
+   * 글자 크기 — **이름이 곧 쓰임**이다.
+   *
+   * 전에는 토큰이 없어서 화면마다 `text-[13px]` 같은 값을 손으로 적었다(589곳, 여섯 가지 값).
+   * 그 결과 거의 모든 정보가 11~15px 안에 몰렸고, 위계가 글자 크기가 아니라 **색**으로만
+   * 생겼다 — 초록/빨강 금액과 총천연색 이모지가 제목보다 먼저 읽혔다.
+   *
+   * 고를 때는 크기가 아니라 **역할**로 고른다. 그래야 "여기 13이던가 14던가" 를 묻지 않는다.
+   *   caption : 배지·타임스탬프·최소 라벨
+   *   meta    : 목록의 둘째 줄, 계산 근거 ("4명 균등 · 1인 36,000")
+   *   body    : 본문, 목록 제목, 입력칸
+   *   title   : 카드·상세 제목
+   *   heading : 화면 제목 (h1)
+   *   amount  : 목록·상세의 금액
+   *   display : 정산 결론 금액 — **화면당 하나**
+   *
+   * `amount`/`display` 가 따로 있는 이유: 이 제품이 내놓는 답은 금액이다(README "무엇이
+   * 다른가" 1·2항). 전에는 정산 결과가 `text-2xl`, 같은 금액이 목록에서는 14px 이어서
+   * 제품의 결론이 메타데이터와 같은 무게로 놓였다.
+   *
+   * 10px·11px 은 **없앴다.** 한글 본문에서 그냥 작다. 최소는 12px 이다.
+   */
+  --text-caption: 0.75rem; /* 12px */
+  --text-caption--line-height: 1.45;
+  --text-meta: 0.8125rem; /* 13px */
+  --text-meta--line-height: 1.5;
+  --text-body: 0.9375rem; /* 15px */
+  --text-body--line-height: 1.55;
+  --text-title: 1.0625rem; /* 17px */
+  --text-title--line-height: 1.4;
+  --text-heading: 1.25rem; /* 20px */
+  --text-heading--line-height: 1.3;
+  --text-amount: 1.5rem; /* 24px */
+  --text-amount--line-height: 1.2;
+  --text-display: 2rem; /* 32px */
+  --text-display--line-height: 1.15;
+
+  /**
+   * 입력칸 전용 — **디자인이 아니라 플랫폼 때문에** 있는 단계다.
+   *
+   * iOS 사파리는 글자가 16px 미만인 입력칸을 탭하면 화면을 자동으로 확대한다.
+   * 흔한 대처는 `maximumScale: 1` 로 확대 자체를 막는 것인데 그건 WCAG 1.4.4 위반이라
+   * `layout.tsx` 에서 걷어냈다. 그러면 남는 방법은 하나다: **입력칸 글자를 16px 로.**
+   * 본문(15px)과 1px 차이라 눈에 띄지 않고, 확대도 일어나지 않는다.
+   */
+  --text-input: 1rem; /* 16px */
+  --text-input--line-height: 1.5;
+
+  /**
+   * 이징 — CSS 기본 곡선은 약해서 움직임이 "의도한 것" 으로 읽히지 않는다.
+   *
+   * **`ease-in` 은 쓰지 않는다.** 시작이 느려서, 사용자가 가장 주의 깊게 보는 순간
+   * (누른 직후)에 아무 일도 일어나지 않는다. 같은 시간이어도 굼떠 보인다.
+   */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1); /* 들어오고 나가는 것 */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); /* 화면 안에서 이동 */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* 시트 — iOS 느낌 */
+
+  /**
+   * 라이트 (기본) — 이동/야외 환경에서 대비가 충분해야 한다.
+   *
+   * **레이어는 단서 두 개로 만든다**: 배경 차이(surface↔card)와 테두리(line).
+   * 전에는 surface 가 `0.99` 라 카드와 1.03:1 이었고, 테두리도 1.31:1, 그림자도 거의 0 이었다 —
+   * 약한 단서 세 개가 겹쳐서 결국 아무 경계도 안 보였다. 하나를 3:1 까지 올리는 대신
+   * (그러면 중간 회색 테두리가 된다) **둘 다 쓸 만한 값**으로 올린다.
+   */
+  --color-surface: oklch(0.96 0.004 250);
   --color-card: oklch(1 0 0);
-  --color-muted: oklch(0.975 0.003 250);
+  --color-muted: oklch(0.945 0.005 250);
   --color-ink: oklch(0.22 0.02 250);
   --color-ink-soft: oklch(0.52 0.015 250);
-  --color-line: oklch(0.91 0.005 250);
-  --color-brand: oklch(0.58 0.15 240);
-  --color-brand-soft: oklch(0.95 0.03 240);
-  --color-plus: oklch(0.52 0.13 155);
-  --color-minus: oklch(0.55 0.18 25);
+
+  /** 카드·구분선. 내용을 묶을 뿐이므로 WCAG 의 비텍스트 3:1 대상이 아니다. */
+  --color-line: oklch(0.84 0.008 250);
+  /**
+   * **컨트롤 경계** — 입력칸·체크박스·토글. `--color-line` 과 **반드시 다른 토큰**이다.
+   * 컨트롤의 경계는 WCAG 1.4.11 의 3:1 이 적용되지만 카드 테두리는 아니다.
+   * 하나로 묶으면 둘 중 하나는 항상 틀린다: 3:1 에 맞추면 카드가 무거워지고,
+   * 카드에 맞추면 입력칸이 안 보인다. (전에는 입력칸이 `--color-line` 1.31:1 이었다)
+   */
+  --color-control-line: oklch(0.635 0.012 250);
+
+  /**
+   * 브랜드색은 **두 토큰**이다. 하나로 쓰다가 다크 모드가 깨졌다 —
+   * 글자로 읽히게 밝히면 그 위의 흰 글자가 죽고, 칠하기 좋게 어둡히면 글자가 안 읽힌다.
+   *   --color-brand     : 칠하는 색. 그 위의 글자는 반드시 --color-on-brand 를 쓴다.
+   *   --color-brand-ink : 표면 위에 **쓰는** 색. 링크·활성 탭·선택된 칩.
+   * `contrast.test.ts` 가 두 역할을 각각 검사한다.
+   */
+  --color-brand: oklch(0.52 0.16 240);
+  --color-on-brand: oklch(1 0 0);
+  --color-brand-ink: oklch(0.48 0.16 240);
+  /** 연한 브랜드 바탕(선택 상태·안내 띠). surface 를 어둡게 바꿨으므로 함께 내렸다. */
+  --color-brand-soft: oklch(0.93 0.05 240);
+
+  /**
+   * 금액의 부호 색. **연한 바탕(`--color-muted`) 위에서도** 읽혀야 해서 한 단계 어둡다.
+   * `--color-on-*` 는 그 색을 **칠했을 때** 위에 올리는 글자다 (체크된 준비물, 확정 배지 등) —
+   * 브랜드색과 같은 이유로 다크에서 뒤집힌다.
+   */
+  --color-plus: oklch(0.5 0.13 155);
+  --color-on-plus: oklch(1 0 0);
+  --color-minus: oklch(0.52 0.19 25);
+  --color-on-minus: oklch(1 0 0);
 
   /**
    * 포커스 링 — 브랜드색과 **따로** 둔다. 위험 동작(삭제) 버튼은 테두리가 빨간데
    * 링까지 빨가면 "포커스" 와 "오류" 를 구분할 수 없다. 링은 어느 버튼이든 같은 색이다.
    */
-  --color-focus: oklch(0.58 0.15 240);
+  --color-focus: oklch(0.55 0.16 240);
+
+  /**
+   * 시트·모달 뒤를 덮는 막. 테마와 무관하게 검정이지만 **진하기는 다르다** —
+   * 다크에서는 뒤 화면이 이미 어두워서 같은 농도로는 "덮였다" 가 전달되지 않는다.
+   */
+  --color-scrim: oklch(0 0 0 / 0.4);
 
   /**
    * 모서리 — 이름을 용도로 붙인다. 전에는 화면마다 `rounded-xl` / `rounded-2xl` 을
@@ -50,16 +149,30 @@
 /* 다크 — 순수 검정 대신 살짝 파란 기운의 어두운 회색. OLED 에서 눈이 덜 피로하다. */
 :root[data-theme='dark'] {
   --color-surface: oklch(0.18 0.012 255);
-  --color-card: oklch(0.235 0.014 255);
-  --color-muted: oklch(0.285 0.014 255);
+  --color-card: oklch(0.26 0.014 255);
+  --color-muted: oklch(0.32 0.014 255);
   --color-ink: oklch(0.95 0.005 250);
-  --color-ink-soft: oklch(0.705 0.014 250);
-  --color-line: oklch(0.33 0.012 255);
+  --color-ink-soft: oklch(0.72 0.014 250);
+  --color-line: oklch(0.43 0.015 255);
+  --color-control-line: oklch(0.56 0.016 255);
+
+  /**
+   * 여기가 2.27:1 이 나던 자리다. 다크에서 브랜드색은 **밝아진다** — 어두운 바탕 위에서
+   * 글자로 읽혀야 하기 때문이다. 그런데 버튼은 그 색을 **바탕으로** 쓰므로, 그 위에
+   * 흰 글자를 얹으면 밝은 하늘색 위의 흰 글자가 된다. 그래서 칠한 색 위의 글자는
+   * 흰색이 아니라 **어두운 잉크**다. 라이트와 반대로 뒤집히는 것이 정상이다.
+   */
   --color-brand: oklch(0.74 0.13 240);
+  --color-on-brand: oklch(0.18 0.03 250);
+  --color-brand-ink: oklch(0.78 0.12 240);
   --color-brand-soft: oklch(0.32 0.055 245);
+
   --color-plus: oklch(0.75 0.15 155);
+  --color-on-plus: oklch(0.18 0.03 155);
   --color-minus: oklch(0.72 0.16 25);
+  --color-on-minus: oklch(0.18 0.03 25);
   --color-focus: oklch(0.74 0.13 240);
+  --color-scrim: oklch(0 0 0 / 0.55);
 
   /**
    * 다크에서 **검은 그림자는 보이지 않는다** (배경이 이미 어둡다). 라이트의 값을 그대로 쓰면
@@ -92,12 +205,55 @@ body {
   -webkit-tap-highlight-color: transparent;
   /* 모바일에서 하단 탭바가 홈 인디케이터에 가리지 않게 */
   padding-bottom: env(safe-area-inset-bottom);
+
+  /**
+   * **한글은 어절 단위로 끊는다.**
+   *
+   * 브라우저 기본값은 한글을 **글자 단위**로 끊을 수 있다고 본다. 그래서 좁은 칸에서
+   * `…알림도 받을 수 있습니` / `다.` 처럼 낱말 가운데가 갈라지고, 마지막 줄에 글자
+   * 한둘만 남는 고아 줄이 생긴다. 390px 폭에서는 설명문마다 이게 났다.
+   *
+   * `overflow-wrap: break-word` 를 함께 두는 이유: `keep-all` 만 두면 띄어쓰기 없는 긴
+   * 문자열(URL, 계좌번호)이 칸을 뚫고 나간다. `anywhere` 가 아니라 `break-word` 인 것은
+   * 전자가 flex 항목의 최소 너비 계산까지 바꿔 레이아웃을 흔들기 때문이다.
+   */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 /* 금액은 자리수 정렬이 흐트러지면 읽기 어렵다 */
 .tnum {
   font-variant-numeric: tabular-nums;
 }
+
+/**
+ * 가로 스크롤 영역의 스크롤바를 숨긴다.
+ *
+ * 데스크톱 브라우저는 `overflow-x: auto` 에 회색 트랙과 좌우 화살표를 그린다.
+ * 모바일 폭(390px)에서 일차 칩 같은 **손가락으로 미는 줄** 아래에 그게 떠 있으면
+ * 데스크톱 위젯이 잘못 올라온 것처럼 보인다.
+ *
+ * 숨겨도 되는 이유: 이 영역들은 다음 항목이 **잘린 채 보이게** 두므로 더 있다는 신호가
+ * 남는다. 잘린 것 없이 딱 맞는 줄에는 쓰지 않는다 — 그러면 스크롤되는 줄 모른다.
+ */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/**
+ * 모션 줄이기는 **전역으로 끄지 않는다.**
+ *
+ * 흔한 처방은 `*{animation-duration:0.01ms!important}` 인데, 그러면 로딩 스피너와
+ * 스켈레톤까지 멈춘다. 둘은 장식이 아니라 **지금 무슨 일이 일어나는 중인지** 를
+ * 알리는 유일한 수단이라, 멈추면 앱이 굳은 것처럼 보인다.
+ *
+ * 모션 줄이기가 피하려는 것은 **위치가 바뀌는 움직임**이다. 그래서 그런 움직임이 있는
+ * 곳에서만 `motion-reduce:` 로 꺼둔다 (`sheet.tsx`, `snackbar.tsx`). 호버는 Tailwind v4 가
+ * 이미 `@media (hover:hover)` 로 감싸므로 터치 기기에서 호버가 들러붙지 않는다.
+ */
 
 /* 날짜·시간 입력의 네이티브 피커 아이콘이 다크에서 안 보이는 문제 */
 :root[data-theme='dark'] input[type='date'],

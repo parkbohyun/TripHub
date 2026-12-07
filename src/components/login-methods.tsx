@@ -1,5 +1,6 @@
 'use client';
 
+import { Icon, type IconName } from '@/components/icons';
 import { useEffect, useId, useState } from 'react';
 import { passwordStrength } from '@/lib/password-strength';
 import { PasswordField } from './password-field';
@@ -54,7 +55,7 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
     <Card className="space-y-3">
       {linkNotice && (
         <p
-          className={`rounded-(--radius-control) px-3.5 py-2.5 text-[13px] leading-relaxed ${
+          className={`rounded-(--radius-control) px-3.5 py-2.5 text-meta leading-relaxed ${
             linkNotice.tone === 'ok'
               ? 'bg-(--color-brand-soft)'
               : 'bg-(--color-minus)/10 text-(--color-minus)'
@@ -65,11 +66,11 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
       )}
 
       {methods === null ? (
-        <p className="py-2 text-[13px] text-(--color-ink-soft)">불러오는 중…</p>
+        <p className="py-2 text-meta text-(--color-ink-soft)">불러오는 중…</p>
       ) : (
         <>
           <Row
-            icon="💬"
+            icon="chat"
             title="카카오"
             value={methods.kakao ? '연결됨' : '연결 안 됨'}
             on={methods.kakao}
@@ -81,7 +82,7 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
                 */
                 <a
                   href={`/api/auth/kakao/start?next=${encodeURIComponent('/settings')}`}
-                  className="shrink-0 rounded-(--radius-control) bg-[#FEE500] px-3 py-2 text-[12px] font-semibold text-[#191600]"
+                  className="shrink-0 rounded-(--radius-control) bg-[#FEE500] px-3 py-2 text-caption font-semibold text-[#191600]"
                 >
                   연결
                 </a>
@@ -89,7 +90,7 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
             }
           />
           <Row
-            icon="🔑"
+            icon="key"
             title="비밀번호"
             value={
               methods.password
@@ -102,7 +103,7 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
             }
             on={methods.password}
             action={
-              <Button size="sm" onClick={() => setOpen((v) => !v)} className="text-[12px]">
+              <Button size="sm" onClick={() => setOpen((v) => !v)} className="text-caption">
                 {open ? '닫기' : methods.password ? '변경' : '설정'}
               </Button>
             }
@@ -135,7 +136,7 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
             확인까지 끝낸 사람에게 같은 경고를 계속 띄우면 그건 거짓이 된다.
           */}
           {methods.password && !methods.kakao && !methods.emailVerified && (
-            <p className="rounded-(--radius-control) bg-(--color-minus)/10 px-3.5 py-2.5 text-[12px] leading-relaxed text-(--color-minus)">
+            <p className="rounded-(--radius-control) bg-(--color-minus)/10 px-3.5 py-2.5 text-caption leading-relaxed text-(--color-minus)">
               지금은 <strong>비밀번호만</strong> 로그인 수단이고 <strong>이메일이 미확인</strong>
               입니다. 이 상태에서는 비밀번호를 잊으면 들어올 방법이 없습니다 — 위에서{' '}
               <strong>이메일을 확인</strong>하거나 <strong>카카오를 연결</strong>해 두세요.
@@ -213,7 +214,7 @@ function VerifyRow({
   return (
     <>
       <Row
-        icon="✉️"
+        icon="mail"
         title="이메일 확인"
         value={verified ? `${email} 확인됨` : `${email} · 미확인`}
         on={verified}
@@ -225,7 +226,7 @@ function VerifyRow({
               state={busy ? 'loading' : 'idle'}
               loadingLabel="보내는 중…"
               disabled={!canSend}
-              className="text-[12px]"
+              className="text-caption"
             >
               {canSend ? '확인 메일' : '잠시 후'}
             </Button>
@@ -235,7 +236,7 @@ function VerifyRow({
       {result && (
         <p
           role="status"
-          className={`rounded-(--radius-control) px-3.5 py-2.5 text-[12px] leading-relaxed ${
+          className={`rounded-(--radius-control) px-3.5 py-2.5 text-caption leading-relaxed ${
             result.ok ? 'bg-(--color-plus)/10 text-(--color-plus)' : 'bg-(--color-minus)/10 text-(--color-minus)'
           }`}
         >
@@ -243,7 +244,7 @@ function VerifyRow({
         </p>
       )}
       {!verified && !result && (
-        <p className="px-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
+        <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
           확인하지 않아도 지금처럼 쓸 수 있습니다. 다만 <strong>비밀번호 재설정</strong>은
           확인된 주소에만 보낼 수 있습니다.
         </p>
@@ -259,7 +260,7 @@ function Row({
   on,
   action,
 }: {
-  icon: string;
+  icon: IconName;
   title: string;
   value: string;
   on: boolean;
@@ -268,17 +269,17 @@ function Row({
   return (
     <div className="flex items-center gap-3">
       <span aria-hidden className="text-lg">
-        {icon}
+        <Icon name={icon} size={20} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[14px] font-medium">
+        <p className="text-body font-medium">
           {title}
           {/* 색만으로 전달하지 않는다 — 글자로도 상태를 적는다 */}
-          <span className={`pl-1.5 text-[11px] ${on ? 'text-(--color-plus)' : 'text-(--color-ink-soft)'}`}>
+          <span className={`pl-1.5 text-caption ${on ? 'text-(--color-plus)' : 'text-(--color-ink-soft)'}`}>
             {on ? '●' : '○'}
           </span>
         </p>
-        <p className="truncate text-[12px] text-(--color-ink-soft)">{value}</p>
+        <p className="truncate text-caption text-(--color-ink-soft)">{value}</p>
       </div>
       {action}
     </div>
@@ -341,7 +342,7 @@ function PasswordForm({
 
   if (done) {
     return (
-      <p className="rounded-(--radius-control) bg-(--color-plus)/10 px-3.5 py-3 text-[13px] leading-relaxed text-(--color-plus)">
+      <p className="rounded-(--radius-control) bg-(--color-plus)/10 px-3.5 py-3 text-meta leading-relaxed text-(--color-plus)">
         비밀번호를 저장했습니다. <strong>다른 기기의 로그인은 끊겼습니다</strong> — 이 기기는
         그대로 쓸 수 있습니다.
       </p>
@@ -354,7 +355,7 @@ function PasswordForm({
         <div className="space-y-1.5">
           <label
             htmlFor={emailId}
-            className="block text-[12px] font-medium text-(--color-ink-soft)"
+            className="block text-caption font-medium text-(--color-ink-soft)"
           >
             이메일<span className="pl-1 text-(--color-minus)">*</span>
           </label>
@@ -369,7 +370,7 @@ function PasswordForm({
             className={error && /이메일/.test(error) ? INPUT_CLASS_ERROR : INPUT_CLASS}
             placeholder="you@example.com"
           />
-          <p className="px-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
             로그인에 쓰는 아이디입니다. 저장하면 이 주소로 <strong>확인 메일</strong>이 갑니다.
           </p>
         </div>
@@ -398,11 +399,11 @@ function PasswordForm({
       />
 
       {error && !/현재 비밀번호/.test(error) && (
-        <p className="text-[13px] text-(--color-minus)">{error}</p>
+        <p className="text-meta text-(--color-minus)">{error}</p>
       )}
 
       {/* 저장하면 다른 기기가 끊긴다 — 누르기 전에 알려준다 */}
-      <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+      <p className="text-caption leading-relaxed text-(--color-ink-soft)">
         저장하면 <strong>다른 기기의 로그인이 끊깁니다</strong>. 이 기기는 그대로 유지됩니다.
       </p>
 

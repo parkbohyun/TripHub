@@ -1,3 +1,5 @@
+import { Icon } from '@/components/icons';
+
 export const metadata = { title: '오프라인 — TripHub' };
 
 /**
@@ -7,22 +9,22 @@ export const metadata = { title: '오프라인 — TripHub' };
 export default function Offline() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 px-6 py-16 text-center">
-      <p className="text-5xl">📴</p>
+      <Icon name="wifiOff" size={36} className="text-(--color-ink-soft) opacity-60" />
       <div className="space-y-2">
-        <h1 className="text-xl font-bold tracking-tight">연결이 끊겼습니다</h1>
-        <p className="text-[15px] leading-relaxed text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">연결이 끊겼습니다</h1>
+        <p className="text-body leading-relaxed text-(--color-ink-soft)">
           한 번이라도 열어본 화면은 오프라인에서도 볼 수 있습니다.
           <br />
           이 화면은 아직 받아둔 내용이 없습니다.
         </p>
       </div>
-      <p className="rounded-xl bg-(--color-muted) px-4 py-3 text-[13px] leading-relaxed text-(--color-ink-soft)">
+      <p className="rounded-(--radius-control) bg-(--color-muted) px-4 py-3 text-meta leading-relaxed text-(--color-ink-soft)">
         지출 입력은 <strong>오프라인에서도 됩니다.</strong> 대기열에 저장해 두고 연결되면 자동으로
         전송합니다.
       </p>
       <a
         href="/"
-        className="rounded-2xl bg-(--color-brand) px-5 py-4 text-[15px] font-semibold text-white"
+        className="rounded-(--radius-card) bg-(--color-brand) px-5 py-4 text-body font-semibold text-(--color-on-brand)"
       >
         다시 시도
       </a>

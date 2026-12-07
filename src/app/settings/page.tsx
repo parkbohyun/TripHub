@@ -1,3 +1,4 @@
+import { Icon, type IconName } from '@/components/icons';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { InstallButton } from '@/components/install';
@@ -43,10 +44,10 @@ export default async function SettingsPage({
       <TopBar loggedIn />
       <main className="mx-auto max-w-md px-5 pt-6 pb-16">
         <header className="pb-6">
-          <Link href="/" className="text-[13px] text-(--color-ink-soft)">
+          <Link href="/" className="text-meta text-(--color-ink-soft)">
             ← 내 여행
           </Link>
-          <h1 className="pt-1 text-xl font-bold tracking-tight">설정</h1>
+          <h1 className="pt-1 text-heading font-bold tracking-tight">설정</h1>
         </header>
 
         <section className="pb-6">
@@ -64,18 +65,16 @@ export default async function SettingsPage({
                   className="size-11 shrink-0 rounded-full object-cover"
                 />
               ) : (
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-(--color-muted) text-lg">
-                  🙂
-                </span>
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-(--color-muted) text-(--color-ink-soft)"><Icon name="user" size={22} /></span>
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-medium">{user.nickname}</p>
-                <p className="text-[12px] text-(--color-ink-soft)">
+                <p className="truncate text-body font-medium">{user.nickname}</p>
+                <p className="text-caption text-(--color-ink-soft)">
                   카카오 계정 · 참여 중인 여행 {active.length}개
                 </p>
               </div>
             </div>
-            <p className="pt-3 text-[11px] leading-relaxed text-(--color-ink-soft)">
+            <p className="pt-3 text-caption leading-relaxed text-(--color-ink-soft)">
               이름과 프로필 사진은 카카오에서 가져옵니다. 여행 안에서 쓰는 표시명은 여행별로
               따로 정할 수 있습니다(여행 → 설정 → 멤버).
             </p>
@@ -96,7 +95,7 @@ export default async function SettingsPage({
           <SectionTitle>화면</SectionTitle>
           <Card className="space-y-2">
             <ThemeChoicePicker />
-            <p className="text-[11px] text-(--color-ink-soft)">
+            <p className="text-caption text-(--color-ink-soft)">
               “시스템”은 기기의 다크 모드 설정을 따라갑니다.
             </p>
           </Card>
@@ -127,7 +126,7 @@ export default async function SettingsPage({
           <SectionTitle>앱으로 쓰기</SectionTitle>
           <Card className="space-y-2">
             <InstallButton />
-            <p className="text-[11px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-caption leading-relaxed text-(--color-ink-soft)">
               홈 화면에 추가하면 주소창 없이 앱처럼 열리고, 오프라인에서도 마지막 화면을 볼 수
               있습니다. iPhone 은 알림을 받으려면 반드시 추가해야 합니다.
             </p>
@@ -139,18 +138,16 @@ export default async function SettingsPage({
           <SectionTitle>개인정보</SectionTitle>
           <Link
             href="/privacy"
-            className="flex items-center gap-3 rounded-2xl border border-(--color-line) bg-(--color-card) px-4 py-3.5"
+            className="flex items-center gap-3 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) px-4 py-3.5"
           >
-            <span aria-hidden className="text-lg">
-              🔒
-            </span>
+            <Icon name="lock" size={20} className="text-(--color-ink-soft)" />
             <span className="min-w-0 flex-1">
-              <span className="block text-[14px] font-medium">개인정보처리방침</span>
-              <span className="block text-[12px] leading-relaxed text-(--color-ink-soft)">
+              <span className="block text-body font-medium">개인정보처리방침</span>
+              <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
                 무엇을 저장하고 누구에게 보이는지 · 삭제 요청
               </span>
             </span>
-            <span aria-hidden className="shrink-0 text-[15px] text-(--color-ink-soft)">
+            <span aria-hidden className="shrink-0 text-body text-(--color-ink-soft)">
               ›
             </span>
           </Link>
@@ -171,7 +168,7 @@ export default async function SettingsPage({
                   모든 기기에서 로그아웃
                 </Button>
               </form>
-              <p className="pt-1 text-[11px] leading-relaxed text-(--color-ink-soft)">
+              <p className="pt-1 text-caption leading-relaxed text-(--color-ink-soft)">
                 기기를 잃어버렸을 때 쓰세요. 다른 기기의 로그인이 모두 끊기고 알림 등록도
                 해제됩니다. 여행 기록은 그대로 남습니다.
               </p>
@@ -185,7 +182,7 @@ export default async function SettingsPage({
           <Card className="border-(--color-minus)/30">
             <DeleteAccount nickname={user.nickname} />
           </Card>
-          <p className="px-1 pt-2 text-[11px] leading-relaxed text-(--color-ink-soft)">
+          <p className="px-1 pt-2 text-caption leading-relaxed text-(--color-ink-soft)">
             앱을 지운 뒤에도{' '}
             <Link href="/privacy" className="underline">
               개인정보처리방침

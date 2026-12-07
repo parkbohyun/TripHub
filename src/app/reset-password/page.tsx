@@ -1,3 +1,4 @@
+import { Icon } from '@/components/icons';
 import Link from 'next/link';
 import { TopBar } from '@/components/top-bar';
 import { checkResetToken } from '@/server/repo/password-reset';
@@ -33,8 +34,8 @@ export default async function ResetPasswordPage({
       <TopBar loggedIn={false} />
       <main className="mx-auto max-w-md px-6 py-12">
         <header className="pb-7">
-          <p className="text-4xl">🔑</p>
-          <h1 className="pt-3 text-2xl font-bold tracking-tight">새 비밀번호</h1>
+          <Icon name="key" size={36} className="text-(--color-ink-soft) opacity-60" />
+          <h1 className="pt-3 text-heading font-bold tracking-tight">새 비밀번호</h1>
         </header>
 
         {token && state.valid ? (
@@ -47,17 +48,17 @@ export default async function ResetPasswordPage({
            * 링크에 정보를 하나 더 주는 일이다.
            */
           <div className="space-y-5">
-            <div className="rounded-(--radius-card) bg-(--color-minus)/10 px-4 py-3.5 text-[14px] leading-relaxed text-(--color-minus)">
+            <div className="rounded-(--radius-card) bg-(--color-minus)/10 px-4 py-3.5 text-body leading-relaxed text-(--color-minus)">
               이 재설정 링크는 쓸 수 없습니다. 만료되었거나 이미 사용되었거나, 더 최근에 요청한
               메일이 있습니다.
             </div>
-            <p className="text-[14px] leading-relaxed">
-              <Link href="/forgot-password" className="text-(--color-brand) underline">
+            <p className="text-body leading-relaxed">
+              <Link href="/forgot-password" className="text-(--color-brand-ink) underline">
                 재설정 메일을 다시 요청
               </Link>
               하시면 새 링크를 보내 드립니다.
             </p>
-            <p className="text-[12px] leading-relaxed text-(--color-ink-soft)">
+            <p className="text-caption leading-relaxed text-(--color-ink-soft)">
               메일 앱이 긴 링크를 줄이면서 끊는 경우가 있습니다. 여러 통 받으셨다면{' '}
               <strong>가장 마지막 메일</strong>의 링크를 열어 주세요.
             </p>

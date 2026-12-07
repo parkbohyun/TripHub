@@ -20,3 +20,6 @@ _out/
 Thumbs.db
 .vscode/
 .idea/
+
+# playwright-cli 작업 중 남는 스냅샷/캐시
+.playwright-cli/

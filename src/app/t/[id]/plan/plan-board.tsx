@@ -6,7 +6,8 @@ import { PlaceSearch } from '@/components/place-search';
 import { Sheet } from '@/components/sheet';
 import { useUndoableDelete } from '@/components/snackbar';
 import { ShareButton } from '../share-button';
-import { Button, INPUT_CLASS, KIND_ICON, KIND_LABEL } from '@/components/ui';
+import { Icon } from '@/components/icons';
+import { Button, FOCUS_RING, INPUT_CLASS, KIND_ICON, KIND_LABEL } from '@/components/ui';
 import { dayLabel, tripDays } from '@/lib/dates';
 import { stayLabel, staysOnDay, type StayInput } from '@/lib/stay-days';
 
@@ -130,14 +131,14 @@ export function PlanBoard({
   return (
     <>
       <header className="pb-4">
-        <h1 className="text-xl font-bold tracking-tight">일정</h1>
-        <p className="text-[13px] text-(--color-ink-soft)">
+        <h1 className="text-heading font-bold tracking-tight">일정</h1>
+        <p className="text-meta text-(--color-ink-soft)">
           {items.length}개 · 순서는 화살표로 옮깁니다
         </p>
       </header>
 
       {(allDays.length > 0 || hasUndated) && (
-        <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-4">
+        <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-4 scrollbar-none">
           {allDays.map((d, i) => (
             <Button
               key={d}
@@ -145,7 +146,7 @@ export function PlanBoard({
               size="sm"
               selected={tab === d}
               onClick={() => setTab(d)}
-              className="px-3.5 text-[13px]"
+              className="px-3.5 text-meta"
             >
               {days.includes(d) ? `${i + 1}일차 ` : ''}
               {dayLabel(d)}
@@ -157,7 +158,7 @@ export function PlanBoard({
               size="sm"
               selected={tab === null}
               onClick={() => setTab(null)}
-              className="px-3.5 text-[13px]"
+              className="px-3.5 text-meta"
             >
               날짜 미정
             </Button>
@@ -176,12 +177,10 @@ export function PlanBoard({
               key={s.id}
               className="flex items-center gap-2.5 rounded-(--radius-control) bg-(--color-brand-soft) px-3.5 py-2.5"
             >
-              <span aria-hidden className="text-base">
-                🏨
-              </span>
+              <Icon name="bed" size={18} className="text-(--color-brand-ink)" />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] font-medium">{s.name}</p>
-                <p className="truncate text-[11px] text-(--color-ink-soft)">
+                <p className="truncate text-body font-medium">{s.name}</p>
+                <p className="truncate text-caption text-(--color-ink-soft)">
                   {stayLabel(s)}
                   {s.address ? ` · ${s.address}` : ''}
                 </p>
@@ -197,9 +196,9 @@ export function PlanBoard({
         if (!w) return null;
         const rainy = w.rainChance >= 60 || w.rainMm >= 1;
         return (
-          <p className="px-1 pb-3 text-[12px] text-(--color-ink-soft)">
+          <p className="px-1 pb-3 text-caption text-(--color-ink-soft)">
             <span aria-hidden>{w.icon}</span> {w.label} · {w.tempMin}~{w.tempMax}°
-            <span className={rainy ? 'pl-1.5 font-semibold text-(--color-brand)' : 'pl-1.5'}>
+            <span className={rainy ? 'pl-1.5 font-semibold text-(--color-brand-ink)' : 'pl-1.5'}>
               강수 {w.rainChance}%{rainy ? ' — 우산 챙기세요' : ''}
             </span>
           </p>
@@ -208,7 +207,7 @@ export function PlanBoard({
 
       <ul className="space-y-2 pb-4">
         {visible.length === 0 && (
-          <li className="py-10 text-center text-[14px] text-(--color-ink-soft)">
+          <li className="py-10 text-center text-body text-(--color-ink-soft)">
             이 날에는 아직 일정이 없습니다
           </li>
         )}
@@ -219,72 +218,84 @@ export function PlanBoard({
               busyId === item.id ? 'opacity-50' : ''
             }`}
           >
-            <div className="flex items-start gap-3 p-3.5">
-              <span className="pt-0.5 text-lg">{KIND_ICON[item.kind] ?? '•'}</span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-medium">{item.title}</p>
-                <p className="text-[12px] text-(--color-ink-soft)">
-                  {[item.startTime?.slice(0, 5), KIND_LABEL[item.kind], item.placeName]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-                {item.memo && (
-                  <p className="pt-1 text-[13px] whitespace-pre-wrap text-(--color-ink-soft)">
-                    {item.memo}
-                  </p>
-                )}
-                {item.placeUrl && (
-                  <a
-                    href={item.placeUrl}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="mt-1 inline-block text-[12px] text-(--color-brand) underline"
-                  >
-                    링크 열기
-                  </a>
-                )}
-              </div>
+            {/*
+              **카드를 누르면 수정이 열린다.** 전에는 카드마다 `수정`·`삭제`·`▲`·`▼`
+              네 개가 늘 보였고, 한 화면에 빨간 `삭제` 가 여덟 번 반복돼 목록이
+              경고판처럼 보였다. 가장 안 쓰는 동작이 가장 눈에 띄는 자리를 차지한 셈이다.
+
+              지출 목록이 이미 "줄을 누르면 상세 시트" 로 동작하므로 같은 규칙으로 맞춘다.
+              삭제는 그 시트 안으로 들어간다 — 되돌릴 수 있지만 그래도 한 번 더 들어가서
+              하는 동작이 맞다.
+
+              순서 바꾸기(`▲▼`)는 남긴다. 이 화면의 주 작업이고(헤더 문구가 그렇게 안내한다),
+              드래그로 바꾸는 건 모션이 아니라 입력 방식 변경이라 따로 다룬다.
+            */}
+            <div className="flex items-start">
+              <button
+                type="button"
+                onClick={canEdit ? () => setEditing(item) : undefined}
+                disabled={!canEdit}
+                aria-label={canEdit ? `${item.title} 수정` : undefined}
+                className={`flex min-w-0 flex-1 items-start gap-3 p-3.5 text-left ${FOCUS_RING} ${
+                  canEdit ? 'hover:bg-(--color-muted)' : 'cursor-default'
+                }`}
+              >
+                <Icon
+                  name={KIND_ICON[item.kind] ?? 'dot'}
+                  size={20}
+                  className="mt-0.5 text-(--color-ink-soft)"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body font-medium">{item.title}</span>
+                  <span className="block text-caption text-(--color-ink-soft)">
+                    {[item.startTime?.slice(0, 5), KIND_LABEL[item.kind], item.placeName]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                  {item.memo && (
+                    <span className="block pt-1 text-meta whitespace-pre-wrap text-(--color-ink-soft)">
+                      {item.memo}
+                    </span>
+                  )}
+                </span>
+              </button>
+
               {canEdit && (
-                <div className="flex shrink-0 flex-col gap-1">
+                <div className="flex shrink-0 flex-col gap-0.5 py-2 pr-2">
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => move(item, -1)}
                     disabled={index === 0 || busyId !== null}
-                    className="px-2 py-0.5 text-[13px] disabled:opacity-25"
+                    className="min-h-9 px-2 py-0 disabled:opacity-25"
                     aria-label="위로"
                   >
-                    ▲
+                    <Icon name="chevronUp" size={16} />
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => move(item, 1)}
                     disabled={index === visible.length - 1 || busyId !== null}
-                    className="px-2 py-0.5 text-[13px] disabled:opacity-25"
+                    className="min-h-9 px-2 py-0 disabled:opacity-25"
                     aria-label="아래로"
                   >
-                    ▼
+                    <Icon name="chevronDown" size={16} />
                   </Button>
                 </div>
               )}
             </div>
-            {canEdit && (
-              <div className="flex gap-1 border-t border-(--color-line) px-2 py-1">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setEditing(item)}
-                  className="py-1.5"
-                >
-                  수정
-                </Button>
-                {(isOwner || item.createdBy === myUserId) && (
-                  <Button variant="danger" size="sm" onClick={() => remove(item)} className="py-1.5">
-                    삭제
-                  </Button>
-                )}
-              </div>
+
+            {/* 링크는 카드 밖으로 뺀다 — 버튼 안에 링크를 넣으면 유효하지 않은 마크업이다 */}
+            {item.placeUrl && (
+              <a
+                href={item.placeUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                className={`mx-3.5 mb-3 inline-block text-caption text-(--color-brand-ink) underline ${FOCUS_RING}`}
+              >
+                링크 열기
+              </a>
             )}
           </li>
         ))}
@@ -312,6 +323,16 @@ export function PlanBoard({
             setEditing(null);
             router.refresh();
           }}
+          /** 총무이거나 자기가 만든 일정일 때만 삭제가 보인다 (전에 카드에 걸려 있던 조건 그대로) */
+          onDelete={
+            editing !== 'new' && (isOwner || editing.createdBy === myUserId)
+              ? () => {
+                  const target = editing;
+                  setEditing(null);
+                  void remove(target);
+                }
+              : undefined
+          }
         />
       )}
     </>
@@ -328,6 +349,7 @@ function ItemSheet({
   item,
   onClose,
   onSaved,
+  onDelete,
 }: {
   tripId: string;
   dayDate: string | null;
@@ -336,6 +358,8 @@ function ItemSheet({
   item: Item | null;
   onClose: () => void;
   onSaved: () => void;
+  /** 지울 권한이 있을 때만 들어온다 — 없으면 버튼 자체가 없다 */
+  onDelete?: () => void;
 }) {
   const [form, setForm] = useState({
     title: item?.title ?? '',
@@ -403,9 +427,9 @@ function ItemSheet({
               size="sm"
               selected={form.kind === k}
               onClick={() => set('kind', k)}
-              className="text-[13px]"
+              className="text-meta"
             >
-              {KIND_ICON[k]} {KIND_LABEL[k]}
+              <Icon name={KIND_ICON[k] ?? 'dot'} size={16} /> {KIND_LABEL[k]}
             </Button>
           ))}
         </div>
@@ -473,7 +497,7 @@ function ItemSheet({
           className={inputClass}
         />
 
-        {error && <p className="text-[14px] text-(--color-minus)">{error}</p>}
+        {error && <p className="text-body text-(--color-minus)">{error}</p>}
 
         <Button
           type="submit"
@@ -486,6 +510,19 @@ function ItemSheet({
         >
           저장
         </Button>
+
+        {/*
+          삭제는 **저장 아래, 구분선 뒤**에 둔다. 목록 카드마다 빨간 글자가 반복되던 것을
+          여기로 옮긴 것인데, 저장 옆에 나란히 두면 그건 자리만 바꾼 셈이다.
+          누르면 바로 지우고 4초간 되돌릴 수 있다 (`useUndoableDelete`).
+        */}
+        {onDelete && (
+          <div className="border-t border-(--color-line) pt-3">
+            <Button variant="danger" size="sm" onClick={onDelete}>
+              이 일정 삭제
+            </Button>
+          </div>
+        )}
       </form>
     </Sheet>
   );

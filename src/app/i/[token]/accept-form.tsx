@@ -44,7 +44,7 @@ export function AcceptForm({
   return (
     <form onSubmit={submit} className="space-y-4">
       <label className="block space-y-2">
-        <span className="text-[13px] font-medium text-(--color-ink-soft)">
+        <span className="text-meta font-medium text-(--color-ink-soft)">
           여행에서 쓸 이름 (동명이인이 있으면 구분되게)
         </span>
         <input
@@ -52,11 +52,11 @@ export function AcceptForm({
           onChange={(inputEvent) => setName(inputEvent.target.value)}
           maxLength={20}
           required
-          className="w-full rounded-xl border border-(--color-line) px-4 py-3 text-[15px] outline-none focus:border-(--color-brand)"
+          className="w-full rounded-(--radius-control) border border-(--color-control-line) px-4 py-3 text-input outline-none focus:border-(--color-brand)"
         />
       </label>
 
-      {error && <p className="text-[14px] text-(--color-minus)">{error}</p>}
+      {error && <p className="text-body text-(--color-minus)">{error}</p>}
 
       <Button
         type="submit"
