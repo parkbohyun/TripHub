@@ -41,9 +41,18 @@ export const viewport: Viewport = {
    * 그건 **입력칸 글자가 16px 미만일 때만** 일어난다. `INPUT_CLASS` 는 15px 이므로
    * 해당될 수 있다 — 확대 금지 대신 입력칸 글자 크기로 푼다 (Phase B).
    */
+  /**
+   * 브라우저 크롬(주소창·상태바) 색. **`--color-surface` 와 같아야 한다** — 다르면
+   * 화면 맨 위에 이음매가 보이고, 설치형(TWA)에서는 상태바와 페이지가 다른 색이 된다.
+   *
+   * CSS 변수를 쓸 수 없는 자리라(메타 태그는 문서보다 먼저 읽힌다) 값을 적어야 하는데,
+   * 그래서 토큰이 바뀌면 **여기만 조용히 옛날 색으로 남는다.** 실제로 그랬다 —
+   * surface 를 `oklch(0.99)` 에서 `0.96` 으로 내렸을 때 이 값은 `#ffffff` 그대로였다.
+   * `design-tokens.test.ts` 가 하드코딩된 색을 세므로 다음에는 테스트가 먼저 잡는다.
+   */
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#1c1d21' },
+    { media: '(prefers-color-scheme: light)', color: '#f0f2f4' }, // --color-surface
+    { media: '(prefers-color-scheme: dark)', color: '#0e1217' }, // --color-surface (dark)
   ],
 };
 

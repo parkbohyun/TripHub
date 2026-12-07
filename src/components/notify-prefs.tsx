@@ -144,8 +144,13 @@ export function NotifyPrefs() {
                       : 'border-(--color-line) bg-(--color-muted)'
                   }`}
                 >
+                  {/*
+                    손잡이에 테두리를 둔다. 켜짐일 때는 브랜드색 트랙 위라 바탕만으로도
+                    보이지만, **꺼짐일 때는 연한 회색 트랙 위**라 바탕 차이가 1.1:1 밖에
+                    안 된다 — 그림자에만 기대면 사실상 안 보인다.
+                  */}
                   <span
-                    className={`absolute top-0.5 size-5 rounded-full bg-white shadow-md transition-transform ${
+                    className={`absolute top-0.5 size-5 rounded-full border border-(--color-control-line) bg-(--color-card) shadow-md transition-transform ${
                       on ? 'translate-x-[22px]' : 'translate-x-0.5'
                     }`}
                   />

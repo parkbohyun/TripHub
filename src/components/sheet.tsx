@@ -109,7 +109,7 @@ export function Sheet({
 
   return (
     <div
-      className={`fixed inset-0 z-30 flex items-end justify-center bg-black/40 transition-opacity duration-200 ease-(--ease-out) ${
+      className={`fixed inset-0 z-30 flex items-end justify-center bg-(--color-scrim) transition-opacity duration-200 ease-(--ease-out) ${
         open ? 'opacity-100' : 'opacity-0'
       }`}
     >

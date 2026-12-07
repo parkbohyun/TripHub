@@ -985,7 +985,7 @@ function Sheet({ children, onClose }: { children: React.ReactNode; onClose: () =
         type="button"
         aria-label="닫기"
         onClick={onClose}
-        className="absolute inset-0 bg-black/40"
+        className="absolute inset-0 bg-(--color-scrim)"
       />
       <div className="relative mx-auto w-full max-w-md rounded-t-2xl bg-(--color-card) p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
         <div className="flex justify-end pb-2">
