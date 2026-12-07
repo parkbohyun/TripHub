@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { BrandMark } from './brand';
 import { Icon } from './icons';
 import { ThemeToggle } from './theme';
 
@@ -14,7 +15,7 @@ export function TopBar({ loggedIn }: { loggedIn: boolean }) {
     <header className="sticky top-0 z-10 border-b border-(--color-line) bg-(--color-card)/95 backdrop-blur">
       <div className="mx-auto flex h-12 max-w-md items-center gap-1 px-3">
         <Link href="/" className="flex items-center gap-1.5 rounded-(--radius-chip) px-2 py-1.5">
-          <Icon name="luggage" size={18} className="text-(--color-brand-ink)" />
+          <BrandMark size={18} className="text-(--color-brand-ink)" />
           <span className="text-body font-bold tracking-tight">TripHub</span>
         </Link>
 

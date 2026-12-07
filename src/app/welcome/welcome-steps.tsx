@@ -1,5 +1,6 @@
 'use client';
 
+import { BrandMark } from '@/components/brand';
 import { Icon, type IconName } from '@/components/icons';
 import { useRouter } from 'next/navigation';
 import { useId, useState } from 'react';
@@ -73,7 +74,7 @@ function Welcome({ nickname, onNext }: { nickname: string; onNext: () => void })
   return (
     <section className="space-y-5">
       <div className="space-y-2">
-        <Icon name="luggage" size={36} className="text-(--color-ink-soft) opacity-60" />
+        <BrandMark size={32} className="text-(--color-brand-ink)" />
         <h1 className="text-heading font-bold tracking-tight">{nickname}님, 반갑습니다</h1>
         <p className="text-body leading-relaxed text-(--color-ink-soft)">
           여행이나 모임을 만들고 초대 링크를 보내면, 지출은 자동으로 나눠지고 마지막에

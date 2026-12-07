@@ -1,0 +1,46 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - generic [ref=e3]:
+      - link "TripHub" [ref=e4] [cursor=pointer]:
+        - /url: /
+      - 'button "화면 테마: 시스템 (눌러서 변경)" [ref=e11]'
+  - main [ref=e14]:
+    - generic [ref=e15]:
+      - heading "여행 끝나고 돈 얘기 안 하게" [level=1] [ref=e21]: 여행 끝나고돈 얘기 안 하게
+      - paragraph [ref=e22]: 같이 일정을 짜고 지출을 넣어두면, 누가 누구에게 얼마를 보낼지까지 정리해 드립니다.
+    - generic [ref=e23]:
+      - paragraph [ref=e24]: 예시 · 4명이 쓴 지출 12건
+      - paragraph [ref=e25]: 송금 3건으로 끝
+      - list [ref=e26]:
+        - listitem [ref=e27]:
+          - generic [ref=e28]: 지훈
+          - generic [ref=e31]: 가람
+          - generic [ref=e33]: 369,500
+        - listitem [ref=e34]:
+          - generic [ref=e35]: 나은
+          - generic [ref=e38]: 가람
+          - generic [ref=e40]: 256,500
+        - listitem [ref=e41]:
+          - generic [ref=e42]: 나은
+          - generic [ref=e45]: 다온
+          - generic [ref=e47]: 17,500
+      - paragraph [ref=e48]:
+        - text: 나누어 떨어지지 않으면 남는 1원까지 누가 더 냈는지 적어 둡니다. 받은 쪽이
+        - strong [ref=e49]: 받았어요
+        - text: 를 눌러야 잔액이 지워집니다.
+    - generic [ref=e50]:
+      - link "카카오로 시작하기" [ref=e51] [cursor=pointer]:
+        - /url: /login
+      - link "이메일로 가입" [ref=e52] [cursor=pointer]:
+        - /url: /signup
+      - paragraph [ref=e53]:
+        - text: 이미 계정이 있나요?
+        - link "로그인" [ref=e54] [cursor=pointer]:
+          - /url: /login
+    - generic [ref=e55]:
+      - paragraph [ref=e56]: 초대 링크를 받으셨다면 링크를 그대로 열어 주세요.
+      - paragraph [ref=e57]:
+        - link "개인정보처리방침" [ref=e58] [cursor=pointer]:
+          - /url: /privacy
+  - status
+  - alert [ref=e59]

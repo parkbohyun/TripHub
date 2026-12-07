@@ -1,0 +1,55 @@
+- generic [active] [ref=f3e1]:
+  - banner [ref=f3e2]:
+    - generic [ref=f3e3]:
+      - link "TripHub" [ref=f3e4] [cursor=pointer]:
+        - /url: /
+      - 'button "화면 테마: 시스템 (눌러서 변경)" [ref=f3e11]'
+  - main [ref=f3e14]:
+    - generic [ref=f3e15]:
+      - heading "이메일로 가입" [level=1] [ref=f3e16]
+      - paragraph [ref=f3e17]:
+        - text: 카카오 계정이 없어도 쓸 수 있습니다.
+        - link "카카오로 시작" [ref=f3e18] [cursor=pointer]:
+          - /url: /login
+        - text: 하면 가입 절차가 없습니다.
+    - generic [ref=f3e19]:
+      - generic [ref=f3e20]:
+        - generic [ref=f3e21]: 이메일*
+        - textbox "이메일*" [ref=f3e22]:
+          - /placeholder: you@example.com
+        - paragraph [ref=f3e23]:
+          - text: 로그인에 쓰는 아이디입니다. 이 주소로
+          - strong [ref=f3e24]: 확인 메일
+          - text: 이 갑니다.
+      - generic [ref=f3e25]:
+        - generic [ref=f3e26]: 비밀번호*
+        - generic [ref=f3e27]:
+          - textbox "비밀번호*" [ref=f3e28]
+          - button "비밀번호 보기" [ref=f3e29]: 보기
+        - paragraph [ref=f3e31]: 10자 이상. 기호를 섞는 것보다 길게 쓰는 것이 더 안전합니다.
+      - generic [ref=f3e32]:
+        - generic [ref=f3e33]: 이름*
+        - textbox "이름*" [ref=f3e34]:
+          - /placeholder: 예) 박보현
+        - paragraph [ref=f3e35]: 여행 멤버에게 보이는 이름입니다. 여행마다 따로 정할 수도 있습니다. (0/20)
+      - generic [ref=f3e36]:
+        - checkbox "개인정보처리방침에 동의합니다*" [ref=f3e37]
+        - generic [ref=f3e38]:
+          - link "개인정보처리방침" [ref=f3e39] [cursor=pointer]:
+            - /url: /privacy
+          - text: 에 동의합니다*
+      - button "가입하고 시작하기" [disabled] [ref=f3e40]
+      - paragraph [ref=f3e42]:
+        - text: 가입하면 보내 드리는
+        - strong [ref=f3e43]: 확인 메일을 꼭 열어 주세요.
+        - text: 비밀번호 재설정은
+        - strong [ref=f3e44]: 확인된 주소에만
+        - text: 보낼 수 있습니다. 설정에서
+        - strong [ref=f3e45]: 카카오 연결
+        - text: 을 해 두시면 그걸로도 다시 들어올 수 있습니다.
+      - paragraph [ref=f3e46]:
+        - text: 이미 계정이 있나요?
+        - link "로그인" [ref=f3e47] [cursor=pointer]:
+          - /url: /login
+  - status
+  - alert [ref=f3e48]
