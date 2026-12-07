@@ -32,7 +32,7 @@ export function WeatherStrip({ weather }: { weather: WeatherResult }) {
   return (
     <div>
       <WeatherWarnings warnings={weather.warnings} />
-      <div className="-mx-5 flex gap-2 overflow-x-auto px-5 pb-1">
+      <div className="-mx-5 flex gap-2 overflow-x-auto scrollbar-none px-5 pb-1">
         {weather.days.map((day) => {
           const rainy = day.rainChance >= 60 || day.rainMm >= 1;
           const isToday = day.date === today;

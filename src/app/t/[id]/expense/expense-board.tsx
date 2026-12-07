@@ -143,7 +143,7 @@ export function ExpenseBoard({
                     >
                       <Icon name={CATEGORY_ICON[e.category] ?? 'dot'} size={20} className="text-(--color-ink-soft)" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-body">{e.title}</p>
+                        <p className="line-clamp-2 text-body leading-snug">{e.title}</p>
                         <p className="text-caption text-(--color-ink-soft)">
                           {nameOf.get(e.payerUserId) ?? '?'}
                           {e.payers.length > 1 ? ` 외 ${e.payers.length - 1}명` : ''} 결제 ·{' '}

@@ -345,10 +345,23 @@ export function SettleBoard({
             rows={contributions}
           />
 
-          {/* 개인별 잔액 — 접어두지 않고 막대로 한눈에 */}
+          {/*
+            개인별 잔액 — 접어두지 않고 막대로 한눈에.
+
+            **막대는 0 을 가운데 두고 양쪽으로 자란다.** 전에는 전부 왼쪽에서 자랐고
+            받을 돈/보낼 돈을 **색으로만** 구분했는데, 초록-빨강은 적록색각이상에서
+            거의 같은 색이다(측정: 라이트 ΔE 5.6 · 다크 3.2, 기준 8). 그 경우 막대는
+            "길이가 다른 회색 막대" 가 되어 아무 말도 하지 않았다.
+
+            방향을 **위치**로 옮기면 색과 무관하게 읽힌다 — 가운데 왼쪽이면 보낼 돈,
+            오른쪽이면 받을 돈. 색은 같은 말을 한 번 더 하는 역할로 내려온다.
+          */}
           <section className="pb-6">
             <SectionTitle>개인별 잔액</SectionTitle>
             <Card className="space-y-3">
+              <p className="text-caption text-(--color-ink-soft)">
+                가운데가 0 · 왼쪽 보낼 돈 · 오른쪽 받을 돈
+              </p>
               {summary.balances.map((b) => (
                 <div key={b.userId}>
                   <div className="flex items-baseline justify-between text-body">
@@ -360,10 +373,29 @@ export function SettleBoard({
                     </span>
                     <Money minor={b.net} currency={baseCurrency} signed className="font-semibold" />
                   </div>
-                  <div className="mt-1 flex h-1.5 overflow-hidden rounded-full bg-(--color-muted)">
-                    <div
-                      className={b.net >= 0 ? 'bg-(--color-plus)' : 'bg-(--color-minus)'}
-                      style={{ width: `${(Math.abs(b.net) / maxAbs) * 100}%` }}
+                  {/*
+                    가장 큰 잔액이 반쪽을 꽉 채운다 (`/ maxAbs * 50`). 양쪽이 **같은 자**를
+                    쓰므로 "지훈이 가람보다 얼마나 더" 를 길이로 비교할 수 있다.
+                    0 쪽 끝은 각지게 두고 바깥 끝만 둥글린다 — 기준선에 붙어 있다는 표시다.
+                  */}
+                  <div className="relative mt-1.5 h-2">
+                    <div className="h-2 overflow-hidden rounded-full bg-(--color-muted)">
+                      {b.net !== 0 && (
+                        <span
+                          aria-hidden
+                          className={`absolute inset-y-0 ${
+                            b.net > 0
+                              ? 'left-1/2 rounded-r-full bg-(--color-plus)'
+                              : 'right-1/2 rounded-l-full bg-(--color-minus)'
+                          }`}
+                          style={{ width: `${(Math.abs(b.net) / maxAbs) * 50}%` }}
+                        />
+                      )}
+                    </div>
+                    {/* 0 기준선 — 막대 위아래로 조금 넘겨 눈금처럼 읽히게 한다 */}
+                    <span
+                      aria-hidden
+                      className="absolute -inset-y-1 left-1/2 w-px -translate-x-1/2 bg-(--color-ink-soft)"
                     />
                   </div>
                   {/*

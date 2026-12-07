@@ -248,7 +248,7 @@ export function NewTripButton({
         </Button>
       </div>
 
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="flex gap-2 overflow-x-auto scrollbar-none pb-1">
         {preset.emojis.map((e) => (
           <Button
             key={e}

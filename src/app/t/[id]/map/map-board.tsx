@@ -401,7 +401,7 @@ export function MapBoard({
 
       {/* 날짜 필터 — 하루를 고르면 그 날 동선을 순서대로 잇는다 */}
       {mapped.length > 0 && (
-        <div className="-mx-5 flex gap-1.5 overflow-x-auto px-5 pb-3">
+        <div className="-mx-5 flex gap-1.5 overflow-x-auto scrollbar-none px-5 pb-3">
           {dayChips.map((chip) => (
             <Button
               key={chip.value}

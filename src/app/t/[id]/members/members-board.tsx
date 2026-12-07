@@ -730,7 +730,7 @@ function TripEdit({
       ) : (
         <Card>
           <form onSubmit={submit} className="space-y-4">
-            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+            <div className="-mx-1 flex gap-2 overflow-x-auto scrollbar-none px-1 pb-1">
               {EMOJIS.map((e) => (
                 <Button
                   key={e}
