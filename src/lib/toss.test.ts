@@ -5,6 +5,7 @@ import {
   isValidAccountNo,
   maskAccountNo,
   normalizeAccountNo,
+  TOSS_BANK_GROUPS,
   TOSS_BANKS,
   tossSendUrl,
 } from './toss';
@@ -133,6 +134,23 @@ describe('tossSendUrl', () => {
       expect(url, bankName).not.toBeNull();
       expect(parse(url!).params.bank, bankName).toBe(bankName);
     }
+  });
+});
+
+describe('TOSS_BANK_GROUPS — 화면의 묶음', () => {
+  const grouped = TOSS_BANK_GROUPS.flatMap((g) => g.banks as readonly string[]);
+
+  /**
+   * **이게 없으면 고를 수 없는 은행이 생긴다.** 평면 목록과 그룹이 따로 있으므로,
+   * 은행을 하나 더할 때 `TOSS_BANKS` 에만 넣고 그룹에서 빠뜨리기 쉽다. 그러면 그 은행은
+   * 딥링크로는 되는데 화면에서는 고를 수 없다 — 눈으로는 30개 중 하나가 없는 걸 못 본다.
+   */
+  it('그룹의 합집합이 평면 목록과 정확히 같다', () => {
+    expect([...grouped].sort()).toEqual([...TOSS_BANKS].sort());
+  });
+
+  it('같은 은행이 두 그룹에 들어가지 않는다', () => {
+    expect(grouped.length).toBe(new Set(grouped).size);
   });
 });
 

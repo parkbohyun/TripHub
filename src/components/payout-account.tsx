@@ -1,16 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { isValidAccountNo, normalizeAccountNo, TOSS_BANKS } from '@/lib/toss';
-import { Button } from './ui';
+import { isValidAccountNo, normalizeAccountNo } from '@/lib/toss';
+import { BankPicker } from './bank-picker';
+import { Button, INPUT_CLASS } from './ui';
 
 interface Account {
   bankName: string;
   accountNo: string;
 }
-
-/** 목록에 없는 은행을 쓰는 사람이 반드시 있다 — 직접 입력을 막으면 그 사람은 기능을 못 쓴다 */
-const CUSTOM = '__custom__';
 
 /**
  * 송금받을 계좌 등록.
@@ -22,12 +20,15 @@ const CUSTOM = '__custom__';
  * 은행명은 토스 딥링크에 **그대로** 실린다. 그런데 토스가 받는 은행명 목록은 공표된 게 없어서
  * 우리가 확신할 수 없다. 그래서 ① 목록 + 직접 입력을 함께 두고, ② 저장 후 어떤 값이 링크에
  * 들어가는지 그대로 보여준다. 안 열리면 사용자가 은행명을 바꿔볼 수 있어야 한다.
+ *
+ * 은행 선택은 모임통장 쪽과 **같은 컴포넌트**(`bank-picker.tsx`)를 쓴다. 전에는 여기가
+ * 네이티브 `<select>` 였고 모임통장은 칩 30개였다 — 같은 데이터로 같은 일을 하는 UI 가
+ * 두 벌이었고, 한쪽을 고쳐도 다른 쪽은 그대로였다.
  */
 export function PayoutAccount() {
   const [account, setAccount] = useState<Account | null>(null);
   const [loading, setLoading] = useState(true);
-  const [bankChoice, setBankChoice] = useState<string>('');
-  const [customBank, setCustomBank] = useState('');
+  const [bankName, setBankName] = useState('');
   const [accountNo, setAccountNo] = useState('');
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -41,9 +42,8 @@ export function PayoutAccount() {
           const data = (await res.json()) as { account: Account | null };
           if (data.account) {
             setAccount(data.account);
-            const known = (TOSS_BANKS as readonly string[]).includes(data.account.bankName);
-            setBankChoice(known ? data.account.bankName : CUSTOM);
-            if (!known) setCustomBank(data.account.bankName);
+            // 목록에 있든 직접 입력한 값이든 `BankPicker` 가 알아서 가린다
+            setBankName(data.account.bankName);
             setAccountNo(data.account.accountNo);
           }
         } else {
@@ -57,10 +57,10 @@ export function PayoutAccount() {
     })();
   }, []);
 
-  const bankName = bankChoice === CUSTOM ? customBank.trim() : bankChoice;
+  const bank = bankName.trim();
   const digits = normalizeAccountNo(accountNo);
-  const ready = bankName.length > 0 && isValidAccountNo(digits);
-  const dirty = bankName !== (account?.bankName ?? '') || digits !== (account?.accountNo ?? '');
+  const ready = bank.length > 0 && isValidAccountNo(digits);
+  const dirty = bank !== (account?.bankName ?? '') || digits !== (account?.accountNo ?? '');
 
   async function save(next: Account | null) {
     setBusy(true);
@@ -83,8 +83,7 @@ export function PayoutAccount() {
       const data = (await res.json()) as { account: Account | null };
       setAccount(data.account);
       if (data.account === null) {
-        setBankChoice('');
-        setCustomBank('');
+        setBankName('');
         setAccountNo('');
       }
       setSaved(true);
@@ -102,38 +101,11 @@ export function PayoutAccount() {
 
   return (
     <div className="space-y-4">
-      <label className="block space-y-1.5">
-        <span className="text-caption font-medium text-(--color-ink-soft)">은행</span>
-        <select
-          value={bankChoice}
-          onChange={(e) => setBankChoice(e.target.value)}
-          className="w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-brand)"
-        >
-          <option value="">선택해 주세요</option>
-          {TOSS_BANKS.map((b) => (
-            <option key={b} value={b}>
-              {b}
-            </option>
-          ))}
-          <option value={CUSTOM}>목록에 없음 (직접 입력)</option>
-        </select>
-      </label>
-
-      {bankChoice === CUSTOM && (
-        <label className="block space-y-1.5">
-          <span className="text-caption font-medium text-(--color-ink-soft)">은행명 직접 입력</span>
-          <input
-            value={customBank}
-            onChange={(e) => setCustomBank(e.target.value)}
-            maxLength={20}
-            placeholder="예) 광주은행"
-            className="w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-brand)"
-          />
-          <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
-            토스 앱에서 계좌를 고를 때 보이는 이름과 같게 적어 주세요.
-          </span>
-        </label>
-      )}
+      {/* 라벨이 `<label>` 이 아닌 이유: 트리거가 시트를 여는 버튼이라 감쌀 폼 컨트롤이 없다 */}
+      <div className="space-y-1.5">
+        <span className="block text-caption font-medium text-(--color-ink-soft)">은행</span>
+        <BankPicker value={bankName} onChange={setBankName} />
+      </div>
 
       <label className="block space-y-1.5">
         <span className="text-caption font-medium text-(--color-ink-soft)">계좌번호</span>
@@ -144,7 +116,7 @@ export function PayoutAccount() {
           autoComplete="off"
           maxLength={40}
           placeholder="3333-01-1234567"
-          className="w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-input tabular-nums outline-none focus:border-(--color-brand)"
+          className={`${INPUT_CLASS} tabular-nums`}
         />
         <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
           하이픈은 넣어도 됩니다 — 저장할 때 숫자만 남깁니다
@@ -158,7 +130,7 @@ export function PayoutAccount() {
           송금 링크에 이렇게 들어갑니다
           <br />
           <span className="font-medium">
-            bank={bankName} · accountNo={digits}
+            bank={bank} · accountNo={digits}
           </span>
         </p>
       )}
@@ -171,7 +143,7 @@ export function PayoutAccount() {
           state={busy ? 'loading' : saved ? 'success' : 'idle'}
           loadingLabel="저장 중…"
           disabled={!ready || !dirty}
-          onClick={() => save({ bankName, accountNo: digits })}
+          onClick={() => save({ bankName: bank, accountNo: digits })}
           className="flex-1"
         >
           {saved ? '저장됨' : account ? '변경' : '등록'}
