@@ -40,6 +40,7 @@ export type ButtonVariant =
   | 'ghost'
   | 'link'
   | 'danger'
+  | 'danger-outline'
   | 'danger-solid';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 /** 일시적 피드백 상태. `error`·`success` 는 누른 결과를 **버튼 자리에서** 알려준다. */
@@ -185,13 +186,36 @@ const BUTTON_VARIANT: Record<ButtonVariant, string> = {
   link: 'font-medium text-(--color-brand-ink) hover:underline',
   /**
    * 위험 동작 — **테두리가 없는 게 기본**이다. 목록 카드마다 붙는 작은 `삭제` 가 압도적으로
-   * 많고, 거기에 빨간 테두리를 두르면 화면이 경고판이 된다. 무게가 필요한 자리
-   * (전체 폭 `계정 삭제` 같은 것)에서만 `className` 으로 테두리를 더한다.
+   * 많고, 거기에 빨간 테두리를 두르면 화면이 경고판이 된다. 무게가 필요한 자리는
+   * `danger-outline` 이다 (아래).
    *
    * `ghost` 에 빨간 글자를 얹는 식으로 만들지 않는 이유: `text-…` 가 두 개 붙으면 어느 쪽이
    * 이기는지는 생성된 CSS 순서가 정한다 — `buttonTone` 주석과 같은 문제다.
    */
   danger: 'font-medium text-(--color-minus) hover:bg-(--color-minus)/10',
+  /**
+   * 위험 동작이되 **버튼으로 보여야 하는** 자리 — 전체 폭으로 홀로 서거나, `secondary` 와
+   * 한 카드 안에 나란히 놓이는 것들(모든 기기에서 로그아웃, 계정 삭제 1단계, 여행 삭제).
+   *
+   * **왜 variant 인가.** 원래 처방은 "필요한 자리에서만 `className` 으로 테두리를 더한다"
+   * 였다. 그 처방이 세 호출부 중 **한 곳에서 빠졌고**(설정의 `모든 기기에서 로그아웃`),
+   * 나머지 둘은 같은 클래스 문자열을 손으로 베껴 쓰고 있었다. 호출부가 기억해야 하는 규칙은
+   * 샌다 — 그래서 이름을 준다. 설정 화면에서 `이 기기에서 로그아웃`(테두리 + 그림자)과
+   * `모든 기기에서 로그아웃`(아무 chrome 없음)이 같은 카드 안에 나란히 있었고, 둘째는
+   * 버튼이 아니라 빨간 글씨 한 줄로 읽혔다. 기기를 잃어버렸을 때 눌러야 하는 것이
+   * 누를 것으로 안 보이는 건 결함이다.
+   *
+   * **테두리가 `/70` 인 이유 — 계산해서 정했다.** 컨트롤 경계는 WCAG 1.4.11 의 3:1 대상이다
+   * (§1 "경계도 역할이 두 개다"). 눈으로 고른 `/40` 은 카드 바탕 위에서 **2.02:1** 로 미달이고,
+   * `/60` 도 라이트에서 2.99:1 로 아슬하게 모자란다. `/70` 이 라이트·다크 × 카드·페이지·muted
+   * 여섯 조합 전부에서 3:1 을 넘는 첫 값이다 (`contrast.test.ts` 가 확인한다).
+   *
+   * 100% 로 두지 않는 이유는 무게가 아니라 **충돌**이다: `buttonTone` 의 `error` 상태가
+   * 꽉 찬 빨간 테두리 + `/10` 바탕이라, 같은 모양이 되면 "위험한 버튼" 과 "방금 실패한 버튼" 이
+   * 구별되지 않는다.
+   */
+  'danger-outline':
+    'border border-(--color-minus)/70 bg-(--color-card) font-medium text-(--color-minus) hover:bg-(--color-minus)/10',
   /**
    * **되돌릴 수 없는** 동작 하나에만 쓴다 (여행 영구 삭제, 계정 삭제).
    * 빨간 글자 버튼이 화면에 여럿 있는데 그중 진짜 끝인 것을 같은 무게로 두면 구분되지 않는다.
@@ -212,6 +236,8 @@ const BUTTON_SELECTED: Record<ButtonVariant, string> = {
   ghost: 'bg-(--color-brand-soft) text-(--color-brand-ink)',
   link: 'font-semibold text-(--color-brand-ink) underline',
   danger: 'border border-(--color-minus) bg-(--color-minus)/10 text-(--color-minus)',
+  // 토글로 쓰이지 않는 변형이다 — `danger` 와 같은 선택 표시를 쓴다
+  'danger-outline': 'border border-(--color-minus) bg-(--color-minus)/10 text-(--color-minus)',
   'danger-solid': 'bg-(--color-minus) text-(--color-on-minus) brightness-110',
 };
 

@@ -12,6 +12,8 @@
  * 함께 내보내고, 화면이 "추정"이라고 말한다.
  */
 
+import type { IconName } from '@/components/icons';
+
 export type TravelMode = 'walk' | 'bike' | 'transit' | 'car';
 
 export const TRAVEL_MODES: TravelMode[] = ['walk', 'bike', 'transit', 'car'];
@@ -23,11 +25,17 @@ export const MODE_LABEL: Record<TravelMode, string> = {
   car: '자동차',
 };
 
-export const MODE_ICON: Record<TravelMode, string> = {
-  walk: '🚶',
-  bike: '🚲',
-  transit: '🚌',
-  car: '🚗',
+/**
+ * 이동수단 아이콘. `string` 이 아니라 `IconName` 인 이유는 `lib/trip-tabs.ts` 와 같다 —
+ * `string` 이었을 때 여기에 이모지가 들어가 있었고, 그래서 지도 칩만 탭바와 다른 세트였다.
+ *
+ * 타입만 가져오므로(`import type`) `lib/` → `components/` 런타임 의존은 생기지 않는다.
+ */
+export const MODE_ICON: Record<TravelMode, IconName> = {
+  walk: 'walk',
+  bike: 'bike',
+  transit: 'bus',
+  car: 'car',
 };
 
 /**
@@ -124,12 +132,22 @@ export function formatDistance(meters: number): string {
   return `${(meters / 1000).toFixed(1)}km`;
 }
 
-/** 화면에 쓰는 한 줄 — 추정이면 범위로, 실제 경로면 단일값으로 */
-export function legLabel(leg: Leg, mode: TravelMode): string {
+/**
+ * 화면에 쓰는 한 줄 — 추정이면 범위로, 실제 경로면 단일값으로.
+ *
+ * **이동수단은 여기 들어가지 않는다.** 전에는 앞에 이모지를 붙였는데, 이건 글자를 돌려주는
+ * 함수라 아이콘으로 바꿀 수가 없다(문장 한가운데의 인라인 SVG 는 줄 높이를 흔든다).
+ * 수단은 구간 목록 바로 위의 칩이 이미 말하고 있고 — 여행 전체에 하나로 적용되는 값이다 —
+ * 구간마다 같은 그림을 반복하는 것은 구분에 도움이 안 된다(`icons.tsx` 5번 이유).
+ *
+ * 그래서 `mode` 인자도 받지 않는다. 안 쓰는 인자를 남겨두면 다음 사람이 "수단에 따라
+ * 달라지는 값" 으로 읽는다.
+ */
+export function legLabel(leg: Leg): string {
   const time = leg.source === 'kakao' || !leg.range
     ? formatDuration(leg.seconds)
     : formatRange(leg.range);
-  return `${MODE_ICON[mode]} ${time} · ${formatDistance(leg.meters)}`;
+  return `${time} · ${formatDistance(leg.meters)}`;
 }
 
 /** 화면에 보이는 거리(m)로 반올림. `formatDistance` 와 같은 자리수를 쓴다. */

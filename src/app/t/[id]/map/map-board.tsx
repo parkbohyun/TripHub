@@ -465,7 +465,8 @@ export function MapBoard({
                 onClick={() => void changeMode(m)}
                 className="px-2.5 py-1.5 text-caption disabled:opacity-40"
               >
-                {MODE_ICON[m]} {MODE_LABEL[m]}
+                <Icon name={MODE_ICON[m]} size={16} />
+                {MODE_LABEL[m]}
               </Button>
             ))}
           </div>
@@ -512,7 +513,7 @@ export function MapBoard({
                           <span>같은 장소</span>
                         ) : leg ? (
                           <>
-                            <span>{legLabel(leg, mode)}</span>
+                            <span>{legLabel(leg)}</span>
                             {leg.source === 'estimate' && (
                               <span className="rounded bg-(--color-muted) px-1.5 py-0.5">추정</span>
                             )}
@@ -749,7 +750,7 @@ export function MapBoard({
                       <span className="text-(--color-ink-soft)">
                         {previous.placeName ?? previous.title} 에서 여기까지{' '}
                       </span>
-                      <strong>{legLabel(leg, mode)}</strong>
+                      <strong>{legLabel(leg)}</strong>
                       {leg.source === 'estimate' && (
                         <span className="pl-1 text-(--color-ink-soft)">(추정)</span>
                       )}
@@ -873,9 +874,12 @@ function RoutePicker({
         <p className="pt-0.5 text-caption leading-relaxed text-(--color-ink-soft)">
           {from.placeName ?? from.title} → {to.placeName ?? to.title}
           <br />
+          {/*
+            여기는 버튼이 아니라 **문장 안**이다. 문장 중간의 인라인 아이콘은 줄 높이를 흔들어서
+            아이콘을 빼고 글자만 남긴다 — 수단은 바로 위 칩이 이미 그림으로 보여주고 있다.
+          */}
           <span>
-            {MODE_ICON[mode]} {MODE_LABEL[mode]} 기준으로 엽니다. 정확한 소요 시간은 지도 앱이
-            계산합니다.
+            {MODE_LABEL[mode]} 기준으로 엽니다. 정확한 소요 시간은 지도 앱이 계산합니다.
           </span>
         </p>
       </div>

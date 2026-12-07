@@ -2,7 +2,15 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AVATAR_CHROMA, AVATAR_LIGHTNESS } from './avatar-color';
-import { contrastRatio, luminanceOfHex, type Oklch, parseThemeTokens, ratio } from './contrast';
+import {
+  contrastRatio,
+  luminanceOf,
+  luminanceOfHex,
+  oklchToLinearRgb,
+  type Oklch,
+  parseThemeTokens,
+  ratio,
+} from './contrast';
 
 /**
  * **토큰 자체를 검사한다.** 화면을 캡처해서 보는 게 아니라 `globals.css` 를 읽어 계산한다.
@@ -92,6 +100,50 @@ describe('색 토큰 대비', () => {
         const r = ratio(token(tokens, '--color-line'), token(tokens, '--color-card'));
         expect(r).toBeGreaterThan(1.5);
       });
+    });
+  }
+});
+
+describe('danger-outline 테두리 (투명도가 섞인 경계)', () => {
+  /**
+   * `danger-outline` 의 테두리는 `--color-minus/70` 이다. **토큰 그대로가 아니라 섞인 값**이라
+   * 위의 짝 검사로는 안 잡힌다 — 그런데 이건 컨트롤 경계라 WCAG 1.4.11 의 3:1 대상이다
+   * (`DESIGN.md` §1 "경계도 역할이 두 개다").
+   *
+   * 눈으로 고른 `/40` 은 **2.02:1** 이었다. 빨갛긴 한데 경계로서는 미달이고, 그 차이는
+   * 화면을 봐서는 알 수 없다 — 투명도를 눈으로 고르면 매번 이렇게 된다.
+   *
+   * 버튼이 놓이는 바탕 셋(카드·페이지·muted)을 전부 본다. 버튼 자신은 `bg-(--color-card)` 라
+   * 테두리 안쪽은 늘 카드지만, 바깥쪽은 어디에 놓느냐에 따라 달라진다.
+   */
+  const BORDER_ALPHA = 0.7;
+  const BACKGROUNDS = ['--color-card', '--color-surface', '--color-muted'];
+
+  /**
+   * 투명한 색을 바탕 위에 올렸을 때의 실제 휘도.
+   *
+   * **합성은 sRGB 공간에서 일어난다** — 선형 RGB 에서 섞으면 브라우저가 그리는 것보다
+   * 밝게 나와서 대비를 실제보다 후하게 계산한다. 그래서 감마를 씌워 섞고 다시 벗긴다.
+   */
+  function blendedLuminance(fg: Oklch, bg: Oklch, alpha: number): number {
+    const toSrgb = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+    const toLinear = (s: number) => (s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4);
+    const front = oklchToLinearRgb(fg).map(toSrgb);
+    const back = oklchToLinearRgb(bg).map(toSrgb);
+    const [r = 0, g = 0, b = 0] = front.map((v, i) =>
+      toLinear(v * alpha + (back[i] ?? 0) * (1 - alpha)),
+    );
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  for (const [themeName, tokens] of Object.entries(THEMES)) {
+    it.each(BACKGROUNDS)(`${themeName}: --color-minus/70 테두리가 %s 위에서 3:1 이상`, (bg) => {
+      const background = token(tokens, bg);
+      const r = contrastRatio(
+        blendedLuminance(token(tokens, '--color-minus'), background, BORDER_ALPHA),
+        luminanceOf(background),
+      );
+      expect(r).toBeGreaterThanOrEqual(AA_NON_TEXT);
     });
   }
 });

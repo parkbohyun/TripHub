@@ -1,0 +1,112 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>아이콘·마크 벤치 (2026-12-07 작업 후)</title>
+<!--
+  이 벤치는 **고치기 전/후를 같은 자리에서 비교하려고** 둔다.
+  `icons.tsx` 의 `key` 가 깨진 채로 들어간 이유가 "그려놓고 확인하지 않아서" 였다.
+
+  아래 ICONS 의 값은 `src/components/icons.tsx` 와 같아야 한다. 아이콘을 고치면 여기도 고치고
+  다시 찍는다:
+
+    node -e "const h=require('http'),f=require('fs');h.createServer((q,s)=>{s.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});s.end(f.readFileSync('docs/assets/ui-consistency-bench-2026-12-07.html'))}).listen(8799)" &
+    playwright-cli -s=icons open http://127.0.0.1:8799/
+    playwright-cli -s=icons resize 1100 1250
+    playwright-cli -s=icons screenshot --filename=docs/assets/ui-consistency-after-2026-12-07.png --hires
+-->
+<style>
+  body { background:#fff; color:#1a1d21; font:14px system-ui; padding:24px; margin:0 }
+  h2 { font-size:13px; color:#6b7280; margin:22px 0 8px; font-weight:600 }
+  .row { display:flex; gap:16px; flex-wrap:wrap; align-items:flex-end }
+  figure { margin:0; text-align:center; width:84px }
+  figcaption { font-size:11px; color:#6b7280; margin-top:4px }
+  .big svg { outline:1px dashed #e5e7eb }
+  .bar { display:flex; align-items:center; gap:6px; height:48px; padding:0 12px; border:1px solid #e5e7eb; border-radius:10px; width:230px }
+  .bar span { font-weight:700; font-size:15px; letter-spacing:-.01em }
+  .list { width:290px; border:1px solid #e5e7eb; border-radius:12px; padding:8px 10px }
+  .item { display:flex; align-items:center; gap:10px; padding:6px 4px }
+  .t { font-size:15px } .h { font-size:12px; color:#6b7280 }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; width:330px }
+  .chip { display:inline-flex; align-items:center; gap:6px; background:#f1f2f4; color:#4b5563;
+          border-radius:8px; padding:7px 10px; font-size:13px; font-weight:500 }
+</style>
+<body>
+<h2>A) key — 전(깨짐) vs 후(채택) · 같은 세트의 lock·search 와 함께 · 20 / 24 / 48px</h2>
+<div class="row big" id="rA"></div>
+
+<h2>B) 신규 walk / bike + 기존 bus / car — 16px 칩과 24 / 48px</h2>
+<div class="row"><div class="chips" id="chips"></div></div>
+<div class="row big" id="rB"></div>
+
+<h2>C) “쓸 탭 고르기” — 전(이모지) vs 후(아이콘, 20px). bed 는 그리드를 채우도록 다시 그렸다</h2>
+<div class="row" id="rC"></div>
+
+<h2>D) 상단 바 로고 18px — 전(3조각 고리) vs 후(파비콘 마크, 띠·바퀴 생략)</h2>
+<div class="row" id="rD"></div>
+<h2>D-2) 마크 크기별 — 18 / 22 는 단순, 24 이상은 전체</h2>
+<div class="row big" id="rD2"></div>
+
+<script>
+const BRAND='#3b6fd4', GOLD='#e8b552', W='#ffffff';
+
+/* src/components/icons.tsx 와 같은 값 */
+const ICONS = {
+  'key (전)': 'M14.5 4a5.5 5.5 0 1 0-4.1 9.2L9 14.5H6.5V17H4v2.5H2V17l7.4-7.4A5.5 5.5 0 0 1 14.5 4zm1.5 4h.01',
+  'key (후)': 'M7.5 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM11 12h9.5M17 12v3.5M20.5 12v3',
+  lock: 'M5.5 10.5h13v10h-13zM8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5',
+  search: 'M10.5 17.5a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM15.5 15.5 20.5 20.5',
+  walk: 'M13.5 5.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM10 21.5l2.5-5.5-1-3.5V8.5l-3.5 2.5v3M13 15.5l3.5 6M12.5 8.5l3.5 2 1.5 3',
+  bike: 'M5.5 20.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM18.5 20.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM5.5 17h5l4-6.5M14.5 5.5h2.5l1.5 11.5M9 10h5',
+  bus: 'M5 4.5h14v11H5zM5 15.5v3h2.5v-3m9 0v3H19v-3M5 9h14M8 12.5h.01M16 12.5h.01M9.5 7h5',
+  car: 'M3.5 12.5 5.5 7h13l2 5.5M3.5 12.5v5h17v-5M3.5 12.5h17M7 15h.01M17 15h.01M6 17.5v2h2.5v-2m7 0v2H18v-2',
+  calendar: 'M4 6.5h16v13H4zM4 10.5h16M8.5 3.5v4M15.5 3.5v4M8 14h2M8 17h2M14 14h2M14 17h2',
+  map: 'M9 4.5 3.5 7v12.5L9 17m0-12.5L15 7m-6-2.5V17m6-10 5.5-2.5V17L15 19.5m0-12.5V19.5M9 17l6 2.5',
+  backpack: 'M6 9.5a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v11H6zM9.5 5.5V4a2 2 0 0 1 2-2h1a2 2 0 0 1 2 2v1.5M9.5 13.5h5v3.5h-5z',
+  'bed (전)': 'M3 19v-13M3 11h13a4 4 0 0 1 4 4v4M3 15h17M7.5 8.5h3',
+  bed: 'M3 20V5.5M3 11.5h12.5a4.5 4.5 0 0 1 4.5 4.5V20M3 15.5h17M6.5 7.5h4.5v3H6.5z',
+};
+const svg = (n, s, sw) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><path d="${ICONS[n]}" fill="none" stroke="currentColor" stroke-width="${sw || 1.5}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+/* 고친 뒤의 BrandMark — src/components/brand.tsx 와 같은 도형. detail 은 size >= 24. */
+function favMark(size, detail) {
+  const straps = detail ? `<rect x="8.25" y="6.19" width="1.41" height="11.81" fill="${BRAND}" opacity=".35"/><rect x="14.34" y="6.19" width="1.41" height="11.81" fill="${BRAND}" opacity=".35"/>` : '';
+  const wheels = detail ? `<rect x="7.03" y="18.38" width="1.88" height="1.22" rx=".61" fill="${W}"/><rect x="10.78" y="18.38" width="1.88" height="1.22" rx=".61" fill="${W}"/>` : '';
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24">
+    <rect width="24" height="24" rx="5.25" fill="${BRAND}"/>
+    <path d="M9.19 6.19V5.16a1.31 1.31 0 0 1 1.31-1.31h3a1.31 1.31 0 0 1 1.31 1.31v1.03" fill="none" stroke="${W}" stroke-width="1.22" stroke-linecap="round"/>
+    <rect x="4.88" y="6.19" width="14.25" height="11.81" rx="1.88" fill="${W}"/>
+    ${straps}${wheels}
+    <circle cx="16.5" cy="16.69" r="3.38" fill="${GOLD}" stroke="${BRAND}" stroke-width=".94"/>
+    ${detail ? `<path d="M15.47 15.47h2.06M15.47 16.69h2.06M16.5 15.47v2.44" stroke="${BRAND}" stroke-width=".75" stroke-linecap="round" fill="none"/>` : ''}
+  </svg>`;
+}
+/* 전: 3조각 고리 */
+const brandArc = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24"><g fill="none" stroke="${BRAND}" stroke-width="3" stroke-linecap="round"><path d="M12 4A8 8 0 0 1 19.88 10.61"/><path d="M18.93 16A8 8 0 0 1 9.26 19.52"/><path d="M5.07 16A8 8 0 0 1 6.86 5.87"/></g></svg>`;
+
+const R = (id, html) => document.getElementById(id).innerHTML = html;
+
+R('rA', ['key (전)', 'key (후)', 'lock', 'search'].flatMap(n =>
+  [20, 24, 48].map(s => `<figure>${svg(n, s)}<figcaption>${n} ${s}</figcaption></figure>`)).join(''));
+
+R('chips', ['walk', 'bike', 'bus', 'car'].map((n, i) =>
+  `<span class="chip">${svg(n, 16)}${['도보', '자전거', '대중교통', '자동차'][i]}</span>`).join(''));
+R('rB', [24, 48].flatMap(s => ['walk', 'bike', 'bus', 'car']
+  .map(n => `<figure>${svg(n, s)}<figcaption>${n} ${s}</figcaption></figure>`)).join(''));
+
+const TABS = [['일정', '날짜별로 할 일을 짠다'], ['지도', '동선이 꼬였는지 본다'],
+              ['준비물', '공용·개인 준비물을 체크한다'], ['예약·링크', '숙소·항공 예약번호를 모아둔다']];
+const EMOJI = ['📋', '🗺️', '🎒', '🏨'];
+const AFTER = ['calendar', 'map', 'backpack', 'bed'];
+const BEFORE_BED = ['calendar', 'map', 'backpack', 'bed (전)'];
+const list = (cell) => `<div class="list">${TABS.map(([l, h], i) =>
+  `<div class="item">${cell(i)}<div><div class="t">${l}</div><div class="h">${h}</div></div></div>`).join('')}</div>`;
+R('rC',
+  list(i => `<span style="font-size:16px">${EMOJI[i]}</span>`)
+  + list(i => svg(BEFORE_BED[i], 20))
+  + list(i => svg(AFTER[i], 20)));
+
+R('rD', `<div class="bar">${brandArc(18)}<span>TripHub</span></div>`
+      + `<div class="bar">${favMark(18, false)}<span>TripHub</span></div>`
+      + `<div class="bar">${favMark(18, true)}<span>TripHub</span></div>`);
+R('rD2', [18, 22, 24, 32, 40, 64].map(s =>
+  `<figure>${favMark(s, s >= 24)}<figcaption>${s} ${s >= 24 ? '전체' : '단순'}</figcaption></figure>`).join(''));
+</script>

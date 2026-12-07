@@ -133,7 +133,7 @@ export const trips = pgTable('trips', {
   destination: text('destination'),
   startDate: date('start_date'),
   endDate: date('end_date'),
-  coverEmoji: text('cover_emoji').notNull().default('🧳'),
+  coverEmoji: text('cover_emoji').notNull().default('🧳'), // allow-emoji: 사용자가 고르는 표지의 기본값
   baseCurrency: char('base_currency', { length: 3 }).notNull().default('KRW'),
   /** 정산 반올림 단위 (1 / 100 / 1000) — 최소 화폐 단위 기준 */
   roundingUnit: integer('rounding_unit').notNull().default(1),

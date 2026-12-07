@@ -3,6 +3,7 @@
 import { Icon, type IconName } from '@/components/icons';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { BankPicker } from '@/components/bank-picker';
 import { PayRow } from '@/components/pay-row';
 import { useUndoableDelete } from '@/components/snackbar';
 import { Button, Card, INPUT_CLASS, Money, SectionTitle } from '@/components/ui';
@@ -13,7 +14,6 @@ import {
   isOverdue,
   PAYMENT_LABEL,
 } from '@/lib/dues';
-import { TOSS_BANKS } from '@/lib/toss';
 
 /* ────────────────────────────── 타입 ───────────────────────────── */
 
@@ -724,51 +724,6 @@ function PotForm({
         </p>
       )}
     </Card>
-  );
-}
-
-/** 은행 선택 — 목록 + 직접 입력. `TOSS_BANKS` 는 검증된 목록이 아니라서 직접 입력을 남긴다 */
-function BankPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const known = (TOSS_BANKS as readonly string[]).includes(value);
-  const [manual, setManual] = useState(value.length > 0 && !known);
-
-  if (manual) {
-    return (
-      <div className="space-y-1.5">
-        <input
-          value={value}
-          onChange={(e) => onChange(e.target.value.slice(0, 20))}
-          placeholder="은행명 직접 입력"
-          className={INPUT_CLASS}
-          aria-label="은행명"
-        />
-        <Button variant="ghost" size="sm" onClick={() => setManual(false)} className="text-caption">
-          목록에서 고르기
-        </Button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap gap-1.5">
-        {TOSS_BANKS.map((b) => (
-          <Button
-            key={b}
-            variant="tonal"
-            size="sm"
-            selected={value === b}
-            onClick={() => onChange(b)}
-            className="text-caption"
-          >
-            {b}
-          </Button>
-        ))}
-      </div>
-      <Button variant="ghost" size="sm" onClick={() => setManual(true)} className="text-caption">
-        목록에 없어요 (직접 입력)
-      </Button>
-    </div>
   );
 }
 

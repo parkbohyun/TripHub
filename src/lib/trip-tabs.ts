@@ -1,3 +1,5 @@
+import type { IconName } from '@/components/icons';
+
 /**
  * 여행에서 켜고 끌 수 있는 **계획 탭**.
  *
@@ -7,13 +9,20 @@
  * 이 목록이 **단일 진실**이다. 탭바·홈 바로가기·설정 화면·DB CHECK 가 전부 이걸 봐야
  * 한다 — 전에 모임 탭 구성을 `tab-bar.tsx` 안에만 두었더니 홈의 "더보기" 격자가 그걸
  * 모르고 없는 화면으로 보내는 링크를 그렸다.
+ *
+ * `icon` 이 `IconName` 인 이유: 전에는 `string` 이라 이모지가 들어가 있었고 아무도 막지 않았다.
+ * 그래서 **탭을 켜는 화면과 켠 뒤의 탭바가 서로 다른 그림**을 보여줬다 — 고르는 대상과
+ * 그 결과가 같은 것임을 화면이 말해주지 못했다. `satisfies` 로 두는 것은 `as const` 의
+ * 리터럴 타입(`key`)을 유지해야 아래 `OptionalTab` 이 지금처럼 파생되기 때문이다.
+ *
+ * 타입만 가져오므로(`import type`) `lib/` → `components/` 런타임 의존은 생기지 않는다.
  */
 export const OPTIONAL_TABS = [
-  { key: 'plan', label: '일정', icon: '📋', hint: '날짜별로 할 일을 짠다' },
-  { key: 'map', label: '지도', icon: '🗺️', hint: '동선이 꼬였는지 본다' },
-  { key: 'pack', label: '준비물', icon: '🎒', hint: '공용·개인 준비물을 체크한다' },
-  { key: 'booking', label: '예약·링크', icon: '🏨', hint: '숙소·항공 예약번호를 모아둔다' },
-] as const;
+  { key: 'plan', label: '일정', icon: 'calendar', hint: '날짜별로 할 일을 짠다' },
+  { key: 'map', label: '지도', icon: 'map', hint: '동선이 꼬였는지 본다' },
+  { key: 'pack', label: '준비물', icon: 'backpack', hint: '공용·개인 준비물을 체크한다' },
+  { key: 'booking', label: '예약·링크', icon: 'bed', hint: '숙소·항공 예약번호를 모아둔다' },
+] as const satisfies readonly { key: string; label: string; icon: IconName; hint: string }[];
 
 export type OptionalTab = (typeof OPTIONAL_TABS)[number]['key'];
 

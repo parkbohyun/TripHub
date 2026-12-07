@@ -172,7 +172,7 @@ function Landing() {
       <TopBar loggedIn={false} />
       <main className="mx-auto flex max-w-md flex-col gap-10 px-6 pt-10 pb-16">
       <div className="space-y-4">
-        <BrandMark size={40} className="text-(--color-brand-ink)" />
+        <BrandMark size={40} />
         {/*
           한 가지만 주장한다. 전에는 "일정도 짜고 지출도 나누고 정산도 하고" 를 한 문단에
           넣었는데, 셋을 같은 무게로 늘어놓으면 무엇이 이 앱의 쓸모인지가 흐려진다.

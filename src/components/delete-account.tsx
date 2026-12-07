@@ -69,13 +69,7 @@ export function DeleteAccount({ nickname }: { nickname: string }) {
 
   if (!open) {
     return (
-      <Button
-        variant="danger"
-        block
-        onClick={() => setOpen(true)}
-        // 무게가 필요한 자리라 테두리를 더한다 (`danger` 는 테두리가 기본이 아니다)
-        className="border border-(--color-minus)/40"
-      >
+      <Button variant="danger-outline" block onClick={() => setOpen(true)}>
         계정 삭제
       </Button>
     );

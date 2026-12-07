@@ -50,6 +50,39 @@ export const TOSS_BANKS = [
   '토스증권',
 ] as const;
 
+/**
+ * 화면에서 고를 때의 묶음.
+ *
+ * **평면 목록(`TOSS_BANKS`)을 깨지 않고 더한다.** 딥링크는 평면 목록만 알면 되고
+ * (`toss.test.ts` 가 "목록의 모든 은행명으로 링크가 만들어진다" 를 검사한다),
+ * 그룹은 **화면의 사정**이다. 둘을 한 자료구조로 묶으면 그룹을 고칠 때마다 링크 테스트가
+ * 깨지고, 반대로 은행을 더할 때 그룹에서 빠뜨려 **고를 수 없는 은행**이 생긴다.
+ * 후자는 `toss.test.ts` 가 합집합으로 막는다.
+ *
+ * 30개를 평면으로 늘어놓으면 '광주' 하나를 찾는 유일한 방법이 전부 읽는 것이다.
+ */
+export const TOSS_BANK_GROUPS = [
+  { label: '시중은행', banks: ['국민', '신한', '우리', '하나', '농협', '기업', 'SC제일', '한국씨티'] },
+  { label: '인터넷은행', banks: ['카카오뱅크', '토스뱅크', '케이뱅크'] },
+  {
+    label: '지방·특수',
+    banks: ['새마을금고', '신협', '우체국', '산업', '수협', '부산', '경남', '대구', '광주', '전북', '제주'],
+  },
+  {
+    label: '증권사',
+    banks: [
+      '미래에셋증권',
+      '삼성증권',
+      'NH투자증권',
+      '한국투자증권',
+      '키움증권',
+      'KB증권',
+      '신한투자증권',
+      '토스증권',
+    ],
+  },
+] as const satisfies readonly { label: string; banks: readonly string[] }[];
+
 export interface PayoutAccount {
   bankName: string;
   accountNo: string;

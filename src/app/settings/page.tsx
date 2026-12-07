@@ -164,7 +164,7 @@ export default async function SettingsPage({
 
             <div>
               <form action="/api/auth/logout-all" method="post">
-                <Button type="submit" variant="danger" block>
+                <Button type="submit" variant="danger-outline" block>
                   모든 기기에서 로그아웃
                 </Button>
               </form>
