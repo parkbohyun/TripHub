@@ -1390,13 +1390,13 @@ try {
     await api(A, 'PATCH', memberUrl(dApplyId, b.id), { status: 'paid' });
     await api(C, 'PATCH', memberUrl(dApplyId, c.id), { status: 'sent' });
 
-    const notOwner = await api(B, 'POST', applyUrl(dApplyId), { toUserId: a.id });
+    const notOwner = await api(B, 'POST', applyUrl(dApplyId), { toUserId: owner.id });
     check('비총무의 정산 반영은 403', notOwner.status === 403, notOwner.body.error);
 
     const netBefore = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
-    const netOfA = (r) => r.body.members.find((m) => m.userId === a.id)?.net ?? 0;
+    const netOfA = (r) => r.body.members.find((m) => m.userId === owner.id)?.net ?? 0;
 
-    const applied = await api(A, 'POST', applyUrl(dApplyId), { toUserId: a.id });
+    const applied = await api(A, 'POST', applyUrl(dApplyId), { toUserId: owner.id });
     check('★ 정산 반영 200 · 확인된 납부 1건만 들어간다 ("보냈어요" 는 제외)',
       applied.status === 200 && applied.body.added === 1 && applied.body.amount === 20_000,
       JSON.stringify(applied.body));
@@ -1406,7 +1406,7 @@ try {
      * 부분 유니크 인덱스가 막는다 (`0017`). 코드로 막으면 동시 요청 두 개가
      * 조회를 둘 다 통과한다.
      */
-    const again = await api(A, 'POST', applyUrl(dApplyId), { toUserId: a.id });
+    const again = await api(A, 'POST', applyUrl(dApplyId), { toUserId: owner.id });
     check('★ 두 번 눌러도 중복 반영되지 않는다 (added=0)',
       again.status === 200 && again.body.added === 0 && again.body.skipped === 1,
       JSON.stringify(again.body));
@@ -1420,13 +1420,13 @@ try {
 
     // 뒤늦게 c 의 입금을 확인하면, 같은 버튼이 **그 사람만** 추가로 반영한다
     await api(A, 'PATCH', memberUrl(dApplyId, c.id), { status: 'paid' });
-    const third = await api(A, 'POST', applyUrl(dApplyId), { toUserId: a.id });
+    const third = await api(A, 'POST', applyUrl(dApplyId), { toUserId: owner.id });
     check('나중에 확인된 사람만 추가로 반영된다 (added=1)',
       third.status === 200 && third.body.added === 1 && third.body.skipped === 1,
       JSON.stringify(third.body));
 
     const duesAfterApply = await api(A, 'GET', duesUrl);
-    const appliedRow = duesAfterApply.body.find((d) => d.id === dApplyId);
+    const appliedRow = findDues(duesAfterApply.body, dApplyId);
     check('  └ 화면이 "몇 명분 반영됐는지" 를 안다 (appliedCount=2)',
       appliedRow?.appliedCount === 2, `appliedCount=${appliedRow?.appliedCount}`);
 
