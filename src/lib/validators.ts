@@ -366,6 +366,17 @@ export const duesPaymentSchema = z.object({
   note: z.string().trim().max(100).nullable().optional(),
 });
 
+/**
+ * 회비를 지출 정산에 반영 (0017).
+ *
+ * `toUserId` 를 **화면이 보낸다.** 수령 계좌가 모임통장이면 받는 쪽이 사람이 아니고,
+ * 그 돈을 실제로 들고 있는 사람은 앱이 알 수 없다 (`applyDuesToSettlement` 주석).
+ * 여행 멤버인지는 서버가 검사한다 — 스키마는 모양만 본다.
+ */
+export const applyDuesSchema = z.object({
+  toUserId: z.string().uuid(),
+});
+
 /* ── 준비물 (Phase 5) ── */
 
 export const packingItemSchema = z.object({

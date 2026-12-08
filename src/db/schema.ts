@@ -16,6 +16,7 @@ import {
   time,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -356,6 +357,14 @@ export const contributions = pgTable(
     createdBy: uuid('created_by')
       .notNull()
       .references(() => users.id),
+    /**
+     * 이 줄이 **어느 회비에서 왔는가** (0017). 손으로 적은 기록은 `null` 이다.
+     *
+     * 추적용이 아니라 **중복 방지용**이다 — 아래 유니크 인덱스가 "한 회비에서 한 사람당
+     * 한 줄" 을 DB 수준에서 막는다. 화면이나 서버 코드로 막으면 동시 요청 두 개를
+     * 통과시키고, 그러면 아무도 눈치채지 못한 채 전원의 잔액이 틀어진다.
+     */
+    duesId: uuid('dues_id').references(() => dues.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
   },
@@ -364,6 +373,10 @@ export const contributions = pgTable(
     index('contributions_alive_idx')
       .on(t.tripId, t.createdAt.desc())
       .where(sql`${t.deletedAt} IS NULL`),
+    // 조건·이름을 마이그레이션 `0017` 과 똑같이 둔다
+    uniqueIndex('contributions_dues_member_uniq')
+      .on(t.duesId, t.fromUser)
+      .where(sql`${t.duesId} IS NOT NULL AND ${t.deletedAt} IS NULL`),
   ],
 );
 

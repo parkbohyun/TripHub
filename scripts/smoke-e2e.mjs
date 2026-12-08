@@ -1362,6 +1362,74 @@ try {
         && settleWithDues.body.members.reduce((s, m) => s + m.net, 0) === 0,
       settleWithDues.body.error);
 
+
+    /* ── 회비 → 정산 반영 (0017) ── */
+    /**
+     * **두 장부를 섞는 것이 아니라, 다리를 사람이 놓게 해 준 것이다.**
+     *
+     * 위 검사("회비를 걷어도 정산 금액은 그대로")는 지금도 참이다. 달라진 것은
+     * 총무가 버튼을 누르면 **평범한 `contributions` 행**이 대신 적힌다는 것뿐이고,
+     * 엔진은 그것이 회비에서 왔는지 모른 채 늘 하던 계산을 한다.
+     *
+     * 여기서 보는 것은 세 가지다:
+     *   1. 확인된 납부만 반영되는가 (`sent` 는 반영하지 않는다)
+     *   2. **두 번 눌러도 두 번 반영되지 않는가** — 이 기능의 가장 위험한 사고다
+     *   3. 반영하면 실제로 정산 잔액이 움직이는가
+     */
+    const applyUrl = (did) => `/api/trips/${tripId}/dues/${did}/apply`;
+
+    const dApply = await api(A, 'POST', duesUrl, {
+      title: '반영 검사 회비', amount: 20_000,
+      targetUserIds: [b.id, c.id], account: { source: 'pot' },
+    });
+    check('반영 검사용 회비 생성 201', dApply.status === 201, dApply.body.error);
+    const dApplyId = dApply.body.id;
+
+    // b 는 입금 확인까지, c 는 "보냈어요" 까지만 — 둘을 가르는 것이 핵심이다
+    await api(B, 'PATCH', memberUrl(dApplyId, b.id), { status: 'sent' });
+    await api(A, 'PATCH', memberUrl(dApplyId, b.id), { status: 'paid' });
+    await api(C, 'PATCH', memberUrl(dApplyId, c.id), { status: 'sent' });
+
+    const notOwner = await api(B, 'POST', applyUrl(dApplyId), { toUserId: a.id });
+    check('비총무의 정산 반영은 403', notOwner.status === 403, notOwner.body.error);
+
+    const netBefore = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
+    const netOfA = (r) => r.body.members.find((m) => m.userId === a.id)?.net ?? 0;
+
+    const applied = await api(A, 'POST', applyUrl(dApplyId), { toUserId: a.id });
+    check('★ 정산 반영 200 · 확인된 납부 1건만 들어간다 ("보냈어요" 는 제외)',
+      applied.status === 200 && applied.body.added === 1 && applied.body.amount === 20_000,
+      JSON.stringify(applied.body));
+
+    /**
+     * **같은 버튼을 두 번 눌러도 두 번 반영되지 않는다.** 서버 코드가 아니라 DB 의
+     * 부분 유니크 인덱스가 막는다 (`0017`). 코드로 막으면 동시 요청 두 개가
+     * 조회를 둘 다 통과한다.
+     */
+    const again = await api(A, 'POST', applyUrl(dApplyId), { toUserId: a.id });
+    check('★ 두 번 눌러도 중복 반영되지 않는다 (added=0)',
+      again.status === 200 && again.body.added === 0 && again.body.skipped === 1,
+      JSON.stringify(again.body));
+
+    const netAfter = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
+    check('반영하면 정산 잔액이 실제로 움직인다 (총무가 받을 돈이 20,000 줄어든다)',
+      netOfA(netBefore) - netOfA(netAfter) === 20_000,
+      `before=${netOfA(netBefore)} after=${netOfA(netAfter)}`);
+    check('  └ 반영 뒤에도 순잔액 총합은 여전히 0',
+      netAfter.body.members.reduce((s, m) => s + m.net, 0) === 0);
+
+    // 뒤늦게 c 의 입금을 확인하면, 같은 버튼이 **그 사람만** 추가로 반영한다
+    await api(A, 'PATCH', memberUrl(dApplyId, c.id), { status: 'paid' });
+    const third = await api(A, 'POST', applyUrl(dApplyId), { toUserId: a.id });
+    check('나중에 확인된 사람만 추가로 반영된다 (added=1)',
+      third.status === 200 && third.body.added === 1 && third.body.skipped === 1,
+      JSON.stringify(third.body));
+
+    const duesAfterApply = await api(A, 'GET', duesUrl);
+    const appliedRow = duesAfterApply.body.find((d) => d.id === dApplyId);
+    check('  └ 화면이 "몇 명분 반영됐는지" 를 안다 (appliedCount=2)',
+      appliedRow?.appliedCount === 2, `appliedCount=${appliedRow?.appliedCount}`);
+
     /* ── 보기 권한 (함정 3) ── */
     /**
      * `requireMember(id, 'editor')` 를 걸면 **보기 권한만 있는 납부 대상자가 자기

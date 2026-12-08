@@ -70,6 +70,8 @@ export interface DuesRow {
     done: boolean;
   };
   mine: { userId: string; amount: number; status: DuesPaymentStatus } | null;
+  /** 지출 정산에 몇 명분이 반영됐는가 (0017) */
+  appliedCount: number;
 }
 
 /* ────────────────────────────── 섹션 ───────────────────────────── */
@@ -591,11 +593,203 @@ function DuesCard({
               종료하면 납부 상태를 더 바꿀 수 없습니다. 미납 {p.unpaidCount}명이 남아 있습니다.
             </p>
           )}
+
+          <ApplyToSettlement
+            tripId={tripId}
+            baseCurrency={baseCurrency}
+            nameOf={nameOf}
+            myUserId={myUserId}
+            dues={dues}
+          />
         </div>
       )}
 
       {error && <p className="text-caption text-(--color-minus)">{error}</p>}
     </Card>
+  );
+}
+
+/* ──────────────────── 정산 반영 (0017) ──────────────────── */
+
+/**
+ * 회비를 **지출 정산에 반영하는 자리.**
+ *
+ * ## 왜 이 버튼이 필요한가 — 숫자가 조용히 틀어지던 구멍
+ *
+ * 회비와 지출 정산은 다른 장부다. 그래서 이런 일이 벌어졌다:
+ * 멤버 4명이 10만원씩 모임통장에 내고 → 총무가 그 돈으로 40만원을 결제하면,
+ * 정산 엔진은 "총무가 40만원 냈다" 고만 알아서 **총무에게 받을 돈 30만원이 또 생긴다.**
+ * 이미 회비로 받았는데도. 고치려면 총무가 `이미 주고받은 돈` 에 멤버→총무 줄을
+ * 손으로 적어야 했고, 화면 어디에도 그래야 한다는 말이 없었다.
+ *
+ * ## 자동으로 하지 않는 이유
+ *
+ * 1. **받는 사람을 앱이 모른다.** 모임통장은 사람이 아니고, 통장 명의자가 총무가
+ *    아닐 수도 있다. `contributions` 는 사람끼리의 기록이라 누군가를 지정해야 한다.
+ * 2. **회비를 걷었다고 늘 정산에 섞이는 것은 아니다.** 지출과 무관하게 걷어서
+ *    그대로 쓰는 모임도 있다. 그 경우 반영하면 없는 채권이 생긴다.
+ *
+ * 그래서 **총무가 판단해서 누르고, 누가 받는지 고른다.** 여러 번 눌러도 안전하다 —
+ * 중복은 DB 가 막고(`0017`), 나중에 입금 확인된 사람만 새로 들어간다.
+ */
+function ApplyToSettlement({
+  tripId,
+  baseCurrency,
+  nameOf,
+  myUserId,
+  dues,
+}: {
+  tripId: string;
+  baseCurrency: string;
+  nameOf: Map<string, string>;
+  myUserId: string;
+  dues: DuesRow;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  /**
+   * 받는 사람 기본값 — 멤버 계좌로 걷었으면 **그 사람**이고, 아니면 고르지 않은
+   * 상태로 둔다. 모임통장·전용 계좌에서 총무를 기본값으로 넣으면 "통장 명의자가
+   * 총무가 아닌" 모임에서 조용히 틀린 사람에게 달린다.
+   */
+  const [toUser, setToUser] = useState<string | null>(
+    dues.account.source === 'member' ? dues.account.payeeUserId : null,
+  );
+
+  /** 반영 대상 — **입금 확인된 사람만.** 서버의 `duesContributionTargets` 와 같은 규칙이다 */
+  const paid = dues.members.filter((m) => m.status === 'paid');
+  const targets = paid.filter((m) => m.userId !== toUser);
+  const amount = targets.reduce((s, m) => s + m.amount, 0);
+  const remaining = Math.max(0, targets.length - dues.appliedCount);
+
+  async function apply() {
+    if (!toUser) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/trips/${tripId}/dues/${dues.id}/apply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toUserId: toUser }),
+      });
+      if (!res.ok) {
+        const data = (await res.json()) as { error?: string };
+        setError(data.error ?? '반영하지 못했습니다');
+        return;
+      }
+      setOpen(false);
+      router.refresh();
+    } catch {
+      setError('네트워크 상태를 확인해 주세요');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** 아직 아무도 입금 확인되지 않았으면 할 수 있는 일이 없다 — 버튼을 만들지 않는다 */
+  if (paid.length === 0) return null;
+
+  return (
+    <div className="border-t border-(--color-line) pt-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-caption text-(--color-ink-soft)">
+          {dues.appliedCount === 0
+            ? '이 회비는 지출 정산에 반영되지 않았습니다'
+            : `정산에 ${dues.appliedCount}명분 반영됨`}
+        </p>
+        {remaining > 0 && (
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            className="shrink-0 text-caption"
+          >
+            {dues.appliedCount === 0 ? '정산에 반영' : `${remaining}명 더 반영`}
+          </Button>
+        )}
+      </div>
+
+      {/*
+        **왜 반영해야 하는지를 여기서 설명한다.** 버튼 이름만으로는 무슨 일이
+        벌어지는지 알 수 없고, 이건 전원의 잔액을 바꾸는 동작이다.
+      */}
+      {dues.appliedCount === 0 && remaining > 0 && !open && (
+        <p className="pt-1 text-caption leading-relaxed text-(--color-ink-soft)">
+          걷은 돈으로 지출을 결제했다면 반영해 주세요. 반영하지 않으면 결제한 사람에게
+          <strong> 받을 돈이 또 생깁니다</strong> — 이미 회비로 받았는데도요.
+        </p>
+      )}
+
+      {open && (
+        <div className="mt-2 space-y-2.5 rounded-(--radius-control) bg-(--color-muted) px-3 py-3">
+          <div>
+            <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">
+              걷은 돈을 들고 있는 사람
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {dues.members.map((m) => (
+                <Button
+                  key={m.userId}
+                  variant="tonal"
+                  size="sm"
+                  selected={toUser === m.userId}
+                  onClick={() => setToUser(m.userId)}
+                  className="text-caption"
+                >
+                  {nameOf.get(m.userId) ?? '?'}
+                  {m.userId === myUserId ? ' (나)' : ''}
+                </Button>
+              ))}
+            </div>
+            {dues.account.source !== 'member' && (
+              <p className="pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
+                {dues.account.source === 'pot' ? '모임통장' : '전용 계좌'}으로 걷었습니다.
+                통장은 사람이 아니라서, 그 돈을 <strong>실제로 들고 있는 사람</strong>을
+                골라 주세요. 그 사람이 지출을 결제하게 됩니다.
+              </p>
+            )}
+          </div>
+
+          {toUser && (
+            <p className="text-caption leading-relaxed">
+              {targets.length}명 → <strong>{nameOf.get(toUser) ?? '?'}</strong>님에게{' '}
+              <Money minor={amount} currency={baseCurrency} className="font-semibold" /> 보낸
+              것으로 기록합니다.
+              {dues.appliedCount > 0 && ' 이미 반영된 사람은 건너뜁니다.'}
+            </p>
+          )}
+
+          {/* 되돌리는 방법을 **미리** 알린다 — 전원의 잔액이 바뀌는 동작이다 */}
+          <p className="text-caption leading-relaxed text-(--color-ink-soft)">
+            잘못 반영했다면 <strong>이미 주고받은 돈</strong>에서 그 줄을 지우면 됩니다.
+          </p>
+
+          {error && <p className="text-caption text-(--color-minus)">{error}</p>}
+
+          <div className="flex gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              block
+              state={busy ? 'loading' : 'idle'}
+              loadingLabel="반영 중…"
+              disabled={!toUser || targets.length === 0}
+              onClick={() => void apply()}
+              className="text-meta"
+            >
+              정산에 반영
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setOpen(false)} className="text-caption">
+              취소
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

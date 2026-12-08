@@ -4,6 +4,7 @@ import {
   canTransition,
   type DuesMemberState,
   dueLabel,
+  duesContributionTargets,
   duesProgress,
   isOverdue,
 } from './dues';
@@ -226,5 +227,54 @@ describe('isOverdue', () => {
 
   it('아직 남았으면 아니다', () => {
     expect(isOverdue('2026-12-20', '2026-12-06')).toBe(false);
+  });
+});
+
+/* ────────────────────────── 정산 반영 (0017) ────────────────────────── */
+
+describe('duesContributionTargets', () => {
+  /**
+   * **이 테스트가 지키는 것이 이 기능의 전부다.** 잘못 고르면 받지도 않은 돈이
+   * 잔액에서 빠지거나(= 확인 안 된 납부를 센 경우), 뜻 없는 기록이 생긴다.
+   */
+  it('입금 확인(paid)된 사람만 반영한다', () => {
+    const out = duesContributionTargets(
+      [m('a', 30_000, 'paid'), m('b', 30_000, 'sent'), m('c', 30_000, 'unpaid')],
+      'owner',
+    );
+    expect(out).toEqual([{ fromUser: 'a', amount: 30_000 }]);
+  });
+
+  /**
+   * `sent` 는 본인이 "보냈다" 고 말한 것일 뿐 총무가 확인하지 않았다. 토스는 이체
+   * 결과를 알려주지 않으므로 확인은 사람만 할 수 있다 — `duesProgress` 가 `collected`
+   * 에 `sent` 를 더하지 않는 것과 같은 규칙이고, 스모크도 같은 것을 못 박는다.
+   */
+  it('"보냈어요"(sent)는 반영하지 않는다', () => {
+    expect(duesContributionTargets([m('a', 10_000, 'sent')], 'owner')).toEqual([]);
+  });
+
+  /** 받는 사람 본인의 몫은 `from === to` 라 뜻이 없고 `addContribution` 도 거부한다 */
+  it('받는 사람 자신은 건너뛴다', () => {
+    const out = duesContributionTargets([m('a', 30_000, 'paid'), m('owner', 30_000, 'paid')], 'owner');
+    expect(out).toEqual([{ fromUser: 'a', amount: 30_000 }]);
+  });
+
+  it('대상이 없으면 빈 배열', () => {
+    expect(duesContributionTargets([], 'owner')).toEqual([]);
+    expect(duesContributionTargets([m('owner', 30_000, 'paid')], 'owner')).toEqual([]);
+  });
+
+  /** 사람마다 금액이 다를 수 있다 (대상자별 금액은 행에 따로 있다) */
+  it('각자의 금액을 그대로 쓴다', () => {
+    const out = duesContributionTargets([m('a', 30_000, 'paid'), m('b', 50_000, 'paid')], 'owner');
+    expect(out).toEqual([
+      { fromUser: 'a', amount: 30_000 },
+      { fromUser: 'b', amount: 50_000 },
+    ]);
+  });
+
+  it('0원 이하는 적지 않는다', () => {
+    expect(duesContributionTargets([m('a', 0, 'paid')], 'owner')).toEqual([]);
   });
 });

@@ -19,15 +19,16 @@
  *    아무것도 보증하지 못한다 (`lib/dues.ts` 의 `canTransition`).
  * 4. **상태 판정은 `lib/dues.ts` 가 한다.** 화면과 서버가 같은 함수를 쓴다.
  */
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '@/db';
-import { dues, duesMembers, tripMembers, tripPots, users } from '@/db/schema';
+import { contributions, dues, duesMembers, tripMembers, tripPots, users } from '@/db/schema';
 import { todayInSeoul } from '@/lib/dates';
 import {
   canEditMoney,
   canTransition,
   type DuesAccountSource,
   DUES_MAX_TARGETS,
+  duesContributionTargets,
   type DuesPaymentStatus,
   type DuesProgress,
   type DuesStatus,
@@ -168,6 +169,14 @@ export interface DuesView {
   progress: DuesProgress;
   /** 내가 낼 몫 (대상이 아니면 null) */
   mine: DuesMemberView | null;
+  /**
+   * 지출 정산에 **몇 명분이 반영됐는가** (0017).
+   *
+   * `dues.applied_at` 같은 플래그를 두지 않고 매번 센다. 플래그는 생성된 기록을
+   * 사람이 지우는 순간 거짓이 되고, 그러면 화면은 "반영됨" 이라고 하는데 잔액에는
+   * 없는 상태가 된다. 실제 줄 수를 세면 둘이 어긋날 수 없다.
+   */
+  appliedCount: number;
 }
 
 /**
@@ -216,6 +225,25 @@ export async function listDues(ctx: TripContext): Promise<DuesView[]> {
       ),
     );
 
+  /**
+   * 반영된 줄 수를 **한 번에** 센다. 회비마다 세면 N+1 이고, NAS Postgres 는
+   * `max_connections=20` 이라 요청당 쿼리 수가 그대로 비용이다 (`listDues` 주석).
+   */
+  const appliedRows = await db
+    .select({ duesId: contributions.duesId, count: count() })
+    .from(contributions)
+    .where(
+      and(
+        inArray(
+          contributions.duesId,
+          rows.map((r) => r.id),
+        ),
+        isNull(contributions.deletedAt),
+      ),
+    )
+    .groupBy(contributions.duesId);
+  const appliedBy = new Map(appliedRows.map((r) => [r.duesId ?? '', Number(r.count)]));
+
   const byDues = new Map<string, DuesMemberView[]>();
   for (const m of memberRows) {
     const list = byDues.get(m.duesId) ?? [];
@@ -251,6 +279,7 @@ export async function listDues(ctx: TripContext): Promise<DuesView[]> {
       members,
       progress: duesProgress(members),
       mine,
+      appliedCount: appliedBy.get(r.id) ?? 0,
     };
   });
 }
@@ -735,6 +764,116 @@ async function loadMemberStates(duesId: string) {
     .from(duesMembers)
     .where(eq(duesMembers.duesId, duesId));
   return rows.map((r) => ({ ...r, status: r.status as DuesPaymentStatus }));
+}
+
+/* ────────────────────────── 정산 반영 (0017) ────────────────────────── */
+
+export interface ApplyDuesResult {
+  /** 이번에 새로 적은 줄 수 */
+  added: number;
+  /** 이미 반영돼 있어 건너뛴 줄 수 */
+  skipped: number;
+  /** 반영된 금액 합계 (이번에 적은 것만) */
+  amount: number;
+  toUser: string;
+}
+
+/**
+ * 회비를 **지출 정산에 반영한다** — 확인된 납부를 `contributions` 로 일괄 기록.
+ *
+ * ## 이것이 하는 일은 "대신 적어 주기" 뿐이다
+ *
+ * 정산 엔진도 `settlements` 도 건드리지 않는다. 총무가 손으로 적던 줄
+ * (멤버 → 돈을 들고 있는 사람)을 버튼 한 번으로 적을 뿐이고, 엔진은 그것이 회비에서
+ * 왔는지 모른 채 늘 하던 계산을 한다. `0016` 이 피한 "사람 또는 통장" 개념은
+ * 여전히 들어오지 않는다. 이유는 `0017` 마이그레이션 주석에 있다.
+ *
+ * ## 받는 사람을 **호출부가 넘긴다**
+ *
+ * 수령 계좌가 모임통장·전용 계좌면 받는 쪽이 사람이 아니다. 그런데 `contributions`
+ * 는 사람끼리의 기록이므로, **그 돈을 실제로 들고 있는 사람**을 지정해야 한다.
+ * 앱은 그걸 알 수 없다 — 통장 명의자가 총무가 아닐 수도 있다. 그래서 총무에게
+ * 고르게 하고, 멤버 계좌로 걷은 경우에만 기본값(`payeeUserId`)을 제안한다.
+ *
+ * ## 중복은 **DB 가 막는다**
+ *
+ * `ON CONFLICT DO NOTHING` + 부분 유니크 인덱스(`contributions_dues_member_uniq`).
+ * 여기서 "이미 있는지 조회하고 없으면 넣는다" 로 막으면 동시 요청 두 개가 둘 다
+ * 조회를 통과한다. 그래서 **같은 버튼을 다시 눌러도 안전하다** — 나중에 입금
+ * 확인된 사람만 새로 들어간다.
+ */
+export async function applyDuesToSettlement(
+  ctx: TripContext,
+  duesId: string,
+  toUserId: string,
+): Promise<ApplyDuesResult> {
+  if (ctx.role !== 'owner') throw forbidden('정산 반영은 총무만 할 수 있습니다');
+
+  const view = await requireView(ctx, duesId);
+  await assertMembers(ctx.tripId, [toUserId]);
+
+  const targets = duesContributionTargets(view.members, toUserId);
+  if (targets.length === 0) {
+    throw badRequest('반영할 납부가 없습니다. 입금 확인된 사람이 있어야 합니다.');
+  }
+
+  /**
+   * 메모에 회비 제목을 적는다. `이미 주고받은 돈` 목록에서 이 줄만 보고도
+   * **왜 이 돈이 오갔는지** 읽을 수 있어야 한다 — `contributions.memo` 가 있는 이유다.
+   */
+  const memo = `회비: ${view.title}`;
+
+  const inserted = await db
+    .insert(contributions)
+    .values(
+      targets.map((t) => ({
+        tripId: ctx.tripId,
+        fromUser: t.fromUser,
+        toUser: toUserId,
+        amount: t.amount,
+        memo,
+        createdBy: ctx.userId,
+        duesId,
+      })),
+    )
+    .onConflictDoNothing()
+    .returning({ id: contributions.id, amount: contributions.amount });
+
+  const amount = inserted.reduce((s, r) => s + r.amount, 0);
+
+  await audit({
+    tripId: ctx.tripId,
+    actor: ctx.userId,
+    action: 'dues.apply',
+    targetType: 'dues',
+    targetId: duesId,
+    diff: { toUser: toUserId, added: inserted.length, amount },
+  });
+
+  /**
+   * 반영된 사람에게 알린다 — **내 잔액이 바뀌는 사건**이다. 회비를 낸 것과
+   * 정산에 반영된 것은 다른 일이고, 후자가 숫자를 움직인다.
+   */
+  if (inserted.length > 0) {
+    const names = await displayNames(ctx.tripId);
+    const { baseCurrency } = await settlementInputs(ctx);
+    pushFireAndForget(
+      targets.map((t) => t.fromUser).filter((u) => u !== ctx.userId),
+      {
+        title: '회비가 정산에 반영됐어요',
+        body: `${view.title} · ${names.get(toUserId) ?? '총무'}님에게 보낸 것으로 기록 (${formatAmount(view.amount, baseCurrency)}원)`,
+        url: `/t/${ctx.tripId}/settle`,
+        tag: `settle-${ctx.tripId}`,
+      },
+    );
+  }
+
+  return {
+    added: inserted.length,
+    skipped: targets.length - inserted.length,
+    amount,
+    toUser: toUserId,
+  };
 }
 
 async function requireView(ctx: TripContext, id: string): Promise<DuesView> {
