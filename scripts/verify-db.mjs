@@ -832,6 +832,81 @@ await scenario(async (tx, ids) => {
   else bad('여행 삭제 시 모임통장·회비 전부 삭제', `pot=${p.n} dues=${dd.n} members=${dm.n}`);
 });
 
+console.log('\n── 2-9. 회비 → 정산 반영 (0017)');
+
+/**
+ * **이 블록이 지키는 것이 B안의 안전장치 전부다.**
+ *
+ * 가장 위험한 사고는 같은 회비가 두 번 반영되는 것이다. 그러면 아무도 눈치채지
+ * 못한 채 전원의 잔액이 틀어진다. 서버 코드가 아니라 **DB 가 막는지**를 여기서 본다 —
+ * 코드로 막으면 동시 요청 두 개가 조회를 둘 다 통과한다.
+ */
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, dues_id, created_by)
+    VALUES (${ids.tripId}, ${ids.b}, ${ids.a}, 30000, ${d.id}, ${ids.a})`;
+  await expectReject('같은 회비·같은 사람을 두 번 반영하면 거부', () => tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, dues_id, created_by)
+    VALUES (${ids.tripId}, ${ids.b}, ${ids.a}, 30000, ${d.id}, ${ids.a})`);
+});
+
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, dues_id, created_by)
+    VALUES (${ids.tripId}, ${ids.b}, ${ids.a}, 30000, ${d.id}, ${ids.a})`;
+  /** 같은 회비라도 **다른 사람**은 들어가야 한다 (한 명씩 입금 확인되는 흐름) */
+  await expectPass('같은 회비라도 다른 사람은 반영 가능', () => tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, dues_id, created_by)
+    VALUES (${ids.tripId}, ${ids.c}, ${ids.a}, 30000, ${d.id}, ${ids.a})`);
+});
+
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  const [c] = await tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, dues_id, created_by)
+    VALUES (${ids.tripId}, ${ids.b}, ${ids.a}, 30000, ${d.id}, ${ids.a}) RETURNING id`;
+  /**
+   * **삭제가 막다른 길이 되면 안 된다.** 잘못 반영한 줄을 지우고 다시 반영할 수
+   * 있어야 한다 — 부분 인덱스에 `deleted_at IS NULL` 을 넣은 이유다.
+   */
+  await tx`UPDATE contributions SET deleted_at = now() WHERE id = ${c.id}`;
+  await expectPass('지운 뒤에는 다시 반영할 수 있다', () => tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, dues_id, created_by)
+    VALUES (${ids.tripId}, ${ids.b}, ${ids.a}, 30000, ${d.id}, ${ids.a})`);
+});
+
+await scenario(async (tx, ids) => {
+  /**
+   * 손으로 적는 기존 기록(`dues_id IS NULL`)은 이 제약 밖이다 — 같은 상대에게
+   * 여러 번 보내는 일은 정상이고, 그건 회비에서 온 줄이 아니다.
+   */
+  await tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, created_by)
+    VALUES (${ids.tripId}, ${ids.b}, ${ids.a}, 10000, ${ids.a})`;
+  await expectPass('회비에서 오지 않은 기록은 중복 제약을 받지 않는다', () => tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, created_by)
+    VALUES (${ids.tripId}, ${ids.b}, ${ids.a}, 10000, ${ids.a})`);
+});
+
+await scenario(async (tx, ids) => {
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  const [c] = await tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, dues_id, created_by)
+    VALUES (${ids.tripId}, ${ids.b}, ${ids.a}, 30000, ${d.id}, ${ids.a}) RETURNING id`;
+  /**
+   * 회비를 지워도 **돈 기록은 남는다** (`ON DELETE SET NULL`). CASCADE 였다면
+   * 회비를 지우는 순간 이미 정산에 반영된 금액이 조용히 사라지고 전원의 잔액이
+   * 바뀐다. 회비를 지우는 것과 "그 돈은 오가지 않은 것으로 한다" 는 다른 결정이다.
+   */
+  await tx`DELETE FROM dues WHERE id = ${d.id}`;
+  const [row] = await tx`SELECT dues_id FROM contributions WHERE id = ${c.id}`;
+  if (row && row.dues_id === null) ok('회비를 지워도 반영된 돈 기록은 남는다 (SET NULL)');
+  else bad('회비 삭제 시 SET NULL', `dues_id=${row ? row.dues_id : '행 없음'}`);
+});
+
+
 console.log('\n── 3. CHECK 제약');
 await scenario(async (tx, ids) => {
   await expectReject('금액 0 이하 거부', () => insertExpense(tx, ids.tripId, ids.a, 0));

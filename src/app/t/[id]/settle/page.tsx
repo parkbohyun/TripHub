@@ -69,6 +69,7 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
           note: m.note,
         })),
         progress: d.progress,
+        appliedCount: d.appliedCount,
         mine: d.mine
           ? { userId: d.mine.userId, amount: d.mine.amount, status: d.mine.status }
           : null,

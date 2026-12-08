@@ -182,6 +182,41 @@ export function canEditMoney(members: DuesMemberState[]): TransitionResult {
   return { allowed: true };
 }
 
+/* ────────────────────────── 정산 반영 (0017) ────────────────────────── */
+
+/**
+ * 회비를 지출 정산에 **반영할 때 적을 줄들**을 고른다.
+ *
+ * ## 왜 이 함수가 따로 있는가
+ *
+ * 회비와 지출 정산은 다른 장부다(`repo/dues.ts` 주석). 그 결정의 대가는, 회비로 걷은
+ * 돈으로 지출을 결제하면 **결제자에게 받을 돈이 또 생긴다**는 것이다 — 이미 회비로
+ * 받았는데도. 그 구멍을 메우는 다리가 `contributions` 이고, 여기서 **누가 누구에게
+ * 얼마를** 적을지를 정한다. 엔진은 건드리지 않는다.
+ *
+ * ## 규칙
+ *
+ * 1. **`paid` 만 반영한다.** `sent` 는 본인이 "보냈다" 고 말한 것일 뿐 총무가 확인하지
+ *    않았다. 토스는 이체 결과를 알려주지 않으므로 확인은 사람만 할 수 있고, 확인
+ *    안 된 돈을 잔액에서 빼면 받지도 않은 돈을 받은 것으로 적는 꼴이 된다.
+ *    (`duesProgress` 가 `collected` 에 `sent` 를 더하지 않는 것과 같은 이유)
+ * 2. **받는 사람 자신의 몫은 건너뛴다.** `from === to` 인 기록은 뜻이 없고
+ *    `addContribution` 도 거부한다. 총무가 자기 계좌로 걷으면서 본인도 대상인
+ *    경우가 흔하다.
+ * 3. **0원 이하는 건너뛴다.** 대상자별 금액은 회비 생성 시 고정되지만, 방어적으로 둔다.
+ *
+ * 이미 반영된 줄을 거르는 일은 여기서 하지 않는다 — **DB 의 유니크 인덱스가 막는다**
+ * (`0017`). 서버 코드로 거르면 동시 요청 두 개를 통과시킨다.
+ */
+export function duesContributionTargets(
+  members: DuesMemberState[],
+  toUserId: string,
+): { fromUser: string; amount: number }[] {
+  return members
+    .filter((m) => m.status === 'paid' && m.userId !== toUserId && m.amount > 0)
+    .map((m) => ({ fromUser: m.userId, amount: m.amount }));
+}
+
 /* ────────────────────────── 표시 ────────────────────────── */
 
 export const PAYMENT_LABEL: Record<DuesPaymentStatus, string> = {
