@@ -6,7 +6,16 @@ import { useMemo, useState } from 'react';
 import { useUndoableDelete } from '@/components/snackbar';
 import { PayRow } from '@/components/pay-row';
 import { DuesSection, type DuesRow, type PotView } from './dues-section';
-import { Button, Card, INPUT_CLASS, Money, SectionTitle } from '@/components/ui';
+import { Sheet } from '@/components/sheet';
+import {
+  AMOUNT_INPUT_CLASS,
+  Button,
+  Card,
+  INPUT_CLASS,
+  Money,
+  SectionTitle,
+  SettlementSummary,
+} from '@/components/ui';
 import type { PayoutAccount } from '@/lib/toss';
 import { ShareButton } from '../share-button';
 
@@ -93,12 +102,23 @@ export function SettleBoard({
   const pending = summary.snapshot.filter((s) => s.status !== 'confirmed');
   const maxAbs = Math.max(1, ...summary.balances.map((b) => Math.abs(b.net)));
   const active = useMemo(() => members.filter((m) => !m.left), [members]);
+  /** 내 결론 카드와 잔액 목록이 **같은 값**을 쓰게 한 번만 찾는다 */
+  const myBalance = summary.balances.find((b) => b.userId === myUserId);
 
   /**
    * 정산을 모아줄 사람. `null` = 지정 안 함(송금 건수 최소 경로).
    * 확정 전까지만 쓰는 선택이라 서버에 저장하지 않는다 — 확정하면 결과가 스냅샷으로 남는다.
    */
   const [payee, setPayee] = useState<string | null>(null);
+
+  /**
+   * 확정 취소 확인 — **네이티브 `confirm()` 이 아니라 시트다.**
+   *
+   * 삭제는 전부 스낵바 되돌리기인데(`snackbar.tsx` 주석) 확정 취소만 브라우저
+   * 대화상자였다. 되돌리기로 만들기는 어렵다 — 취소한 뒤의 상태가 바로 다음 계산에
+   * 섞인다. 그래서 확인은 남기되, Play TWA 에서 브라우저 UI 로 그려지지 않는 시트로 묻는다.
+   */
+  const [cancelOpen, setCancelOpen] = useState(false);
 
   async function call(key: string, url: string, method = 'POST', body?: unknown) {
     setBusy(key);
@@ -127,12 +147,31 @@ export function SettleBoard({
     <>
       <header className="pb-4">
         <h1 className="text-heading font-bold tracking-tight">정산</h1>
-        <p className="text-meta text-(--color-ink-soft)">
-          총 <Money minor={summary.total} currency={baseCurrency} /> · 1인 평균{' '}
-          <Money minor={summary.average} currency={baseCurrency} />
-          {roundingUnit > 1 && ` · ${roundingUnit}원 단위로 맞춤`}
-        </p>
       </header>
+
+      {/*
+        내 결론 — **이 화면이 내놓는 답이다.**
+
+        전에는 헤더에 `총 … · 1인 평균 …` 만 있었다. 둘 다 내 숫자가 아니다. 사용자가 이
+        탭을 여는 이유는 "내가 얼마를 보내야 하는가" 하나인데, 그 답은 네 번째 섹션
+        `개인별 잔액` 안에서 다른 사람들과 같은 모양으로 나왔다 — 여행 홈이 같은 숫자를
+        32px 로 보여주고 있었으므로, 정산 탭에 들어오면 **정보가 줄어들었다.**
+
+        여행 홈과 **같은 컴포넌트**를 쓴다 (`SettlementSummary` 주석). 데이터는
+        `summary.balances` 에 이미 있어서 서버는 건드리지 않았다.
+      */}
+      {summary.total > 0 && (
+        <div className="pb-6">
+          <SettlementSummary
+            net={myBalance?.net ?? 0}
+            total={summary.total}
+            average={summary.average}
+            myPaid={myBalance?.paid ?? 0}
+            currency={baseCurrency}
+            note={roundingUnit > 1 ? `${roundingUnit}원 단위로 맞춤` : undefined}
+          />
+        </div>
+      )}
 
       {/*
         회비 모으기 — **`summary.total === 0` 분기 밖에 둔다.**
@@ -165,18 +204,14 @@ export function SettleBoard({
         <>
           {/* 확정된 송금이 있으면 그걸 먼저 보여준다 — 합의된 결과가 우선이다 */}
           {finalized && (
-            <section className="pb-6">
+            <section className="pb-6" aria-label="확정된 송금">
               <SectionTitle
                 action={
                   isOwner && pending.length > 0 ? (
                     <Button
                       variant="danger"
                       size="sm"
-                      onClick={() => {
-                        if (confirm('정산 확정을 취소할까요? 이력은 남습니다.')) {
-                          call('cancel', `/api/trips/${tripId}/settlement`, 'DELETE');
-                        }
-                      }}
+                      onClick={() => setCancelOpen(true)}
                       className="px-1.5 py-0.5 text-caption"
                     >
                       확정 취소
@@ -186,6 +221,20 @@ export function SettleBoard({
               >
                 확정된 송금
               </SectionTitle>
+              {/*
+                **확정 이후에 지출이 늘었다는 사실은 경고다.**
+
+                전에는 이 문장이 12px 회색으로 목록 **맨 끝**에 있었다. 뜻은 "지금 보이는
+                확정 내용이 실제 지출과 다르다" 인데, 그건 정산 분쟁이 생기는 바로 그
+                지점이다. 목록을 읽기 **전에** 읽어야 한다.
+              */}
+              {summary.addedAfterFinalize > 0 && (
+                <p className="mb-2 rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-meta leading-relaxed">
+                  확정 이후 지출 <strong>{summary.addedAfterFinalize}건</strong>이
+                  추가됐습니다. 아래 확정 송금은 그 전에 계산된 것이고, 추가분을 포함한 최신
+                  계산은 다음 섹션에 있습니다.
+                </p>
+              )}
               <ul className="space-y-2">
                 {summary.snapshot.map((s) => (
                   <li key={s.id}>
@@ -221,7 +270,7 @@ export function SettleBoard({
                               onClick={() => call(s.id, `/api/settlements/${s.id}/sent`)}
                               className="px-2.5 py-1.5 text-caption"
                             >
-                              보냄 표시
+                              아직 확인 못 함
                             </Button>
                           </div>
                         ) : undefined
@@ -233,7 +282,7 @@ export function SettleBoard({
                        * 처음부터 `pending` 에서도 확인을 허용하고 있었다 — 화면이 혼자 막고 있었고,
                        * 보낸 사람이 표시를 잊으면 정산이 며칠씩 멈췄다.
                        * 받는 사람에게는 `받았어요` 가 기본이다(돈이 왔는지 아는 사람이니까).
-                       * 보낸 것만 먼저 기록하고 싶으면 아래 `보냄 표시` 를 쓴다.
+                       * 보낸 것만 먼저 기록하고 싶으면 위의 `아직 확인 못 함` 을 쓴다.
                        */
                       action={
                         s.status === 'confirmed' || s.status === 'canceled' ? undefined : s
@@ -257,18 +306,18 @@ export function SettleBoard({
                   </li>
                 ))}
               </ul>
-              {summary.addedAfterFinalize > 0 && (
-                <p className="pt-2 text-caption text-(--color-ink-soft)">
-                  확정 이후 지출 {summary.addedAfterFinalize}건이 추가됐습니다. 아래 예상 송금은
-                  그걸 포함한 최신 계산입니다.
-                </p>
-              )}
             </section>
           )}
 
           {/* 현재 계산 기준 송금 경로 */}
-          <section className="pb-6">
-            <SectionTitle>{finalized ? '최신 계산 (미확정)' : '보낼 돈'}</SectionTitle>
+          {/*
+            제목이 `보낼 돈` 이 아니라 `송금 경로` 인 이유: 위의 결론 카드가 이미
+            `보낼 돈 −369,500` 으로 **내 할 일**을 말한다. 같은 말을 섹션 제목으로 또
+            쓰면 한 화면에 `보낼 돈` 이 두 번 나오고, 둘이 다른 것을 가리킨다(내 순잔액 /
+            전원의 송금 목록). 이 섹션이 보여주는 것은 **누가 누구에게 보내는가**다.
+          */}
+          <section className="pb-6" aria-label={finalized ? '최신 계산' : '송금 경로'}>
+            <SectionTitle>{finalized ? '최신 계산 (미확정)' : '송금 경로'}</SectionTitle>
             {summary.transfers.length === 0 ? (
               <Card>
                 <p className="flex items-center justify-center gap-1.5 py-2 text-center text-body font-semibold text-(--color-plus)">
@@ -277,29 +326,15 @@ export function SettleBoard({
                 </p>
               </Card>
             ) : (
-              <ul className="space-y-2">
-                {summary.transfers.map((t) => (
-                  <li key={`${t.from}-${t.to}-${t.amount}`}>
-                    <TransferCard
-                      from={nameOf.get(t.from) ?? '?'}
-                      to={nameOf.get(t.to) ?? '?'}
-                      amount={t.amount}
-                      currency={baseCurrency}
-                      highlight={t.from === myUserId || t.to === myUserId}
-                      pay={
-                        t.from === myUserId ? (
-                          <PayRow
-                            toName={nameOf.get(t.to) ?? '상대'}
-                            account={accounts[t.to]}
-                            amount={t.amount}
-                            currency={baseCurrency}
-                          />
-                        ) : undefined
-                      }
-                    />
-                  </li>
-                ))}
-              </ul>
+              <TransferGroups
+                transfers={summary.transfers}
+                nameOf={nameOf}
+                myUserId={myUserId}
+                accounts={accounts}
+                currency={baseCurrency}
+                /** 확정 전이면 이 목록이 곧 할 일이고, 확정 뒤면 아직 합의되지 않은 계산이다 */
+                tentative={finalized}
+              />
             )}
 
             {isOwner && !finalized && summary.transfers.length > 0 && (
@@ -356,22 +391,40 @@ export function SettleBoard({
             방향을 **위치**로 옮기면 색과 무관하게 읽힌다 — 가운데 왼쪽이면 보낼 돈,
             오른쪽이면 받을 돈. 색은 같은 말을 한 번 더 하는 역할로 내려온다.
           */}
-          <section className="pb-6">
+          <section className="pb-6" aria-label="개인별 잔액">
             <SectionTitle>개인별 잔액</SectionTitle>
             <Card className="space-y-3">
-              <p className="text-caption text-(--color-ink-soft)">
-                가운데가 0 · 왼쪽 보낼 돈 · 오른쪽 받을 돈
-              </p>
-              {summary.balances.map((b) => (
-                <div key={b.userId}>
+              {/*
+                범례를 **문장이 아니라 축으로** 적는다. 전에는 "가운데가 0 · 왼쪽 보낼 돈 ·
+                오른쪽 받을 돈" 을 매번 읽고 머릿속에서 막대에 대응시켜야 했다. 축 라벨은
+                막대와 같은 자리에 있으므로 한 번 보면 끝난다.
+              */}
+              <div
+                aria-hidden
+                className="flex items-center justify-between text-caption text-(--color-ink-soft)"
+              >
+                <span>◀ 보낼 돈</span>
+                <span>0</span>
+                <span>받을 돈 ▶</span>
+              </div>
+              {summary.balances.map((b) => {
+                const isMe = b.userId === myUserId;
+                return (
+                /* 내 줄은 **바탕으로** 구분한다 — 이름 옆 12px "나" 하나로는 네 줄 중에서 찾기 어렵다 */
+                <div
+                  key={b.userId}
+                  className={isMe ? '-mx-2 rounded-(--radius-control) bg-(--color-muted) px-2 py-1.5' : ''}
+                >
                   <div className="flex items-baseline justify-between text-body">
-                    <span>
+                    <span className={isMe ? 'font-semibold' : ''}>
                       {nameOf.get(b.userId) ?? '?'}
-                      {b.userId === myUserId && (
-                        <span className="pl-1 text-caption text-(--color-ink-soft)">나</span>
+                      {isMe && (
+                        <span className="pl-1 text-caption font-normal text-(--color-ink-soft)">
+                          나
+                        </span>
                       )}
                     </span>
-                    <Money minor={b.net} currency={baseCurrency} signed className="font-semibold" />
+                    <Money minor={b.net} currency={baseCurrency} signed size="list" />
                   </div>
                   {/*
                     가장 큰 잔액이 반쪽을 꽉 채운다 (`/ maxAbs * 50`). 양쪽이 **같은 자**를
@@ -402,7 +455,8 @@ export function SettleBoard({
                     보낸 돈·받은 돈을 결제액과 **따로** 적는다. 둘을 합치면 숫자는 맞지만
                     "왜 이 잔액인지" 를 설명할 수 없다 — 회비를 낸 사람은 결제한 게 아니다.
                   */}
-                  <p className="pt-0.5 text-caption text-(--color-ink-soft)">
+                  {/* 계산 근거는 `--text-meta`(13px)다 — `DESIGN.md` §2 가 이 줄을 위해 둔 등급이다 */}
+                  <p className="pt-1 text-meta text-(--color-ink-soft)">
                     낸 돈 <Money minor={b.paid} currency={baseCurrency} /> · 부담{' '}
                     <Money minor={b.owed} currency={baseCurrency} />
                     {b.sent > 0 && (
@@ -419,7 +473,8 @@ export function SettleBoard({
                     )}
                   </p>
                 </div>
-              ))}
+                );
+              })}
             </Card>
           </section>
         </>
@@ -430,6 +485,136 @@ export function SettleBoard({
       )}
 
       <ShareButton tripId={tripId} kind="settle" label="정산 요약 공유" />
+
+      {cancelOpen && (
+        <Sheet title="정산 확정을 취소할까요?" onClose={() => setCancelOpen(false)}>
+          <p className="pb-4 text-body leading-relaxed text-(--color-ink-soft)">
+            확정된 송금 목록이 사라지고 최신 지출 기준으로 다시 계산됩니다.
+            이미 <strong className="font-semibold">받았어요</strong> 로 확인된 송금 이력은
+            남습니다.
+          </p>
+          <div className="flex gap-2">
+            <Button
+              variant="danger-solid"
+              block
+              state={busy === 'cancel' ? 'loading' : 'idle'}
+              loadingLabel="취소 중…"
+              onClick={() => {
+                setCancelOpen(false);
+                call('cancel', `/api/trips/${tripId}/settlement`, 'DELETE');
+              }}
+            >
+              확정 취소
+            </Button>
+            <Button variant="ghost" onClick={() => setCancelOpen(false)}>
+              닫기
+            </Button>
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}
+
+/* ────────────────────────── 송금 목록 ────────────────────────── */
+
+/**
+ * 송금 경로를 **내 것과 남의 것으로 나눠** 그린다.
+ *
+ * 전에는 전원의 송금을 한 목록에 같은 크기로 쌓고, 내가 낀 건만 테두리 색을 바꿨다
+ * (`highlight`). 그런데 그 차이는 **1px 테두리 색**뿐이라, 세 장이 세로로 쌓이면
+ * 내 줄을 찾는 데 눈이 한 번 멈춘다. 개인별 잔액 막대에서 방향을 색이 아니라 **위치**로
+ * 옮긴 것과 같은 문제다 (`DESIGN.md` §7·§8).
+ *
+ * 남의 송금을 지우지는 않는다 — 전체 경로를 봐야 하는 사람이 총무다. 대신 **접는다.**
+ * 송금 버튼이 붙는 카드는 어차피 내 것뿐이다(계좌도 내가 보낼 상대만 내려온다 —
+ * `page.tsx` 주석).
+ */
+function TransferGroups({
+  transfers,
+  nameOf,
+  myUserId,
+  accounts,
+  currency,
+  tentative,
+}: {
+  transfers: { from: string; to: string; amount: number }[];
+  nameOf: Map<string, string>;
+  myUserId: string;
+  accounts: Record<string, PayoutAccount | undefined>;
+  currency: string;
+  /** 확정 뒤 다시 계산된 목록인가 — 그러면 아직 합의된 값이 아니다 */
+  tentative: boolean;
+}) {
+  const [showOthers, setShowOthers] = useState(false);
+
+  const mine = transfers.filter((t) => t.from === myUserId || t.to === myUserId);
+  const others = transfers.filter((t) => t.from !== myUserId && t.to !== myUserId);
+
+  const list = (rows: typeof transfers) => (
+    <ul className="space-y-2">
+      {rows.map((t) => (
+        <li key={`${t.from}-${t.to}-${t.amount}`}>
+          <TransferCard
+            from={nameOf.get(t.from) ?? '?'}
+            to={nameOf.get(t.to) ?? '?'}
+            amount={t.amount}
+            currency={currency}
+            highlight={t.from === myUserId || t.to === myUserId}
+            tentative={tentative}
+            /**
+             * **미확정 계산에는 송금 수단을 붙이지 않는다.**
+             *
+             * 확정 뒤 지출이 추가되면 같은 사람 쌍이 두 목록에 동시에 나온다. 둘 다
+             * 버튼을 달면 한 화면에 `토스로 350,000원 보내기` 와 `토스로 369,500원
+             * 보내기` 가 같이 서고, 어느 쪽이 보낼 돈인지 화면이 말해주지 않는다.
+             * 합의된 금액은 확정 목록 쪽이다 — 행동은 거기서 한다. 이 목록은
+             * "확정을 다시 하면 이렇게 된다" 를 보여주는 정보다.
+             */
+            pay={
+              t.from === myUserId && !tentative ? (
+                <PayRow
+                  toName={nameOf.get(t.to) ?? '상대'}
+                  account={accounts[t.to]}
+                  amount={t.amount}
+                  currency={currency}
+                />
+              ) : undefined
+            }
+          />
+        </li>
+      ))}
+    </ul>
+  );
+
+  /** 내 것이 없으면 나눌 이유가 없다 — 남의 송금만 있는 화면에서 빈 그룹 머리말은 소음이다 */
+  if (mine.length === 0) {
+    return (
+      <>
+        <p className="px-1 pb-2 text-meta text-(--color-ink-soft)">
+          내가 보내거나 받을 돈은 없습니다.
+        </p>
+        {list(others)}
+      </>
+    );
+  }
+
+  if (others.length === 0) return list(mine);
+
+  return (
+    <>
+      <p className="px-1 pb-1.5 text-caption font-medium text-(--color-ink-soft)">내가 할 일</p>
+      {list(mine)}
+      <Button
+        variant="link"
+        size="sm"
+        onClick={() => setShowOthers((v) => !v)}
+        aria-expanded={showOthers}
+        className="mt-3 px-1 py-0.5 text-caption"
+      >
+        {showOthers ? '다른 사람들끼리 닫기' : `다른 사람들끼리 (${others.length}건)`}
+      </Button>
+      {showOthers && <div className="pt-1.5">{list(others)}</div>}
     </>
   );
 }
@@ -572,8 +757,30 @@ function ContributionSection({
     }
   }
 
+  /*
+    **0건이면 섹션을 제목 없이 한 줄로 접는다.**
+
+    전에는 0건일 때도 제목 + 3줄짜리 안내문이 상시 노출됐다. 그 설명을 읽어야 하는
+    순간은 **적으려고 할 때**이지 정산 결과를 보는 동안이 아니다. 안내문은 폼 안으로
+    내려보내고, 여기 남는 것은 입구 하나다. (`DuesSection` 과 같은 처방)
+  */
+  if (rows.length === 0 && !open) {
+    return (
+      <div className="pb-6">
+        <Button
+          variant="link"
+          size="sm"
+          onClick={() => setOpen(true)}
+          className="px-1 py-0.5 text-caption"
+        >
+          + 이미 주고받은 돈 기록
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <section className="pb-6">
+    <section className="pb-6" aria-label="이미 주고받은 돈">
       <SectionTitle
         action={
           <Button
@@ -583,19 +790,16 @@ function ContributionSection({
             className="px-1.5 py-0.5 text-caption"
             aria-expanded={open}
           >
-            {open ? '닫기' : '+ 보낸 돈'}
+            {open ? '닫기' : '+ 기록 추가'}
           </Button>
         }
       >
-        보낸 돈{rows.length > 0 ? ` (${rows.length})` : ''}
+        {/*
+          `보낼 돈`(정산 송금 경로)과 **한 글자 차이**였다. 두 섹션이 세로로 붙어 있어서
+          같은 13px 회색 제목으로는 구분되지 않았다. 여기는 **이미 끝난 일**을 적는 자리다.
+        */}
+        이미 주고받은 돈{rows.length > 0 ? ` (${rows.length})` : ''}
       </SectionTitle>
-
-      {rows.length === 0 && !open && (
-        <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
-          회비를 미리 걷었거나 따로 송금했다면 적어 두세요. 각자 낸 만큼 잔액에서 빠지고,
-          모자란 돈만 정산됩니다. 남으면 돌려줄 금액으로 잡힙니다.
-        </p>
-      )}
 
       {rows.length > 0 && (
         <Card className="divide-y divide-(--color-line) p-0">
@@ -611,21 +815,17 @@ function ContributionSection({
                     <p className="truncate text-caption text-(--color-ink-soft)">{r.memo}</p>
                   )}
                 </div>
-                <Money
-                  minor={r.amount}
-                  currency={baseCurrency}
-                  className="shrink-0 text-body font-semibold"
-                />
+                <Money minor={r.amount} currency={baseCurrency} size="list" className="shrink-0" />
                 {(isOwner || mine) && (
                   <Button
                     variant="danger"
                     size="sm"
-                    aria-label="보낸 돈 기록 삭제"
+                    aria-label="주고받은 돈 기록 삭제"
                     onClick={() =>
                       deleteWithUndo({
                         deleteUrl: `/api/trips/${tripId}/contributions/${r.id}`,
                         restoreUrl: `/api/trips/${tripId}/contributions/${r.id}/restore`,
-                        message: `보낸 돈 기록을 삭제했습니다`,
+                        message: `주고받은 돈 기록을 삭제했습니다`,
                       })
                     }
                     className="px-2 py-1 text-caption"
@@ -646,6 +846,12 @@ function ContributionSection({
       {open && (
         <form onSubmit={submit} className="pt-2">
           <Card className="space-y-3">
+            {/* 이 설명을 읽어야 하는 순간은 **적으려고 할 때**다. 전에는 섹션에 상시 노출됐다 */}
+            <p className="text-caption leading-relaxed text-(--color-ink-soft)">
+              회비를 미리 걷었거나 따로 송금했다면 적어 두세요. 각자 낸 만큼 잔액에서 빠지고,
+              모자란 돈만 정산됩니다. 남으면 돌려줄 금액으로 잡힙니다.
+            </p>
+
             <div>
               <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">보낸 사람</p>
               <div className="flex flex-wrap gap-1.5">
@@ -692,7 +898,7 @@ function ContributionSection({
               inputMode="numeric"
               placeholder="0"
               aria-label="보낸 금액"
-              className="w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-right text-amount font-bold tnum outline-none focus:border-(--color-brand)"
+              className={AMOUNT_INPUT_CLASS}
             />
             <input
               value={memo}
@@ -743,6 +949,7 @@ function TransferCard({
   action,
   pay,
   highlight,
+  tentative,
 }: {
   from: string;
   to: string;
@@ -753,19 +960,32 @@ function TransferCard({
   /** 이체 수단(토스 링크·계좌 복사). 카드 아래 줄에 붙는다 — 위 줄은 이미 빽빽하다. */
   pay?: React.ReactNode;
   highlight?: boolean;
+  /**
+   * 아직 확정되지 않은 계산인가.
+   *
+   * 확정 뒤 지출이 추가되면 `확정된 송금` 과 `최신 계산` 두 목록이 **동시에** 보이고,
+   * 같은 사람 쌍이 다른 금액으로 두 번 나온다. 전에는 두 목록이 같은 카드 모양이라
+   * 구분이 13px 회색 섹션 제목뿐이었다 — 카드 자체가 말하게 한다.
+   */
+  tentative?: boolean;
 }) {
   return (
     <div
       className={`rounded-(--radius-card) border bg-(--color-card) ${
         highlight ? 'border-(--color-brand)' : 'border-(--color-line)'
-      }`}
+      } ${tentative ? 'border-dashed' : ''}`}
     >
       <div className="flex items-center gap-3 p-4">
         <div className="min-w-0 flex-1">
-          <p className="text-body">
+          <p className="flex flex-wrap items-center gap-x-1.5 text-body">
             <span className="font-semibold">{from}</span>
-            <span className="px-1.5 text-(--color-ink-soft)">→</span>
+            <span className="text-(--color-ink-soft)">→</span>
             <span className="font-semibold">{to}</span>
+            {tentative && (
+              <span className="rounded-(--radius-chip) bg-(--color-muted) px-1.5 py-0.5 text-caption font-medium text-(--color-ink-soft)">
+                미확정
+              </span>
+            )}
           </p>
           {status && (
             <p className="text-caption text-(--color-ink-soft)">
@@ -779,7 +999,7 @@ function TransferCard({
             </p>
           )}
         </div>
-        <Money minor={amount} currency={currency} className="shrink-0 text-body font-bold" />
+        <Money minor={amount} currency={currency} size="list" className="shrink-0" />
         {action}
       </div>
       {pay && <div className="border-t border-(--color-line) px-4 py-3">{pay}</div>}

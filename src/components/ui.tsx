@@ -273,6 +273,20 @@ function Spinner() {
 export const INPUT_CLASS =
   'w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-brand)';
 
+/**
+ * 금액 입력칸 — **폼이 묻는 것이 금액일 때** 쓴다 (지출·술자리 정산·보낸 돈·회비).
+ *
+ * 글자가 24px 인 이유는 `DESIGN.md` §0 과 같다 — 이 제품이 다루는 값이 금액이고,
+ * 폼에서도 그 값이 주인공이어야 한다. 오른쪽 정렬 + `tnum` 은 자릿수가 늘어도
+ * 숫자가 제자리에서 자라게 한다.
+ *
+ * 전에는 이 문자열이 **세 곳에 손으로 복사**돼 있었고(`expense` · `drink` · `settle`),
+ * 그중 하나는 `py-3` 으로 혼자 어긋나 있었다. 회비 금액만 `INPUT_CLASS`(16px)를 써서
+ * 같은 화면의 금액 입력 두 개가 8px 달랐다.
+ */
+export const AMOUNT_INPUT_CLASS =
+  'w-full rounded-(--radius-control) border border-(--color-control-line) bg-(--color-card) px-3.5 py-4 text-right text-amount font-bold tnum outline-none focus:border-(--color-brand)';
+
 /** 값이 잘못된 입력칸 — 테두리로 알린다(문구는 입력칸 바로 아래에 따로 적는다) */
 export const INPUT_CLASS_ERROR =
   'w-full rounded-(--radius-control) border border-(--color-minus) bg-(--color-card) px-3.5 py-3 text-input outline-none focus:border-(--color-minus)';
@@ -459,6 +473,63 @@ export function Money({
       {prefix}
       {formatMinor(minor, currency)}
     </span>
+  );
+}
+
+/**
+ * 내 정산 결론 — **여행 홈과 정산 탭이 같은 컴포넌트를 쓴다.**
+ *
+ * 전에는 여행 홈에만 있었다. 그래서 홈에서 `보낼 돈 −369,500` 을 32px 로 보고
+ * `정산 보기` 를 눌러 들어가면 **그 숫자가 사라지고** 15px 금액 목록이 나왔다 —
+ * 들어갈수록 정보가 줄어들었다. 두 화면이 각자 그리면 같은 숫자를 다르게 그리게 되고,
+ * 그때 어느 쪽이 맞는지는 사용자가 판단해야 한다.
+ *
+ * `hero` 는 **화면당 하나**다(`MoneySize` 주석). 이 카드를 쓴 화면은 다른 곳에
+ * `hero` 를 쓰지 않는다.
+ */
+export function SettlementSummary({
+  net,
+  total,
+  average,
+  myPaid,
+  currency,
+  note,
+}: {
+  /** 내 순잔액. 양수 = 받을 돈, 음수 = 보낼 돈 */
+  net: number;
+  total: number;
+  average: number;
+  myPaid: number;
+  currency: string;
+  /** 반올림 단위 안내 등 — 화면마다 덧붙일 말이 다르다 */
+  note?: string;
+}) {
+  return (
+    <Card>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-body text-(--color-ink-soft)">
+          {net > 0 ? '받을 돈' : net < 0 ? '보낼 돈' : '정산 완료'}
+        </span>
+        <Money minor={net} currency={currency} signed size="hero" />
+      </div>
+      <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-(--color-line) pt-3 text-center">
+        <Stat label="총 지출" value={total} currency={currency} />
+        <Stat label="1인 평균" value={average} currency={currency} />
+        <Stat label="내가 낸 돈" value={myPaid} currency={currency} />
+      </dl>
+      {note && <p className="pt-2 text-center text-caption text-(--color-ink-soft)">{note}</p>}
+    </Card>
+  );
+}
+
+function Stat({ label, value, currency }: { label: string; value: number; currency: string }) {
+  return (
+    <div>
+      <dt className="text-caption text-(--color-ink-soft)">{label}</dt>
+      <dd className="text-body font-semibold">
+        <Money minor={value} currency={currency} />
+      </dd>
+    </div>
   );
 }
 
