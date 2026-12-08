@@ -6,11 +6,16 @@
  * 그대로 캡처해 공개 저장소에 올리면 동의하지 않은 사람의 금전 정보가 공개된다.
  * 그래서 가상의 멤버·금액으로 만든 여행을 따로 만들어 캡처하고, 끝나면 지운다.
  *
- *   node scripts/seed-demo.mjs --create [--owner <kakao_id>]   데모 여행 생성
- *   node scripts/seed-demo.mjs --remove                        데모 데이터 전부 삭제
+ *   node scripts/seed-demo.mjs --create                            데모 여행 생성
+ *   node scripts/seed-demo.mjs --create --owner -5001              심사용 계정 소유로 생성
+ *   node scripts/seed-demo.mjs --create --owner dhub@d-hub.kr      이메일 계정 소유로 생성
+ *   node scripts/seed-demo.mjs --remove                            데모 데이터 전부 삭제
  *
  * 소유자는 기본적으로 **가장 먼저 로그인한 실제 사용자**다 — 그 사람의 브라우저로
  * 로그인된 상태에서 캡처하기 때문이다. 데모 멤버들은 kakao_id 음수로 만든다.
+ *
+ * `--owner` 는 kakao_id(음수 허용) 또는 이메일을 받는다. 기본 조회가 `kakao_id > 0` 이라서
+ * **심사용 계정(-5001)은 반드시 `--owner` 로 지정해야** 한다.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -123,12 +128,68 @@ function tripDates() {
   return { start: iso(plus(-1)), day2: iso(today), day3: iso(plus(1)), end: iso(plus(2)) };
 }
 
+/**
+ * `--owner <kakao_id | 이메일>` 를 읽는다. 없으면 null (기본 소유자 사용).
+ *
+ * 음수 kakao_id 도 받는다 — 심사용 계정이 `-5001` 이다. `-5001` 은 `--` 로 시작하지
+ * 않으므로 "다음 인자가 또 다른 옵션" 검사에 걸리지 않는다.
+ */
+function ownerArg() {
+  const i = process.argv.indexOf('--owner');
+  if (i < 0) return null;
+  const v = process.argv[i + 1];
+  if (!v || v.startsWith('--')) {
+    throw new Error('--owner 뒤에 kakao_id 또는 이메일을 적어주세요 (예: --owner -5001)');
+  }
+  return v;
+}
+
+/**
+ * 데모 여행의 소유자를 찾는다.
+ *
+ * 기본값은 **가장 먼저 로그인한 실제 사용자**다 — 문서·스크린샷용으로는 그게 맞다.
+ * 그 사람의 브라우저로 로그인된 상태에서 캡처하기 때문이다.
+ *
+ * **심사용 계정에 붙일 때는 반드시 `--owner` 를 줘야 한다.** 기본 조회가 `kakao_id > 0`
+ * 이라서 심사 계정(`-5001`)은 절대 선택되지 않는다 — 음수 대역이 스크립트 전용이기 때문이다.
+ *
+ * 탈퇴한 계정이 걸릴 걱정은 없다: 탈퇴는 `kakao_id` 와 `email` 을 **비운다**(NULL).
+ * 그래서 세 조회 모두 살아 있는 계정만 찾는다.
+ */
+async function findOwner() {
+  const want = ownerArg();
+
+  if (want === null) {
+    const [row] = await sql`
+      SELECT id, nickname FROM users WHERE kakao_id > 0 ORDER BY created_at LIMIT 1`;
+    if (!row) throw new Error('실제 사용자가 없습니다. 먼저 카카오 로그인을 해주세요.');
+    return row;
+  }
+
+  if (/^-?\d+$/.test(want)) {
+    const [row] = await sql`
+      SELECT id, nickname FROM users WHERE kakao_id = ${Number(want)} LIMIT 1`;
+    if (!row) {
+      throw new Error(
+        `kakao_id=${want} 인 사용자가 없습니다.` +
+          (Number(want) === -5001
+            ? ' 심사 계정은 **한 번 로그인해야** 만들어집니다 — /login 의 심사용 입구로 먼저 들어오세요.'
+            : ''),
+      );
+    }
+    return row;
+  }
+
+  const email = want.toLowerCase();
+  const [row] = await sql`SELECT id, nickname FROM users WHERE email = ${email} LIMIT 1`;
+  if (!row) throw new Error(`이메일이 ${email} 인 사용자가 없습니다 (가입 후 다시 실행하세요).`);
+  return row;
+}
+
 async function create() {
   await remove(); // 재실행 가능하게
 
-  const [owner] = await sql`
-    SELECT id, nickname FROM users WHERE kakao_id > 0 ORDER BY created_at LIMIT 1`;
-  if (!owner) throw new Error('실제 사용자가 없습니다. 먼저 카카오 로그인을 해주세요.');
+  const owner = await findOwner();
 
   const members = [];
   for (const m of DEMO_MEMBERS) {
