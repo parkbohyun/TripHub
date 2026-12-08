@@ -6,7 +6,14 @@ import { useState } from 'react';
 import { BankPicker } from '@/components/bank-picker';
 import { PayRow } from '@/components/pay-row';
 import { useUndoableDelete } from '@/components/snackbar';
-import { Button, Card, INPUT_CLASS, Money, SectionTitle } from '@/components/ui';
+import {
+  AMOUNT_INPUT_CLASS,
+  Button,
+  Card,
+  INPUT_CLASS,
+  Money,
+  SectionTitle,
+} from '@/components/ui';
 import {
   canTransition,
   type DuesPaymentStatus,
@@ -125,8 +132,41 @@ export function DuesSection({
    */
   if (!isOwner && visible.length === 0) return null;
 
+  /*
+    **총무에게도 비어 있을 때는 입구 한 줄만 보여준다.**
+
+    전에는 0건이어도 섹션 제목 + 액션 링크 2개 + 2줄 안내문이 화면 **최상단**을
+    차지했다. 회비를 걷지 않는 여행에서는 그게 통째로 소음이고, 정작 사용자가 이 탭에
+    들어온 이유(내 정산 결론 · 보낼 돈)가 그만큼 아래로 밀렸다.
+
+    위의 참여자 분기와 같은 논증이다 — 다만 총무에게는 **입구가 사라지면 안 되므로**
+    숨기는 대신 한 줄로 접는다. 안내문은 폼을 열었을 때 폼 안에서 보여준다.
+  */
+  if (visible.length === 0 && open === 'none') {
+    return (
+      <div className="flex gap-1 pb-6">
+        <Button
+          variant="link"
+          size="sm"
+          onClick={() => setOpen('create')}
+          className="px-1 py-0.5 text-caption"
+        >
+          + 회비 모으기
+        </Button>
+        <Button
+          variant="link"
+          size="sm"
+          onClick={() => setOpen('pot')}
+          className="px-1 py-0.5 text-caption"
+        >
+          {pot ? '모임통장' : '+ 모임통장'}
+        </Button>
+      </div>
+    );
+  }
+
   return (
-    <section className="pb-6">
+    <section className="pb-6" aria-label="회비 모으기">
       <SectionTitle
         action={
           isOwner ? (
@@ -179,14 +219,6 @@ export function DuesSection({
           myAccountRegistered={myAccountRegistered}
           onDone={() => setOpen('none')}
         />
-      )}
-
-      {visible.length === 0 && open === 'none' && (
-        <p className="px-1 text-caption leading-relaxed text-(--color-ink-soft)">
-          {isOwner
-            ? '회비를 걷을 때 쓰세요. 금액·대상자·마감일을 정하면 멤버들에게 납부 요청이 표시되고, 각자 토스로 보낼 수 있습니다.'
-            : '아직 요청된 회비가 없습니다.'}
-        </p>
       )}
 
       <div className="space-y-3">
@@ -352,11 +384,7 @@ function DuesCard({
           <div className="flex items-baseline justify-between">
             <p className="text-meta font-medium">내가 낼 회비</p>
             <p className="flex items-baseline gap-1.5">
-              <Money
-                minor={dues.mine.amount}
-                currency={baseCurrency}
-                className="text-body font-semibold"
-              />
+              <Money minor={dues.mine.amount} currency={baseCurrency} size="list" />
               <StatusBadge status={dues.mine.status} />
             </p>
           </div>
@@ -438,7 +466,7 @@ function DuesCard({
           </div>
 
           {/* 막대 하나로 모인 비율을 보여준다 — 개인별 잔액 막대와 같은 방식 */}
-          <div className="flex h-1.5 overflow-hidden rounded-full bg-(--color-muted)">
+          <div aria-hidden className="flex h-1.5 overflow-hidden rounded-full bg-(--color-muted)">
             <div
               className="bg-(--color-plus)"
               style={{ width: `${p.target > 0 ? (p.collected / p.target) * 100 : 0}%` }}
@@ -450,7 +478,7 @@ function DuesCard({
             />
           </div>
 
-          <p className="text-caption text-(--color-ink-soft)">
+          <p className="text-meta text-(--color-ink-soft)">
             미납 <Money minor={p.outstanding} currency={baseCurrency} />
             {p.sentCount > 0 && (
               <>
@@ -487,11 +515,7 @@ function DuesCard({
                         <span className="pl-1 text-caption text-(--color-ink-soft)">나</span>
                       )}
                     </span>
-                    <Money
-                      minor={m.amount}
-                      currency={baseCurrency}
-                      className="shrink-0 text-caption tnum"
-                    />
+                    <Money minor={m.amount} currency={baseCurrency} className="shrink-0" />
                     <StatusBadge status={m.status} />
                     {m.status === 'paid'
                       ? !closed && (
@@ -831,6 +855,13 @@ function CreateDuesForm({
   return (
     <Card className="mb-3">
       <form onSubmit={submit} className="space-y-3" noValidate>
+        {/* 이 설명을 읽어야 하는 순간은 **만들려고 할 때**다. 전에는 섹션에 상시 노출됐다 */}
+        <p className="text-caption leading-relaxed text-(--color-ink-soft)">
+          금액·대상자·마감일을 정하면 멤버들에게 납부 요청이 표시되고, 각자 토스로 보낼 수
+          있습니다. <strong>지출 정산과는 다른 장부</strong>라 회비를 걷어도 정산 금액은
+          움직이지 않습니다.
+        </p>
+
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value.slice(0, 60))}
@@ -840,23 +871,26 @@ function CreateDuesForm({
           autoFocus
         />
 
-        <div className="flex gap-2">
-          <input
-            value={amountText}
-            onChange={(e) => setAmountText(e.target.value.replace(/[^\d]/g, '').slice(0, 12))}
-            inputMode="numeric"
-            placeholder="1인당 금액"
-            className={`${INPUT_CLASS} flex-1 text-right tnum`}
-            aria-label="1인당 금액"
-          />
-          <input
-            type="date"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-            className={`${INPUT_CLASS} flex-1`}
-            aria-label="납부 마감일"
-          />
-        </div>
+        {/*
+          금액은 **한 줄을 혼자 쓴다.** 전에는 마감일과 2열로 나란히 놓여 `INPUT_CLASS`
+          (16px)를 썼고, 같은 화면의 다른 금액 입력칸(`보낸 돈`, 24px)과 8px 달랐다.
+          이 폼이 묻는 주인공은 금액이다 (`AMOUNT_INPUT_CLASS` 주석).
+        */}
+        <input
+          value={amountText}
+          onChange={(e) => setAmountText(e.target.value.replace(/[^\d]/g, '').slice(0, 12))}
+          inputMode="numeric"
+          placeholder="0"
+          className={AMOUNT_INPUT_CLASS}
+          aria-label="1인당 금액"
+        />
+        <input
+          type="date"
+          value={dueDate}
+          onChange={(e) => setDueDate(e.target.value)}
+          className={INPUT_CLASS}
+          aria-label="납부 마감일"
+        />
         <p className="px-1 text-caption text-(--color-ink-soft)">
           마감일은 비워도 됩니다. 지나도 계속 걷을 수 있고, 화면에 "며칠 지남" 으로 표시됩니다.
         </p>

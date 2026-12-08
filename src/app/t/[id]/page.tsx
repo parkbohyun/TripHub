@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { Icon, type IconName } from '@/components/icons';
-import { Avatar, Card, Empty, KIND_ICON, Money, SectionTitle } from '@/components/ui';
+import { Avatar, Card, Empty, KIND_ICON, SectionTitle, SettlementSummary } from '@/components/ui';
 import { enabledTabs, type OptionalTab } from '@/lib/trip-tabs';
 import { ddayLabel, dayLabel, periodLabel, todayInSeoul } from '@/lib/dates';
 import { requireMemberPage } from '@/server/auth';
@@ -87,28 +87,22 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
         >
           내 정산 현황
         </SectionTitle>
-        <Card>
-          {settlement.total === 0 ? (
+        {/* 이 화면이 내놓는 결론 — 정산 탭과 **같은 컴포넌트**다 (`SettlementSummary` 주석) */}
+        {settlement.total === 0 ? (
+          <Card>
             <p className="py-2 text-center text-body text-(--color-ink-soft)">
               아직 지출이 없습니다
             </p>
-          ) : (
-            <>
-              {/* 이 화면이 내놓는 결론 — `hero` 는 화면당 하나뿐이다 */}
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="text-body text-(--color-ink-soft)">
-                  {me && me.net > 0 ? '받을 돈' : me && me.net < 0 ? '보낼 돈' : '정산 완료'}
-                </span>
-                <Money minor={me?.net ?? 0} currency={trip.baseCurrency} signed size="hero" />
-              </div>
-              <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-(--color-line) pt-3 text-center">
-                <Stat label="총 지출" value={settlement.total} currency={trip.baseCurrency} />
-                <Stat label="1인 평균" value={settlement.average} currency={trip.baseCurrency} />
-                <Stat label="내가 낸 돈" value={me?.paid ?? 0} currency={trip.baseCurrency} />
-              </dl>
-            </>
-          )}
-        </Card>
+          </Card>
+        ) : (
+          <SettlementSummary
+            net={me?.net ?? 0}
+            total={settlement.total}
+            average={settlement.average}
+            myPaid={me?.paid ?? 0}
+            currency={trip.baseCurrency}
+          />
+        )}
       </section>
 
       {/*
@@ -224,24 +218,5 @@ export default async function TripHome({ params }: { params: Promise<{ id: strin
         {nameOf.get(ctx.userId)} 님으로 참여 중
       </p>
     </>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  currency,
-}: {
-  label: string;
-  value: number;
-  currency: string;
-}) {
-  return (
-    <div>
-      <dt className="text-caption text-(--color-ink-soft)">{label}</dt>
-      <dd className="text-body font-semibold">
-        <Money minor={value} currency={currency} />
-      </dd>
-    </div>
   );
 }
