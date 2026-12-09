@@ -15,9 +15,9 @@
 | | 상태 |
 |---|---|
 | 앱스토어 문서 6개 | ✅ 작성 완료 (아래 목록) |
-| Apple Developer Program 등록 | ⬜ **확인 필요** ($99 · 개인/조직 결정) |
-| App ID · 인증서 | ⬜ |
-| App Store Connect 앱 레코드 | ⬜ (SKU `kr.dhub.triphub`) |
+| Apple Developer Program 등록 | ✅ Successed ($99 · 개인) |
+| App ID · 인증서 | ✅ Successed |
+| App Store Connect 앱 레코드 | ✅ (SKU `kr.dhub.triphub`) |
 | Capacitor · `ios/` 디렉터리 | ⬜ **아무것도 안 만들었다** |
 | 코드 수정 (`viewportFit` 등) | ⬜ |
 | `/support` 페이지 | ⬜ |

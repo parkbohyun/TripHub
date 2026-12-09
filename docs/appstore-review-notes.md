@@ -24,7 +24,7 @@ App Store Connect → **App Store → 버전 정보 → 앱 심사 정보** 에 
 | 연락처 — **전화번호** | **국가번호 포함** (`+82 10 …`). 애플은 실제로 전화한다 |
 | 연락처 — 이메일 | 심사 메일을 **매일 확인할 수 있는** 주소 |
 | 메모 (Notes) | **4,000자** — 아래 2번 블록 |
-| 첨부파일 (Attachment) | 선택. 넣지 않는다 |
+| 첨부파일 (Attachment) | 선택. 넣지 않는다 (아래 2번 끝 "첨부파일") |
 
 > **비밀번호는 이 파일에도, 저장소 어디에도 두지 않는다.** App Store Connect 의 칸과
 > 비밀번호 관리자에만 둔다. 서버에는 scrypt 해시만 저장된다.
@@ -55,12 +55,16 @@ App Store Connect → **App Store → 버전 정보 → 앱 심사 정보** 에 
 Thank you for reviewing TripHub.
 
 == HOW TO SIGN IN (IMPORTANT) ==
-The UI is Korean only. Do NOT use the yellow Kakao button - it requires a
-Korean Kakao account and may trigger extra SMS verification from your location.
+The UI is Korean only. Please use the reviewer sign-in below, not Kakao
+login - Kakao requires a Korean Kakao account and may ask for extra SMS
+verification from your location.
 
-1. Launch the app and tap the yellow button "카카오로 시작하기".
-2. Tap the small underlined link at the bottom: "심사용 로그인".
+1. Launch the app. On the first screen, tap the underlined link "로그인"
+   (below the two large buttons).
+2. On the sign-in screen, scroll to the bottom and tap the small underlined
+   link "심사용 로그인" (Reviewer sign-in).
 3. Enter the User Name and Password provided above, then tap "로그인".
+   Do not tap "카카오로 계속하기" on that screen.
 
 This account is pre-provisioned with two demo trips and has no feature limits.
 
@@ -78,10 +82,13 @@ Bottom tabs, left to right: Home / Itinerary / Map / Expenses / Settlement.
 TripHub is a multi-user server-backed service, not a web clipping. Accounts,
 trips, expenses and settlements live on our server and are shared between
 invited members in real time. The app adds native capabilities that are not
-available to a web page: the native share sheet for invite links, handling of
-external app schemes for money-transfer and map apps, and an offline fallback
-screen. Content cannot be meaningfully used without an account, and every
-screen is specific to the signed-in member's trips.
+available to a web page: the iOS share sheet for invite links and trip
+summaries, Kakao sign-in through the system authentication session
+(ASWebAuthenticationSession) that returns straight into the app, handing off
+to installed money-transfer and map apps via their URL schemes, and a bundled
+offline screen when the network is unavailable. Content cannot be
+meaningfully used without an account, and every screen is specific to the
+signed-in member's trips.
 
 == SIGN-IN OPTIONS (Guideline 4.8) ==
 The app does not rely exclusively on a third-party login service. Besides
@@ -125,8 +132,21 @@ day and can provide a video walkthrough in English.
 > (README 15번의 교훈 — *"동작한다" 와 "찾을 수 있다" 는 다르다*).
 > **랜딩 문구를 바꾸면 이 메모도 같이 고친다.**
 >
-> `/support` 페이지는 **아직 없다.** 메모에 적기 전에 만든다
-> ([`appstore-release.md`](./appstore-release.md) 5-1).
+> 로그인 절차는 2026-12-09 기준 실제 화면과 맞췄다. 랜딩의 노란 버튼 `카카오로 시작하기` 는
+> 카카오로 바로 가지 않고 `/login` 을 연다. 하지만 심사자에게는 **"카카오 버튼을 누르라"** 와
+> **"카카오를 쓰지 말라"** 가 함께 읽혀서, 처음부터 밑줄 링크 `로그인` 으로 안내한다.
+> `심사용 로그인` 은 `/login` 맨 아래에 있다(`src/app/login/review-login.tsx`).
+>
+> **Sign in with Apple 을 넣으면 4.8 문단을 바꾼다.** 지금 문단은 "자체 이메일 계정이 있다" 로
+> 해명한다. 하지만 4.8 의 대체 로그인 조건에는 **이메일을 숨길 수 있어야 한다**는 항목이 있어서
+> 이 해명이 통하지 않을 수 있다. 애플 로그인이 들어가면 이렇게 한 줄로 바꾼다:
+> *"Sign in with Apple is offered on the sign-in screen alongside Kakao."*
+
+### 첨부파일 (Attachment)
+
+**넣지 않는다.** 메모와 데모 계정으로 충분하다. 2.1(로그인 불가)이나 4.2 로 거부되면
+그때 **로그인 → 정산까지 30초 화면 녹화**(`xcrun simctl io booted recordVideo demo.mov`)를
+Resolution Center 답변에 붙인다. 처음부터 붙이면 심사자가 앱 대신 영상만 보고 판단할 수 있다.
 
 ---
 
@@ -184,7 +204,7 @@ ssh … "cd /volume1/docker/triphub/current && \
 - [ ] 심사용 로그인이 **켜져 있는지** — `node scripts/set-review-login.mjs --show`
 - [ ] 그 아이디·비밀번호로 **실제로 로그인되는지** (App Store Connect 에 넣은 값과 같은지)
 - [ ] 로그인 후 **`[데모]` 여행 2건이 보이는지**
-- [ ] 메모에 적은 화면 문구가 **실제 화면과 같은지** (`심사용 로그인` · `이메일로 계속하기` · `계정 삭제`)
+- [ ] 메모에 적은 화면 문구가 **실제 화면과 같은지** (`로그인` · `심사용 로그인` · `이메일로 가입` · `계정 삭제`)
 - [ ] `https://trip.d-hub.kr/support` 가 **로그인 없이 열리는지**
 - [ ] `https://trip.d-hub.kr/privacy` · `/delete-account` 가 로그인 없이 열리는지
 - [ ] 연락처 전화번호에 **국가번호**가 붙어 있는지
