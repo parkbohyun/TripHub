@@ -13,9 +13,13 @@
  *  - `navigator.clipboard` 는 HTTPS 에서만 동작한다 (구형 대비 execCommand 폴백을 둔다).
  */
 
+import { nativeShare } from './native-app';
+
 export type ShareResult = 'shared' | 'copied' | 'canceled' | 'failed';
 
 export function canUseShareSheet(text?: string): boolean {
+  // iOS 앱: WKWebView 에는 `navigator.share` 가 없다 — 네이티브 공유 시트를 쓴다
+  if (nativeShare()) return true;
   if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
   // canShare 가 있으면 실제로 보낼 수 있는 내용인지 먼저 확인한다
   if (typeof navigator.canShare === 'function' && text !== undefined) {
@@ -30,6 +34,21 @@ export async function shareOrCopy(payload: {
   url?: string;
 }): Promise<ShareResult> {
   const { title, text, url } = payload;
+
+  /**
+   * iOS 앱이면 네이티브 공유 시트(`@capacitor/share`). 제스처 제약이 없고,
+   * 닫으면 "Share canceled" 로 거절된다 — 실패가 아니라 취소다.
+   */
+  const native = nativeShare();
+  if (native) {
+    try {
+      await native.share({ ...(title ? { title } : {}), text, ...(url ? { url } : {}) });
+      return 'shared';
+    } catch (err) {
+      if (/cancel/i.test((err as Error)?.message ?? '')) return 'canceled';
+      return copy(text);
+    }
+  }
 
   if (canUseShareSheet(text)) {
     try {

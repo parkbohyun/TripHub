@@ -25,6 +25,12 @@ const config: CapacitorConfig = {
   },
   ios: {
     /**
+     * 웹이 "앱 안" 인지 알게 하는 표식 (`src/lib/native-app.ts`). 서버도 읽는다 —
+     * iOS 앱에서는 웹 푸시·홈 화면 추가가 의미 없어 그 화면을 숨긴다.
+     * **바꾸지 않는다** — 이미 깔린 앱은 옛 값을 계속 보낸다.
+     */
+    appendUserAgent: 'TripHubApp/iOS',
+    /**
      * 안전영역은 **웹이 처리한다** (`viewport-fit=cover` + `env(safe-area-inset-*)`).
      * 네이티브가 인셋을 또 넣으면 상·하단 여백이 두 번 들어간다.
      */

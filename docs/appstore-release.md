@@ -447,9 +447,9 @@ Xcode 의 **Targeted Device Families** 를 iPhone 으로 두면 아이패드에�
 
 - [x] `viewportFit: 'cover'` 추가 (3-6)
 - [x] 입력칸 글자 16px 로 올리기 — iOS 자동 확대 (3-6)
-- [ ] iOS 에서 알림 토글 숨기기 또는 APNs 구현 (3-1)
-- [ ] 커스텀 스킴 딥링크 네이티브 가로채기 + `LSApplicationQueriesSchemes` (3-4)
-- [ ] `navigator.share` 폴백 — WKWebView 에서 네이티브 공유로 (3-2 표)
+- [x] iOS 에서 알림 토글 숨기기 또는 APNs 구현 (3-1) — **숨김으로 결정** (UA 토큰 `TripHubApp/iOS`, `src/lib/native-app.ts`). 설정의 알림 두 섹션·온보딩 알림 단계·홈 화면 추가 안내를 앱에서 숨긴다. APNs 는 다음 버전
+- [x] 커스텀 스킴 딥링크 네이티브 가로채기 (3-4) — **Capacitor 가 이미 한다** (http(s) 가 아닌 최상위 이동은 `UIApplication.open`). `canOpenURL` 을 쓰지 않으므로 `LSApplicationQueriesSchemes` 도 필요 없다. **실기 확인은 남았다**
+- [x] `navigator.share` 폴백 — WKWebView 에서 네이티브 공유로 (3-2 표) — `@capacitor/share` 8.0.3, `src/lib/share.ts`
 - [ ] 오프라인 폴백 화면을 번들에 포함 (3-5)
 - [x] `/support` 페이지 (5-1)
 - [ ] Sign in with Apple — 넣기로 하면 토큰 revoke 까지 (3-2)

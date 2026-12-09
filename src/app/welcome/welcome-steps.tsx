@@ -29,9 +29,20 @@ import { Button, INPUT_CLASS, INPUT_CLASS_ERROR } from '@/components/ui';
  */
 type Step = 'welcome' | 'profile' | 'notify';
 
-const ORDER: Step[] = ['welcome', 'profile', 'notify'];
+const ALL_STEPS: Step[] = ['welcome', 'profile', 'notify'];
 
-export function WelcomeSteps({ nickname }: { nickname: string }) {
+/**
+ * `withNotify=false` 는 iOS 앱 — 알림이 없는 버전이라 그 단계를 뺀다.
+ * 진행 표시(1/3)도 같이 줄어야 해서 단계 목록 자체에서 뺀다.
+ */
+export function WelcomeSteps({
+  nickname,
+  withNotify = true,
+}: {
+  nickname: string;
+  withNotify?: boolean;
+}) {
+  const ORDER = withNotify ? ALL_STEPS : ALL_STEPS.filter((s) => s !== 'notify');
   const router = useRouter();
   const [step, setStep] = useState<Step>('welcome');
   const index = ORDER.indexOf(step);

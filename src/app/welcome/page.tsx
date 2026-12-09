@@ -1,6 +1,8 @@
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { TopBar } from '@/components/top-bar';
 import { VerifyEmailNotice } from '@/components/verify-email-notice';
+import { isIOSAppUA } from '@/lib/native-app';
 import { getCurrentUser } from '@/server/auth';
 import { WelcomeSteps } from './welcome-steps';
 
@@ -29,6 +31,8 @@ export default async function WelcomePage({
   if (!user) redirect('/login?next=/welcome');
 
   const { mail } = await searchParams;
+  // iOS 앱 1.0 은 알림이 없어 알림 단계를 건너뛴다 (설정 화면과 같은 이유)
+  const iosApp = isIOSAppUA((await headers()).get('user-agent'));
 
   return (
     <>
@@ -47,7 +51,7 @@ export default async function WelcomePage({
             {...(mail === 'sent' || mail === 'failed' ? { initialMail: mail } : {})}
           />
         )}
-        <WelcomeSteps nickname={user.nickname} />
+        <WelcomeSteps withNotify={!iosApp} nickname={user.nickname} />
       </main>
     </>
   );

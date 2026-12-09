@@ -4,6 +4,7 @@ import { Icon, type IconName } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { Sheet } from './sheet';
 import { Button } from './ui';
+import { isIOSApp } from '@/lib/native-app';
 
 /**
  * 홈 화면에 추가(A2HS).
@@ -51,6 +52,8 @@ interface InstallEvent extends Event {
 
 function detect(): Mode {
   if (typeof window === 'undefined') return 'hidden';
+  // iOS 앱 안에서 "홈 화면에 추가" 를 권하면 안 된다 — 이미 앱이다 (심사에서도 이상하게 읽힌다)
+  if (isIOSApp()) return 'hidden';
 
   const standalone =
     window.matchMedia('(display-mode: standalone)').matches ||
