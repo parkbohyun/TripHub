@@ -341,7 +341,8 @@ CI 에 넣지 않는다.
 | 항목 | 이 앱의 답 | 문서 |
 |---|---|---|
 | 앱 이름 · 부제 · 키워드 · 설명 | 작성 완료 | [`appstore-listing.md`](./appstore-listing.md) |
-| 스크린샷 (6.9" iPhone) | **다시 찍어야 한다** — 플레이용 1080×1920 은 규격 밖 | [`appstore-listing.md`](./appstore-listing.md) |
+| 스크린샷 (6.9" iPhone) | 찍어 뒀다 — `deploy/ios/screenshots/` 1320×2868 6장 (플레이용 1080×1920 은 규격 밖이라 재사용 불가) | [`appstore-listing.md`](./appstore-listing.md) |
+| 스크린샷 (15.5cm/15.9cm iPhone · 선택) | `deploy/ios/screenshots-6.3/` 1206×2622 6장 — 6.9" 를 줄인 것 | [`appstore-listing.md`](./appstore-listing.md) |
 | 카테고리 | 1차 **여행(Travel)** · 2차 **금융(Finance)** 또는 생산성 | |
 | 개인정보처리방침 URL | `https://trip.d-hub.kr/privacy` | |
 | **지원 URL** | `https://trip.d-hub.kr/support` (아래 5-1) | |
@@ -465,7 +466,8 @@ Xcode 의 **Targeted Device Families** 를 iPhone 으로 두면 아이패드에�
 - [ ] Distribution 인증서 + 프로파일
 - [ ] APNs 키 `.p8` (알림 구현 시) · Sign in with Apple 키 `.p8` (애플 로그인 시) — **재다운로드 불가**
 - [ ] 앱 아이콘 1024×1024 (알파 없음, 둥근 모서리 없음) — `public/icon-512.png` 원본인 `scripts/gen-icons.mjs` 에서 1024 로 다시 뽑는다
-- [ ] 6.9" iPhone 스크린샷 (1290×2796 또는 1320×2868)
+- [x] 6.9" iPhone 스크린샷 (1290×2796 또는 1320×2868) — `deploy/ios/screenshots/` 6장 · 1320×2868
+- [x] 15.5cm/15.9cm iPhone 칸 (선택) — `deploy/ios/screenshots-6.3/` 6장 · 1206×2622 (`scripts/resize-ios-screenshots.mjs`)
 
 ### 실기 확인 (시뮬레이터로는 안 되는 것)
 
