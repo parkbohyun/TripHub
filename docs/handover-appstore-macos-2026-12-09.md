@@ -59,12 +59,35 @@ xcodebuild -version        # 확인
 >
 > Xcode 를 한 번 **실행**해 추가 컴포넌트 설치까지 끝낸다 (첫 실행 때 묻는다).
 
-### 1-2. Homebrew · Node · CocoaPods
+### 1-2. Homebrew
 
 ```bash
-# Homebrew (이미 있으면 건너뛴다)
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
 
+- 관리자 비밀번호를 묻는다. 몇 분 걸린다.
+- **Command Line Tools 를 같이 깐다** (설치 스크립트가 알아서 한다). 1-1 의 전체 Xcode 와는
+  별개이고, 둘 다 있어야 한다.
+
+**설치가 끝나면 PATH 에 등록해야 한다 — 이걸 빠뜨리면 `brew` 가 계속
+`command not found` 다.** 설치 스크립트가 마지막에 "Next steps" 로 알려주지만 놓치기 쉽다.
+
+```bash
+# 애플 실리콘 (M1~M4) — Homebrew 가 /opt/homebrew 에 깔린다
+echo >> ~/.zprofile
+echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+eval "$(/opt/homebrew/bin/brew shellenv)"
+
+brew --version        # 확인
+```
+
+> 인텔 맥이면 경로가 `/usr/local/bin/brew` 다. **설치 스크립트가 출력한 경로를 그대로 쓴다.**
+>
+> `~/.zprofile` 에 넣는 이유: 맥의 기본 셸은 **zsh** 다. `~/.bashrc` 에 넣으면 적용되지 않는다.
+
+### 1-3. Node · CocoaPods
+
+```bash
 # Node — CI 와 같은 메이저로 맞춘다 (.github/workflows/security.yml 의 22.12.0)
 brew install node@22
 
@@ -72,10 +95,25 @@ brew install node@22
 brew install cocoapods
 ```
 
-> **CocoaPods 는 `gem install` 이 아니라 `brew` 로 깐다.** 애플 실리콘에서 시스템 루비로
-> 설치하면 권한·아키텍처 문제로 자주 깨진다. `pod --version` 으로 확인한다.
+**`node@22` 는 keg-only 다.** 버전이 붙은 formula 는 Homebrew 가 PATH 에 자동으로 걸어주지
+않는다 — 깔아도 `node: command not found` 가 난다. 역시 PATH 에 넣는다.
 
-### 1-3. 저장소 가져오기
+```bash
+echo 'export PATH="/opt/homebrew/opt/node@22/bin:$PATH"' >> ~/.zprofile
+eval "$(/opt/homebrew/bin/brew shellenv)"
+export PATH="/opt/homebrew/opt/node@22/bin:$PATH"
+
+node --version        # v22.x 확인
+pod --version         # CocoaPods 확인
+```
+
+> **CocoaPods 는 `gem install` 이 아니라 `brew` 로 깐다.** 애플 실리콘에서 시스템 루비로
+> 설치하면 권한·아키텍처 문제로 자주 깨진다.
+>
+> `node --version` 이 22 가 아닌 다른 버전을 내놓으면 **다른 Node 가 이미 PATH 에 있는 것**이다
+> (`which -a node` 로 확인). 그 경우 위 `export PATH` 가 앞에 오도록 둔다.
+
+### 1-4. 저장소 가져오기
 
 ```bash
 git clone https://github.com/parkbohyun/TripHub.git
@@ -86,7 +124,7 @@ npm ci
 > ⚠ **이 문서와 앱스토어 문서 6개가 아직 푸시되지 않았다** (2026-12-09 기준).
 > 클론해도 `docs/appstore-*.md` 가 없으면 **윈도우에서 먼저 커밋·푸시**해야 한다.
 
-### 1-4. 환경변수
+### 1-5. 환경변수
 
 `.env.local` 은 **저장소에 없다**(`.gitignore`). 로컬에서 앱을 띄워 볼 거면
 윈도우 PC 의 `.env.local` 을 안전한 경로로 옮겨 온다.
@@ -94,7 +132,7 @@ npm ci
 **다만 1.0 작업에는 필요 없을 수도 있다.** 래퍼가 **운영 서버(`https://trip.d-hub.kr`)를
 그대로 로드**하므로, iOS 껍데기를 만들고 확인하는 동안은 로컬 DB·서버가 필요하지 않다.
 
-### 1-5. Xcode 에 애플 계정 연결
+### 1-6. Xcode 에 애플 계정 연결
 
 ```
 Xcode → Settings → Accounts → + → Apple ID
