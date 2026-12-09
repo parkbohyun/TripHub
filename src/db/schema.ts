@@ -116,6 +116,14 @@ export const users = pgTable('users', {
   passwordUpdatedAt: timestamp('password_updated_at', { withTimezone: true }),
   /** 약관·개인정보처리방침 동의 시각 (이메일 가입 경로에서만 채운다) */
   termsAgreedAt: timestamp('terms_agreed_at', { withTimezone: true }),
+  /* ── Sign in with Apple (0020) ── iOS 앱 전용 ── */
+  /** 애플이 이 앱에 주는 고정 사용자 ID. **탈퇴하면 NULL** (`kakao_id` 와 같은 규칙) */
+  appleSub: text('apple_sub').unique(),
+  /**
+   * 탈퇴 시 애플에 연결 해제(revoke)를 요청할 때 쓴다 (지침 5.1.1(v)).
+   * 키(`.p8`)가 설정되지 않았으면 NULL 로 남는다 — 그때는 revoke 를 못 한다.
+   */
+  appleRefreshToken: text('apple_refresh_token'),
   /** 세션 일괄 무효화용. 로그아웃-전체 / 키 유출 시 증가시킨다. */
   tokenVersion: integer('token_version').notNull().default(1),
 

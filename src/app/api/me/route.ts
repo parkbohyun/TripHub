@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { users } from '@/db/schema';
 import { handler, json } from '@/lib/errors';
 import { parseBody } from '@/lib/validators';
+import { revokeAppleToken } from '@/server/apple';
 import { getCurrentUser, requireUser } from '@/server/auth';
 import { deleteAccount } from '@/server/repo/account';
 import { listMyTrips } from '@/server/repo/trips';
@@ -60,7 +61,20 @@ export const DELETE = handler(async (req: Request) => {
     return json({ error: '닉네임이 일치하지 않습니다' }, { status: 400 });
   }
 
+  // 지우기 전에 읽어 둔다 — 삭제가 토큰을 비운다
+  const [apple] = await db
+    .select({ token: users.appleRefreshToken })
+    .from(users)
+    .where(eq(users.id, user.id))
+    .limit(1);
+
   const result = await deleteAccount(user.id);
+
+  /**
+   * 애플 로그인 연결 해제 (지침 5.1.1(v)). **탈퇴가 끝난 뒤** 한다 — 실패해도 우리 쪽 계정은
+   * 이미 지워졌고 로그인도 끊겼다. 응답 뒤로 미루지 않고 기다린다 — 미루면 실패가 어디에도 안 남는다.
+   */
+  if (apple?.token) await revokeAppleToken(apple.token);
   // token_version 을 올려 이미 무효지만, 쿠키를 남겨둘 이유가 없다
   await clearSessionCookie();
   return json({ ok: true, ...result });

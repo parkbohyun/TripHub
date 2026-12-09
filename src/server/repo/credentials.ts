@@ -245,6 +245,8 @@ export async function setPassword(
 export interface LoginMethods {
   /** 카카오 연결이 있는가 */
   kakao: boolean;
+  /** Sign in with Apple 연결이 있는가 (0020) */
+  apple: boolean;
   /** 비밀번호가 설정돼 있는가 */
   password: boolean;
   email: string | null;
@@ -263,6 +265,7 @@ export async function loginMethods(userId: string): Promise<LoginMethods> {
   const [row] = await db
     .select({
       kakaoId: users.kakaoId,
+      appleSub: users.appleSub,
       email: users.email,
       emailVerifiedAt: users.emailVerifiedAt,
       passwordHash: users.passwordHash,
@@ -276,6 +279,7 @@ export async function loginMethods(userId: string): Promise<LoginMethods> {
 
   return {
     kakao: row.kakaoId !== null,
+    apple: row.appleSub !== null,
     password: row.passwordHash !== null,
     email: row.email,
     emailVerified: row.emailVerifiedAt !== null,

@@ -8,6 +8,7 @@ import { Button, Card, INPUT_CLASS, INPUT_CLASS_ERROR } from './ui';
 
 interface Methods {
   kakao: boolean;
+  apple: boolean;
   password: boolean;
   email: string | null;
   emailVerified: boolean;
@@ -89,6 +90,12 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
               )
             }
           />
+          {/*
+            애플은 **연결돼 있을 때만** 줄을 보인다. 연결 버튼을 두지 않는 이유: 애플 로그인은
+            iOS 앱의 로그인 화면에만 있고(`api/auth/apple/native`), 로그인한 상태에서
+            기존 계정에 붙이는 흐름은 만들지 않았다.
+          */}
+          {methods.apple && <Row icon="lock" title="Apple" value="연결됨" on action={null} />}
           <Row
             icon="key"
             title="비밀번호"

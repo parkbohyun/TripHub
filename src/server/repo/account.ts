@@ -25,6 +25,7 @@ import { audit } from './audit';
  * |---|---|
  * | 카카오 연결(`kakao_id`) | **NULL** — 다시는 이 계정으로 로그인되지 않는다 |
  * | 이메일 · 비밀번호(`0013`) | **NULL** — 두 번째 로그인 경로도 함께 끊는다 |
+ * | 애플 연결(`0020`) | **NULL** + 애플에 연결 해제(revoke) 요청 (`api/me` DELETE) |
  * | 닉네임 · 프로필 사진 | 지운다 |
  * | 송금받을 계좌 | 지운다 |
  * | 알림 구독 · 알림 설정 | 지운다 |
@@ -303,6 +304,13 @@ export async function deleteAccount(userId: string): Promise<{ deletedTrips: num
       .update(users)
       .set({
         kakaoId: null,
+        /**
+         * 애플 연결도 끊는다 (0020). refresh token 은 **호출자가 먼저 읽어 두고**
+         * 트랜잭션이 끝난 뒤 애플에 revoke 한다 (`api/me` DELETE) — 네트워크 호출을
+         * 트랜잭션 안에 두면 애플이 느릴 때 행 잠금이 그만큼 길어진다.
+         */
+        appleSub: null,
+        appleRefreshToken: null,
         email: null,
         /**
          * 주소를 비우면서 **확인 기록도 비운다** (0014). 주소가 없는데 확인됨은

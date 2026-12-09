@@ -480,3 +480,37 @@ export async function isMember(tripId: string, userId: string): Promise<boolean>
     .limit(1);
   return Boolean(row);
 }
+
+/**
+ * Sign in with Apple 로 들어온 사람 (0020).
+ *
+ * **닉네임은 처음 만들 때만 정한다.** 애플은 이름을 첫 로그인에만 주고 그 뒤로는 빈 값을
+ * 보내므로, 매번 덮어쓰면 두 번째 로그인부터 전부 `Apple 사용자` 가 된다.
+ * refresh token 은 새로 받았을 때만 바꾼다 — 교환이 실패한 로그인이 멀쩡한 토큰을 지우면
+ * 탈퇴할 때 revoke 를 못 한다.
+ */
+export async function upsertUserByApple(profile: {
+  appleSub: string;
+  nickname: string;
+  refreshToken: string | null;
+}): Promise<{ id: string; nickname: string; tokenVersion: number }> {
+  const [row] = await db
+    .insert(users)
+    .values({
+      appleSub: profile.appleSub,
+      appleRefreshToken: profile.refreshToken,
+      nickname: profile.nickname,
+      lastSeenAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: users.appleSub,
+      set: {
+        lastSeenAt: new Date(),
+        ...(profile.refreshToken ? { appleRefreshToken: profile.refreshToken } : {}),
+      },
+    })
+    .returning({ id: users.id, nickname: users.nickname, tokenVersion: users.tokenVersion });
+
+  if (!row) throw new Error('사용자 저장 실패');
+  return row;
+}

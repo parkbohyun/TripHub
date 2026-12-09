@@ -1,11 +1,14 @@
 import { BrandMark } from '@/components/brand';
 import { Icon } from '@/components/icons';
 import Link from 'next/link';
+import { headers } from 'next/headers';
+import { AppleSignIn } from '@/components/apple-sign-in';
 import { InstallButton } from '@/components/install';
 import { TopBar } from '@/components/top-bar';
 import { Empty, FOCUS_RING, Money } from '@/components/ui';
 import { VerifyEmailNotice } from '@/components/verify-email-notice';
 import { ddayLabel, periodLabel } from '@/lib/dates';
+import { isIOSAppUA } from '@/lib/native-app';
 import { getCurrentUser } from '@/server/auth';
 import { listMyTrips } from '@/server/repo/trips';
 import { NewTripButton } from './new-trip';
@@ -14,7 +17,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function Home() {
   const user = await getCurrentUser();
-  if (!user) return <Landing />;
+  if (!user) return <Landing inIOSApp={isIOSAppUA((await headers()).get('user-agent'))} />;
 
   const all = await listMyTrips(user.id);
   const active = all.filter((t) => !t.archivedAt);
@@ -166,7 +169,7 @@ function TripCard({ trip }: { trip: Awaited<ReturnType<typeof listMyTrips>>[numb
  * 토큰으로 렌더**하는 이유: 이미지는 찍은 순간에 멈춰 디자인이 바뀌면 거짓말이 되고,
  * 테마를 따라가지 못하며, 이 프로젝트에는 이미지 파이프라인이 없다.
  */
-function Landing() {
+function Landing({ inIOSApp }: { inIOSApp: boolean }) {
   return (
     <>
       <TopBar loggedIn={false} />
@@ -200,6 +203,8 @@ function Landing() {
         카카오를 위에 두는 것은 유지한다 — 한 번 눌러 끝나는 쪽이 기본이어야 한다.
       */}
       <div className="space-y-2.5">
+        {/* iOS 앱에서는 첫 화면에도 애플 로그인을 카카오와 같은 무게로 둔다 (지침 4.8) */}
+        {inIOSApp && <AppleSignIn />}
         <Link
           href="/login"
           className="block rounded-(--radius-card) bg-[#FEE500] px-5 py-4 text-center text-body font-semibold text-[#191600]"

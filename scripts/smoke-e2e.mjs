@@ -2577,6 +2577,31 @@ try {
   check('  └ 세션 쿠키를 주지 않는다',
     !(forgedHandoff.headers.get('set-cookie') ?? '').includes('th_session='));
 
+  /**
+   * Sign in with Apple (`server/apple.ts`). 정상 경로는 애플 계정이 있어야 해서 못 본다.
+   * 여기서 보는 것은 **위조 토큰이 세션이 되지 않는 것**이다 — nonce 쿠키가 없으면 400,
+   * nonce 를 받아도 서명이 없는 토큰이면 401.
+   */
+  const appleNoNonce = await fetch(`${BASE}/api/auth/apple/native`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ identityToken: 'x'.repeat(40) }),
+  });
+  check('apple/native 는 nonce 없는 요청을 거부한다', appleNoNonce.status === 400,
+    `status=${appleNoNonce.status}`);
+  const appleNonce = await fetch(`${BASE}/api/auth/apple/nonce`, { method: 'POST' });
+  const nonceCookie = (appleNonce.headers.get('set-cookie') ?? '').split(';')[0];
+  const appleForged = await fetch(`${BASE}/api/auth/apple/native`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: nonceCookie },
+    body: JSON.stringify({ identityToken: 'eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.' + 'x'.repeat(20) }),
+  });
+  check('apple/native 는 위조 신원 토큰을 거부한다',
+    appleNonce.ok && nonceCookie.startsWith('th_apple_nonce=') && appleForged.status === 401,
+    `nonce=${appleNonce.status} forged=${appleForged.status}`);
+  check('  └ 세션 쿠키를 주지 않는다',
+    !(appleForged.headers.get('set-cookie') ?? '').includes('th_session='));
+
   const settingsAnon = await page('', '/settings');
   check(
     '비로그인은 로그인 화면으로 보낸다',

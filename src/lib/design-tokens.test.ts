@@ -140,6 +140,7 @@ describe('디자인 토큰이 우회되지 않는다', () => {
      *  - `ui.tsx` 아바타 — 바탕을 명도 고정으로 만들고 360색 전부를 검사한다
      *  - `map-board.tsx` 핀 번호 — `kind-color.test.ts` 가 6색 전부를 검사한다
      *  - `pay-row.tsx` 토스 버튼 — 타사 브랜드 가이드가 정한 조합
+     *  - `apple-sign-in.tsx` — 애플 HIG 가 정한 검정 바탕·흰 글자 (다크 모드에서도 같다)
      *  - `qr-code.tsx` — 기계가 읽는 그림이다 (아래 hex 규칙에 같은 설명)
      */
     const PROVEN_ELSEWHERE = new Set([
@@ -147,6 +148,7 @@ describe('디자인 토큰이 우회되지 않는다', () => {
       'app/t/[id]/map/map-board.tsx',
       'components/pay-row.tsx',
       'components/qr-code.tsx',
+      'components/apple-sign-in.tsx',
     ]);
     const hits = offenders(/\b(?:text|bg)-(?:white|black)\b/g, {
       skip: (file) => TSX_ONLY(file) || PROVEN_ELSEWHERE.has(file),

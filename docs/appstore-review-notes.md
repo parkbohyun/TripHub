@@ -91,12 +91,12 @@ meaningfully used without an account, and every screen is specific to the
 signed-in member's trips.
 
 == SIGN-IN OPTIONS (Guideline 4.8) ==
-The app does not rely exclusively on a third-party login service. Besides
-Kakao, we operate our own first-party email and password accounts: the second
-button on the landing screen, "이메일로 가입" (Sign up with email), and the
-"로그인" link just below it for existing users. That path collects only a
-nickname and an email address, sends exactly one verification email, performs
-no advertising or analytics tracking, and is not operated by a third party.
+Sign in with Apple is offered as the first button on both the landing screen
+and the sign-in screen ("Apple로 계속하기"), above Kakao and at the same size.
+We request only the user's name (used once as a nickname) and do not request
+or store the email address. When an account is deleted in the app, we revoke
+the Apple token through Apple's REST API. We also operate our own email and
+password accounts ("이메일로 가입").
 
 == NO PAYMENTS (Guideline 3.1.1) ==
 The app does not sell any digital content and contains no in-app purchase.
@@ -137,10 +137,9 @@ day and can provide a video walkthrough in English.
 > **"카카오를 쓰지 말라"** 가 함께 읽혀서, 처음부터 밑줄 링크 `로그인` 으로 안내한다.
 > `심사용 로그인` 은 `/login` 맨 아래에 있다(`src/app/login/review-login.tsx`).
 >
-> **Sign in with Apple 을 넣으면 4.8 문단을 바꾼다.** 지금 문단은 "자체 이메일 계정이 있다" 로
-> 해명한다. 하지만 4.8 의 대체 로그인 조건에는 **이메일을 숨길 수 있어야 한다**는 항목이 있어서
-> 이 해명이 통하지 않을 수 있다. 애플 로그인이 들어가면 이렇게 한 줄로 바꾼다:
-> *"Sign in with Apple is offered on the sign-in screen alongside Kakao."*
+> **4.8 문단은 Sign in with Apple 기준이다.** 애플 버튼은 iOS 앱에서만 보인다
+> (`src/components/apple-sign-in.tsx`). 탈퇴 시 revoke 는 서버 키(`APPLE_SIWA_*`)가 있어야
+> 동작하므로 **제출 전에 NAS `.env` 에 키를 넣었는지** 확인한다 — 없으면 메모의 revoke 문장이 거짓이 된다.
 
 ### 첨부파일 (Attachment)
 
@@ -187,7 +186,7 @@ ssh … "cd /volume1/docker/triphub/current && \
 |---|---|---|
 | **2.1** "demo account did not work" | **직접 로그인해 본다.** 비밀번호를 바꿨는지, 심사 로그인이 꺼졌는지(`--show`) | 위 2번의 3단계를 다시 적고, **스크린샷을 첨부**한다 |
 | **4.2** "minimum functionality" | 네이티브 기능이 실제로 몇 개 들어가 있는지 센다 | 2번의 4.2 문단 + 네이티브 기능 목록. **없는 기능을 적지 않는다** — 없으면 넣고 새 바이너리를 올린다 |
-| **4.8** "must offer Sign in with Apple" | 자체 이메일 로그인 경로가 **랜딩에서 보이는지** | 2번의 4.8 문단 + 그 화면 스크린샷. 그래도 요구하면 **넣는 것이 빠르다** ([`appstore-release.md`](./appstore-release.md) 3-2) |
+| **4.8** "must offer Sign in with Apple" | 앱 랜딩·로그인 화면에 **`Apple로 계속하기` 가 보이는지** | 2번의 4.8 문단 + 그 화면 스크린샷 |
 | **3.1.1** "external purchase" | | 2번의 3.1.1 문단. 개인 간 송금이고 디지털 상품 판매가 없음을 분명히 |
 | **5.1.1(v)** "account deletion" | | 경로를 단계로 적는다: 설정 → 계정 삭제 → 닉네임 입력 → 삭제 |
 | **5.1.1** "삭제 후 데이터가 남는다" | | 금액·표시명을 남기는 이유 ([`play-data-safety.md`](./play-data-safety.md) 의 "행 삭제가 아닌 이유") 를 영문으로 |
@@ -208,4 +207,6 @@ ssh … "cd /volume1/docker/triphub/current && \
 - [ ] `https://trip.d-hub.kr/support` 가 **로그인 없이 열리는지**
 - [ ] `https://trip.d-hub.kr/privacy` · `/delete-account` 가 로그인 없이 열리는지
 - [ ] 연락처 전화번호에 **국가번호**가 붙어 있는지
+- [ ] NAS `.env` 에 `APPLE_SIWA_KEY_ID` · `APPLE_SIWA_PRIVATE_KEY` 가 있는지 (탈퇴 시 애플 revoke)
+- [ ] 앱에서 **`Apple로 계속하기`** 로 실제 로그인 → 설정에 "Apple 연결됨" 이 보이는지
 - [ ] 심사 기간에 **서버 배포를 예정하지 않았는지** — 심사 중 배포가 실패하면 그 순간이 2.1 이 된다

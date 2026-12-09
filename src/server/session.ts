@@ -128,3 +128,26 @@ export async function takeOAuthState(): Promise<{
   jar.set(APP_CHALLENGE_COOKIE, '', { path: '/', maxAge: 0 });
   return { state, returnTo, appChallenge };
 }
+
+/* ── Sign in with Apple nonce (`server/apple.ts`) ── */
+
+const APPLE_NONCE_COOKIE = 'th_apple_nonce';
+
+/** 원본 nonce 는 이 기기의 httpOnly 쿠키에만 둔다. 애플 창이 떠 있는 동안만 필요하다 */
+export async function setAppleNonce(nonce: string): Promise<void> {
+  (await cookies()).set(APPLE_NONCE_COOKIE, nonce, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: env.isProd,
+    path: '/api/auth/apple',
+    maxAge: 600,
+  });
+}
+
+/** 한 번 쓰면 지운다 — 같은 신원 토큰을 다시 보내도 통과하지 못한다 */
+export async function takeAppleNonce(): Promise<string | undefined> {
+  const jar = await cookies();
+  const nonce = jar.get(APPLE_NONCE_COOKIE)?.value || undefined;
+  jar.set(APPLE_NONCE_COOKIE, '', { path: '/api/auth/apple', maxAge: 0 });
+  return nonce;
+}

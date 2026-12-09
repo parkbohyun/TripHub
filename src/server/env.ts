@@ -58,6 +58,25 @@ export const env = {
    * "아이디는 맞는데 비밀번호는 무엇이든 통과" 같은 상태가 생기면 안 된다.
    * 값이 없으면 라우트와 로그인 화면의 입구가 **아예 존재하지 않는다.**
    */
+  /** iOS 앱의 번들 ID — Sign in with Apple 토큰의 `aud` 가 이 값이어야 한다 */
+  get appleBundleId(): string {
+    return process.env.APPLE_BUNDLE_ID?.trim() || 'kr.dhub.triphub';
+  },
+  /**
+   * Sign in with Apple 의 **서버 키** (`.p8`). 코드 교환과 탈퇴 시 연결 해제(revoke)에 쓴다.
+   *
+   * **없어도 로그인은 된다** — 신원 토큰 검증은 애플 공개키만 있으면 된다. 대신 refresh token
+   * 을 못 받아 탈퇴 때 revoke 를 못 한다. 셋 중 하나라도 비면 꺼진 것으로 다룬다.
+   *
+   * `APPLE_SIWA_PRIVATE_KEY` 는 `.p8` 내용 그대로 넣되, 한 줄 `.env` 에서는 줄바꿈을 `\n` 으로 쓴다.
+   */
+  get appleSiwaKey(): { teamId: string; keyId: string; privateKey: string } | null {
+    const teamId = process.env.APPLE_TEAM_ID?.trim();
+    const keyId = process.env.APPLE_SIWA_KEY_ID?.trim();
+    const privateKey = process.env.APPLE_SIWA_PRIVATE_KEY?.replace(/\\n/g, '\n').trim();
+    if (!teamId || !keyId || !privateKey) return null;
+    return { teamId, keyId, privateKey };
+  },
   get reviewLogin(): { id: string; hash: string } | null {
     const id = process.env.REVIEW_LOGIN_ID;
     const hash = process.env.REVIEW_LOGIN_HASH;

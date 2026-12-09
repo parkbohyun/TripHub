@@ -1,7 +1,10 @@
 import { BrandMark } from '@/components/brand';
 import { Icon } from '@/components/icons';
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { AppleSignIn } from '@/components/apple-sign-in';
+import { isIOSAppUA } from '@/lib/native-app';
 import { TopBar } from '@/components/top-bar';
 import { FOCUS_RING } from '@/components/ui';
 import { getCurrentUser } from '@/server/auth';
@@ -24,6 +27,8 @@ export default async function LoginPage({
   const { e, next } = await searchParams;
   const user = await getCurrentUser();
   if (user) redirect(next && next.startsWith('/') ? next : '/');
+
+  const inIOSApp = isIOSAppUA((await headers()).get('user-agent'));
 
   const startUrl = next
     ? `/api/auth/kakao/start?next=${encodeURIComponent(next)}`
@@ -48,6 +53,12 @@ export default async function LoginPage({
           {MESSAGES[e] ?? '로그인에 실패했습니다. 다시 시도해 주세요.'}
         </p>
       )}
+
+      {/*
+        **iOS 앱에서는 애플 로그인을 카카오 위에 둔다** (지침 4.8). 같은 크기·같은 자리 무게여야
+        하고, 이메일을 숨길 수 있는 경로는 이것뿐이다. 웹에는 없다 (`apple-sign-in.tsx` 주석).
+      */}
+      {inIOSApp && <AppleSignIn {...(next ? { next } : {})} />}
 
       <a
         href={startUrl}
