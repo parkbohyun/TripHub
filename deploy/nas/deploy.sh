@@ -1,6 +1,6 @@
 #!/bin/sh
 # 릴리스 tar 전개 → 마이그레이션 → 심볼릭 링크 원자적 교체 → 헬스체크 → 실패 시 롤백.
-# sudo 불필요 (parkbohyun 권한으로 동작).
+# sudo 불필요 (배포 계정 권한으로 동작).
 #
 #   ./deploy.sh <tag>          배포
 #   ./deploy.sh --rollback     직전 릴리스로 되돌리기

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { hashPassword, parseHash, verifyPassword } from './password-hash';
+import { hashPassword, needsRehash, parseHash, verifyPassword } from './password-hash';
 
 /** scrypt 는 일부러 느리다 — 파생을 여러 번 하는 테스트는 시간이 걸린다 */
 const SLOW = 20_000;
@@ -121,4 +121,43 @@ describe('hashPassword / verifyPassword', () => {
     expect(parseHash(weakened)).not.toBeNull();
     expect(await verifyPassword('old', h)).toBe(true);
   }, SLOW);
+});
+
+/**
+ * 파라미터 상향과 점진 재해시 (보안 검토 R10).
+ *
+ * 숫자를 테스트에 박아 두는 이유: `DEFAULT` 를 내리는 변경이 조용히 지나가면 안 된다.
+ * 올리는 것은 괜찮지만(아래 비교는 `>=` 다) **내리는 것은 고장**이다.
+ */
+describe('scrypt 파라미터', () => {
+  it('N 이 최소 2^16 이상이다', async () => {
+    const p = parseHash(await hashPassword('x'));
+    expect(p!.N).toBeGreaterThanOrEqual(65536);
+    expect(p!.r).toBeGreaterThanOrEqual(8);
+  }, SLOW);
+
+  describe('needsRehash', () => {
+    it('옛 2^15 해시는 다시 저장해야 한다고 답한다', () => {
+      const old = 'scrypt:32768:8:1:' + 'ab'.repeat(16) + ':' + 'cd'.repeat(32);
+      expect(needsRehash(old)).toBe(true);
+    });
+
+    it('지금 기준으로 만든 해시는 그대로 둔다', async () => {
+      expect(needsRehash(await hashPassword('x'))).toBe(false);
+    }, SLOW);
+
+    it('기준보다 더 센 해시도 그대로 둔다 (내려 쓰지 않는다)', () => {
+      const stronger = 'scrypt:131072:8:1:' + 'ab'.repeat(16) + ':' + 'cd'.repeat(32);
+      expect(needsRehash(stronger)).toBe(false);
+    });
+
+    it('r·p 가 낮아도 잡아낸다', () => {
+      const lowR = 'scrypt:65536:4:1:' + 'ab'.repeat(16) + ':' + 'cd'.repeat(32);
+      expect(needsRehash(lowR)).toBe(true);
+    });
+
+    it('형식이 깨진 값은 false — 재해시가 아니라 로그인 실패로 다룰 입력이다', () => {
+      for (const bad of ['', 'nonsense', 'scrypt::::']) expect(needsRehash(bad)).toBe(false);
+    });
+  });
 });

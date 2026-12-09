@@ -14,6 +14,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import postgres from 'postgres';
+import { nasTarget, sshArgs, sshHost } from '../../scripts/nas-target.mjs';
 
 const PREFIX = '[데모] ';
 const mode = process.argv[2];
@@ -23,10 +24,16 @@ if ((mode !== 'strip' && mode !== 'restore') || ids.length === 0) {
   process.exit(1);
 }
 
-const KEY = `${process.env.USERPROFILE}\\.ssh\\synology_nas`;
-const raw = execFileSync('ssh', ['-i', KEY, '-p', '9922', 'parkbohyun@172.30.1.77',
-  'grep ^DATABASE_URL= /volume1/docker/triphub/.env'], { encoding: 'utf8' }).trim();
-const url = raw.slice(raw.indexOf('=') + 1).replace('127.0.0.1:5433', '127.0.0.1:15434');
+// 접속 좌표는 `.env.deploy`/환경변수에서만 온다 — 공개 저장소에 기본값을 두지 않는다 (R1)
+const NAS = nasTarget();
+const REMOTE_PORT = process.env.PG_REMOTE_PORT ?? '5433';
+const LOCAL_PORT = process.env.PG_PROXY_LOCAL_PORT ?? '15434';
+
+const raw = execFileSync('ssh', [...sshArgs(NAS), sshHost(NAS),
+  `grep ^DATABASE_URL= ${NAS.dir}/.env`], { encoding: 'utf8' }).trim();
+const url = raw
+  .slice(raw.indexOf('=') + 1)
+  .replace(`127.0.0.1:${REMOTE_PORT}`, `127.0.0.1:${LOCAL_PORT}`);
 const sql = postgres(url, { max: 1, prepare: false, onnotice: () => {}, connect_timeout: 20 });
 
 for (const id of ids) {

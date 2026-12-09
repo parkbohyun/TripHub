@@ -460,10 +460,14 @@ supertoss://send?amount=12000&bank=%EC%B9%B4%EC%B9%B4%EC%98%A4%EB%B1%85%ED%81%AC
 DB 는 NAS 컨테이너에 있고 루프백에만 열려 있다. 개발 중에는 SSH 터널로 붙는다.
 
 ```bash
-ssh -i ~/.ssh/synology_nas -p 9922 -L 15432:127.0.0.1:5433 parkbohyun@172.30.1.77
+# NAS_* 는 .env.deploy 에 둔다 (`.env.deploy.example` 복사). 저장소가 공개라서
+# 내부 IP·SSH 포트·계정명은 코드·문서 어디에도 적지 않는다 (보안 검토 R1).
+set -a; . ./.env.deploy; set +a
+ssh -i "${NAS_KEY:-$HOME/.ssh/synology_nas}" -p "$NAS_PORT" \
+    -L 15432:127.0.0.1:5433 "$NAS_USER@$NAS_HOST"
 ```
 
-이 창은 켜 둔 상태로 둔다. NAS 는 사설망(`172.30.1.x`)이므로 **같은 Wi-Fi** 여야 한다.
+이 창은 켜 둔 상태로 둔다. NAS 는 **사설망**에 있으므로 **같은 Wi-Fi** 여야 한다.
 
 ### 2. `.env.local`
 
@@ -549,7 +553,7 @@ ssh … "/volume1/docker/triphub/deploy.sh --rollback" # 수동 롤백
 | 3 | Cloudflare DNS: `trip` **CNAME → `dhub-ds.synology.me`** (프록시 ON) | Cloudflare |
 | 4 | DSM 리버스 프록시: `trip.d-hub.kr:443(HTTPS)` → `localhost:3040(HTTP)` | DSM 제어판 |
 | 5 | 카카오 콘솔: 카카오 로그인 활성화 · 플랫폼 도메인 · Redirect URI 등록 | 카카오 developers |
-| 6 | Task Scheduler 「부팅-업」: `/volume1/docker/triphub/run.sh start` (사용자 `parkbohyun`) | DSM |
+| 6 | Task Scheduler 「부팅-업」: `/volume1/docker/triphub/run.sh start` (사용자 = 배포 계정) | DSM |
 | 7 | Task Scheduler 매일 04:00: `/volume1/docker/triphub/backup_triphub.sh` (사용자 `root`) | DSM |
 
 카카오 콘솔 등록값:
@@ -569,7 +573,7 @@ ssh … "/volume1/docker/triphub/deploy.sh --rollback" # 수동 롤백
 | 증상 | 원인 / 대응 |
 |---|---|
 | `scp` 가 `subsystem request failed` | DSM SSH 에 SFTP 서브시스템이 없다 → **`scp -O`** (레거시 프로토콜) 사용. `deploy.mjs` 는 이미 적용됨 |
-| NAS 에서 `docker` 실행 불가 | `/var/run/docker.sock` 이 `root:root 660`, `parkbohyun` 은 docker 그룹 아님 → 컨테이너 조작은 sudo 필요(1회성) |
+| NAS 에서 `docker` 실행 불가 | `/var/run/docker.sock` 이 `root:root 660`, 배포 계정은 docker 그룹 아님 → 컨테이너 조작은 sudo 필요(1회성) |
 | NAS 에 `npm` 이 없음 | `Node.js_v18` 패키지에 `node`/`npx`/`corepack` 만 있다 → standalone 실행본을 올려야 한다 |
 | Next 16 으로 올리면 안 됨 | NAS node 가 **v18.18.2** 고정(DSM 7.1.1 에 v20 패키지 없음). `next` 는 `~15.5.0` 으로 핀 |
 | Cloudflare 가 로그인 페이지를 캐시 | `next.config.mjs` 가 `private, no-store` 를 붙인다. Cloudflare 캐시 규칙은 `/_next/static/*` 만 허용할 것 |

@@ -20,7 +20,7 @@ import { db } from '@/db';
 import { users } from '@/db/schema';
 import { assertUsablePassword, normalizeEmail } from '@/lib/account-policy';
 import { badRequest, conflict, isUniqueViolation, notFound } from '@/lib/errors';
-import { hashPassword, verifyPassword } from '@/lib/password-hash';
+import { hashPassword, needsRehash, verifyPassword } from '@/lib/password-hash';
 import { invalidateVerifications } from './email-verification';
 import { invalidateResets } from './password-reset';
 
@@ -121,7 +121,29 @@ export async function verifyEmailLogin(
 
   if (!row || !row.passwordHash || !ok) return null;
 
-  await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, row.id));
+  /**
+   * **약한 파라미터로 저장된 해시를 지금 기준으로 다시 저장한다** (보안 검토 R10).
+   *
+   * scrypt 의 `N` 을 2^15 → 2^16 으로 올렸는데, 이미 저장된 해시는 옛 비용 그대로다.
+   * 원문을 모르니 일괄 변환은 불가능하지만 **지금 이 순간에는 원문이 손에 있다** —
+   * 쓰는 계정부터 한 명씩 옮긴다.
+   *
+   * `token_version` 은 올리지 않는다. 비밀번호가 바뀐 게 아니라 **저장 방식만** 바뀐 것이고,
+   * 올리면 로그인했다는 이유로 다른 기기가 전부 끊긴다.
+   *
+   * 실패해도 로그인은 성공이다. 재해시는 부가 작업이고, 여기서 던지면 비밀번호가 맞는데도
+   * 로그인이 실패한다 — 그게 훨씬 나쁘다. 다음 로그인에 다시 시도된다.
+   */
+  const fields: { lastSeenAt: Date; passwordHash?: string } = { lastSeenAt: new Date() };
+  if (needsRehash(row.passwordHash)) {
+    try {
+      fields.passwordHash = await hashPassword(password);
+    } catch {
+      // 무시 — 다음 로그인에 다시 시도한다
+    }
+  }
+
+  await db.update(users).set(fields).where(eq(users.id, row.id));
   return { id: row.id, tokenVersion: row.tokenVersion };
 }
 

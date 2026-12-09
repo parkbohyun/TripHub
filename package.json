@@ -18,9 +18,18 @@
     "db:studio": "drizzle-kit studio",
     "deploy": "node scripts/deploy.mjs"
   },
+  "comment:overrides": [
+    "보안 검토 R-의존성: postcss 는 next 가 끌고 오는 전이 의존이다.",
+    "GHSA-fxqj-rqcc-2cmp 등 sourceMappingURL 경로 탈출 계열이 <=8.5.22 에 걸리는데,",
+    "npm 이 제안하는 해결은 'next 16' 이고 NAS 는 node 18 고정이라 올릴 수 없다.",
+    "postcss 만 패치 버전으로 끌어올린다 — next 의 요구 범위(^8.x) 안이라 호환된다."
+  ],
+  "overrides": {
+    "postcss": "^8.5.23"
+  },
   "dependencies": {
     "@tanstack/react-query": "^5.62.0",
-    "drizzle-orm": "^0.44.0",
+    "drizzle-orm": "^0.45.4",
     "jose": "^6.0.0",
     "next": "~15.5.0",
     "postgres": "^3.4.5",
@@ -39,6 +48,6 @@
     "drizzle-kit": "^0.31.0",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "vitest": "^5.1.2"
   }
 }

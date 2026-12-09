@@ -17,8 +17,8 @@
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes, scrypt } from 'node:crypto';
-import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { appOrigin, nasTarget, sshArgs, sshHost } from './nas-target.mjs';
 
 /**
  * 해시 생성. `src/lib/password-hash.ts` 와 **같은 형식·같은 파라미터**여야 한다.
@@ -28,7 +28,7 @@ import { createInterface } from 'node:readline';
  * 그래서 이 스크립트는 마지막에 **실제 로그인 요청을 보내 확인**한다. 그 검사가
  * 여기 상수와 앱 상수가 맞는지 확인해 주는 유일한 장치다.
  */
-const SCRYPT = { N: 32768, r: 8, p: 1, keyLen: 32 };
+const SCRYPT = { N: 65536, r: 8, p: 1, keyLen: 32 };
 
 function hashPassword(pw) {
   return new Promise((res, rej) => {
@@ -48,19 +48,12 @@ function hashPassword(pw) {
   });
 }
 
-const NAS = {
-  host: process.env.NAS_HOST ?? '172.30.1.77',
-  user: process.env.NAS_USER ?? 'parkbohyun',
-  port: process.env.NAS_PORT ?? '9922',
-  key:
-    process.env.NAS_KEY ??
-    join(process.env.USERPROFILE ?? process.env.HOME ?? '', '.ssh', 'synology_nas'),
-  dir: process.env.NAS_DIR ?? '/volume1/docker/triphub',
-};
-const ORIGIN = process.env.APP_ORIGIN ?? 'https://trip.d-hub.kr';
+// 접속 좌표·서비스 주소는 `.env.deploy`/환경변수에서만 온다 (보안 검토 R1)
+const NAS = nasTarget();
+const ORIGIN = appOrigin();
 
 function ssh(remote) {
-  return execFileSync('ssh', ['-i', NAS.key, '-p', NAS.port, `${NAS.user}@${NAS.host}`, remote], {
+  return execFileSync('ssh', [...sshArgs(NAS), sshHost(NAS), remote], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'],
   }).trim();
