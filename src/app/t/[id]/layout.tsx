@@ -23,7 +23,7 @@ export default async function TripLayout({
   return (
     <>
       {/* 하단 탭바는 여행 내부만 오간다. 목록으로 나가는 길이 여기 있어야 한다. */}
-      <header className="sticky top-0 z-10 border-b border-(--color-line) bg-(--color-card)/95 backdrop-blur">
+      <header className="sticky top-0 z-10 border-b pt-[env(safe-area-inset-top)] border-(--color-line) bg-(--color-card)/95 backdrop-blur">
         <div className="mx-auto flex h-12 max-w-md items-center gap-2 px-3">
           <Link
             href="/"

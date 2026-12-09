@@ -12,7 +12,7 @@ import { ThemeToggle } from './theme';
  */
 export function TopBar({ loggedIn }: { loggedIn: boolean }) {
   return (
-    <header className="sticky top-0 z-10 border-b border-(--color-line) bg-(--color-card)/95 backdrop-blur">
+    <header className="sticky top-0 z-10 border-b pt-[env(safe-area-inset-top)] border-(--color-line) bg-(--color-card)/95 backdrop-blur">
       <div className="mx-auto flex h-12 max-w-md items-center gap-1 px-3">
         <Link href="/" className="flex items-center gap-1.5 rounded-(--radius-chip) px-2 py-1.5">
           {/* 글자색 클래스를 주지 않는다 — 마크는 배포된 앱 아이콘과 같은 고정 3색이다 */}

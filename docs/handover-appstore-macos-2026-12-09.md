@@ -191,6 +191,26 @@ server: { url: 'https://trip.d-hub.kr', cleartext: false },
 > 둘 중 하나를 고르는 문제이고 근거는 [`appstore-release.md`](./appstore-release.md) 3-3 에 있다.
 > **먼저 끈 상태로 빌드해 앱이 뜨는지 보고**, 그다음에 정한다.
 
+#### 2-3 결과 (2026-12-09 · 위 명령과 **달라진 점**)
+
+- [x] **Capacitor 8.6.3** 으로 고정. 최신 9.x 는 **Node 24 이상**을 요구해 CI·맥의 Node 22 와 맞지 않는다.
+      (8.3.8 은 SPM 저장소에 태그가 없어 의존성 해석이 실패했다 — 버전을 올릴 때 `capacitor-swift-pm` 태그부터 본다)
+- [x] **CocoaPods 가 아니라 SPM.** Capacitor 8 의 기본값이다. `ios/App/CapApp-SPM/Package.swift` 는 CLI 가 관리한다
+- [x] **`webDir` 은 `public/` 이 아니라 `native-shell/`.** Capacitor 는 webDir 을 통째로 번들에 넣고
+      `index.html` 이 없으면 멈춘다. 번들에는 서버에 못 닿을 때 띄울 `offline.html` 하나만 들어간다 (`server.errorPath`, 3-5)
+- [x] **`SceneDelegate.swift` 를 추가했다.** Xcode 27 SDK 로 빌드한 앱은 UIScene 생명주기가 없으면
+      **실행 직후 종료된다.** Capacitor 템플릿은 아직 옛 AppDelegate 방식이다. `npx cap add ios` 를 다시 하면 이 파일과
+      Info.plist 의 `UIApplicationSceneManifest` 가 날아간다 — **`ios/` 를 커밋하는 이유**
+- [x] Xcode 설정: 최소 **iOS 16** · **iPhone 전용** · Team `55XZ2BF4K4` · 자동 서명 · **세로 전용**
+- [x] Info.plist: `ITSAppUsesNonExemptEncryption = NO` · 기본 언어 `ko` · `armv7` → `arm64`
+- [x] 웹: 상단 헤더 두 곳에 `env(safe-area-inset-top)` 여백을 넣었다. `contentInset: 'never'` 라서 안전영역은 웹이 처리한다.
+      **배포 전에는 앱에서 상단 바가 상태바 밑으로 들어간다** (시뮬레이터에서 확인함)
+- [x] 시뮬레이터(iPhone 18 Pro)에서 `trip.d-hub.kr` 이 로드되는 것을 확인했다
+- ⚠ **카카오 로그인은 아직 안 된다고 본다.** `server.url` 을 쓰면 다른 호스트(`kauth.kakao.com`)로 가는 이동은
+  **외부 사파리로 열린다** (Capacitor 기본 동작). 로그인이 사파리에서 끝나고 앱으로 돌아오지 않는다.
+  3-3 결정(App-Bound Domains · `ASWebAuthenticationSession`)과 함께 푼다
+- ⬜ 앱 아이콘은 아직 Capacitor 기본 아이콘이다 (`scripts/gen-icons.mjs` 로 1024 를 뽑아 교체)
+
 ### 2-4. 처음 빌드해서 띄워 본다 (서명 없이)
 
 ```bash

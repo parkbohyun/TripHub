@@ -1,0 +1,73 @@
+<!doctype html>
+<!--
+  iOS 앱 번들에 들어가는 오프라인 화면 (capacitor.config.ts 의 server.errorPath).
+
+  운영 서버에 닿지 못할 때(비행기 모드 · 서버 다운) 빈 화면 대신 이것이 뜬다.
+  **번들 안의 파일이라 서버의 CSS·폰트를 쓸 수 없다** — 색은 globals.css 토큰 값을 그대로
+  옮겨 적었다. 토큰이 바뀌면 여기도 고친다. 문구는 src/app/offline/page.tsx 와 맞춘다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>오프라인 — TripHub</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --surface: oklch(0.96 0.004 250);
+    --ink: oklch(0.22 0.02 250);
+    --ink-soft: oklch(0.52 0.015 250);
+    --muted: oklch(0.945 0.005 250);
+    --brand: oklch(0.52 0.16 240);
+    --on-brand: oklch(1 0 0);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface: oklch(0.18 0.012 255);
+      --ink: oklch(0.95 0.005 250);
+      --ink-soft: oklch(0.72 0.014 250);
+      --muted: oklch(0.32 0.014 255);
+      --brand: oklch(0.74 0.13 240);
+      --on-brand: oklch(0.18 0.03 250);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--surface);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+    word-break: keep-all;
+    -webkit-tap-highlight-color: transparent;
+  }
+  main {
+    max-width: 28rem; min-height: 100%; margin: 0 auto;
+    display: flex; flex-direction: column; justify-content: center; gap: 24px;
+    padding: calc(64px + env(safe-area-inset-top)) 24px calc(64px + env(safe-area-inset-bottom));
+    text-align: center;
+  }
+  svg { align-self: center; color: var(--ink-soft); opacity: .6; }
+  h1 { margin: 0 0 8px; font-size: 1.25rem; line-height: 1.3; }
+  p { margin: 0; font-size: .9375rem; line-height: 1.55; color: var(--ink-soft); }
+  .note { background: var(--muted); border-radius: 12px; padding: 12px 16px; font-size: .8125rem; }
+  button {
+    border: 0; border-radius: 16px; padding: 16px 20px; font: inherit; font-weight: 600;
+    font-size: .9375rem; background: var(--brand); color: var(--on-brand);
+  }
+</style>
+</head>
+<body>
+<main>
+  <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5.2-2.8M19 13a10 10 0 0 0-2.1-1.6M2 9.5a15 15 0 0 1 4.4-2.9M22 9.5A15 15 0 0 0 11 5.5M12 20h.01"/>
+  </svg>
+  <div>
+    <h1>연결이 끊겼습니다</h1>
+    <p>TripHub 서버에 연결하지 못했습니다.<br>인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>
+  </div>
+  <p class="note">여행 일정과 정산은 여러 사람이 함께 고치는 내용이라 서버에 연결돼야 볼 수 있습니다.</p>
+  <!-- 이 파일은 번들(capacitor://localhost)에서 열린다 — 상대 경로 "/" 는 서버가 아니다 -->
+  <button type="button" onclick="location.replace('https://trip.d-hub.kr/')">다시 시도</button>
+</main>
+</body>
+</html>
