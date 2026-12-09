@@ -5,6 +5,7 @@ import { badRequest, forbidden, notFound } from '@/lib/errors';
 import { canEditOwn, type TripContext } from '../auth';
 import { notifyTrip } from '../push';
 import { audit, diffOf } from './audit';
+import { type ItemBookingInput, syncItemBooking } from './bookings';
 import { assertUndoable } from './undo';
 
 /**
@@ -99,6 +100,14 @@ export interface ItemInput {
   /** 재배열: 이 두 항목 사이로 옮긴다 */
   afterSortKey?: number | null;
   beforeSortKey?: number | null;
+  /**
+   * 이 일정의 **예약 정보** (0022). `bookings` 에 행 하나로 저장되고 예약 탭에서도 보인다.
+   *
+   *  - 객체 → 예약을 만들거나 고친다
+   *  - `null` → 이 일정의 예약을 지운다 (사용자가 예약 칸을 껐다)
+   *  - `undefined` → 건드리지 않는다 (순서만 바꾸는 PATCH 가 예약을 지우면 안 된다)
+   */
+  booking?: ItemBookingInput | null;
 }
 
 export async function createItem(ctx: TripContext, input: ItemInput): Promise<ItemRow> {
@@ -131,13 +140,21 @@ export async function createItem(ctx: TripContext, input: ItemInput): Promise<It
 
   if (!row) throw new Error('일정 생성 실패');
 
+  /**
+   * 예약 정보가 함께 왔으면 예약 1건을 만들어 묶는다 (0022). 알림은 아래 `일정이
+   * 추가됐어요` 하나로 끝낸다 — 한 번 누른 저장이다.
+   */
+  if (input.booking) {
+    await syncItemBooking(ctx, { id: row.id, title: row.title }, input.booking);
+  }
+
   await audit({
     tripId: ctx.tripId,
     actor: ctx.userId,
     action: 'item.create',
     targetType: 'item',
     targetId: row.id,
-    diff: { title: input.title, dayDate },
+    diff: { title: input.title, dayDate, booking: input.booking?.kind ?? null },
   });
 
   notifyTrip({
@@ -197,6 +214,31 @@ export async function updateItem(
 
   if (!row) throw notFound('일정을 찾을 수 없습니다');
 
+  /**
+   * 예약 정보 (0022). `undefined` 면 건드리지 않는다 — `▲▼` 로 순서만 바꾸는 PATCH 도
+   * 이 함수를 지나므로, 안 보낸 것을 "지워라" 로 읽으면 **순서를 한 칸 올리는 것이
+   * 숙소 예약을 지운다.**
+   *
+   * 이름은 제목이 **실제로 바뀐 요청에서만** 따라간다 (`syncItemBooking` 주석).
+   */
+  if (patch.booking !== undefined) {
+    const renamed = patch.title !== undefined && patch.title !== before.title;
+    await syncItemBooking(
+      ctx,
+      { id: itemId, title: row.title },
+      patch.booking,
+      renamed ? { renameTo: row.title } : {},
+    );
+  }
+
+  /*
+    `booking` 은 **일정의 diff 에서 뺀다** (0022). 예약 변경은 `syncItemBooking` 이
+    `booking.create`·`booking.update`·`booking.delete` 로 이미 남긴다. 여기 또 넣으면
+    같은 사건이 두 줄이 되고, 일정 쪽 줄은 `from: undefined → to: {객체}` 라서
+    무엇이 바뀐 것인지 읽히지도 않는다.
+  */
+  const { booking: _booking, ...itemPatch } = patch;
+
   await audit({
     tripId: ctx.tripId,
     actor: ctx.userId,
@@ -204,7 +246,7 @@ export async function updateItem(
     targetType: 'item',
     targetId: itemId,
     diff: diffOf(before as unknown as Record<string, unknown>, {
-      ...patch,
+      ...itemPatch,
       ...(sortKey !== undefined ? { sortKey } : {}),
     }),
   });

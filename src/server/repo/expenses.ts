@@ -17,7 +17,7 @@ import {
   resolvePayers,
   type SplitMethod,
 } from '@/lib/settlement';
-import { canEditOwn, type TripContext } from '../auth';
+import { type TripContext } from '../auth';
 import { notifyTrip } from '../push';
 import { audit, diffOf } from './audit';
 import { assertUndoable } from './undo';
@@ -390,6 +390,35 @@ export async function createExpense(
 }
 
 /**
+ * **지출은 편집 권한이 있으면 남이 적은 것도 손댈 수 있다.**
+ *
+ * ## 왜 `canEditOwn`(만든 사람 또는 총무) 이 아닌가
+ *
+ * `updateExpense` 는 처음부터 편집자에게 전부 열려 있었다 — 금액·결제자·분담을
+ * 고치는 것은 허용인데 **지우는 것만** 막혀 있었다. 그 조합은 말이 안 된다:
+ * 편집자는 남이 적은 지출의 금액과 제목을 바꿔 **사실상 다른 지출로 덮어쓸 수**
+ * 있었는데, 정작 올바른 방법(삭제 — 되돌릴 수 있고 이력이 남는다)은 막혀 있었다.
+ *
+ * 그리고 영수증을 모아 정리하는 사람이 총무 한 명이 아닌 모임이 많다. 잘못 올라온
+ * 지출을 치우려면 올린 사람이 앱을 열 때까지 기다려야 했다.
+ *
+ * ## 열어도 되는 근거
+ *
+ * 삭제는 soft delete 이고 `restoreExpense` 로 되돌릴 수 있다. 누가 지웠는지
+ * 감사 로그(`expense.delete`)에 남고, 여행 전체에 알림도 간다. 되돌릴 수 없거나
+ * 조용히 사라지는 삭제라면 이 권한을 열지 않았다.
+ *
+ * **보기 권한(viewer)은 그대로 막는다.** 자기가 적은 것은 예외로 둔다 — 편집자였다가
+ * 보기로 내려간 사람의 기록이 본인 손을 떠나 버리면 그게 더 이상하다.
+ *
+ * 예약·일정·준비물은 `canEditOwn` 을 그대로 쓴다. 그쪽은 "내가 추가한 것" 이라는
+ * 규칙이 맞는 자리다 — 지출만 **장부**라서 다르다 (남의 줄을 치워야 합이 맞는다).
+ */
+function canEditExpense(ctx: TripContext, createdBy: string): boolean {
+  return ctx.role !== 'viewer' || ctx.userId === createdBy;
+}
+
+/**
  * 수정. 금액·분담이 바뀌면 분담 행을 전부 교체한다.
  * 부분 갱신이 아니라 교체인 이유: 합계 불변식을 중간 상태로 깨뜨리지 않기 위해서다.
  */
@@ -405,9 +434,8 @@ export async function updateExpense(
     .limit(1);
 
   if (!before || before.deletedAt) throw notFound('지출을 찾을 수 없습니다');
-  if (!canEditOwn(ctx, before.createdBy) && ctx.role === 'viewer') {
-    throw forbidden('보기 권한만 있습니다');
-  }
+  // 규칙은 `canEditExpense` 주석 — 수정·삭제·되돌리기가 **같은 규칙**을 쓴다
+  if (!canEditExpense(ctx, before.createdBy)) throw forbidden('보기 권한만 있습니다');
 
   const trip = await getTripCurrency(ctx.tripId);
   const currency = (patch.currency ?? before.currency).toUpperCase();
@@ -575,9 +603,7 @@ export async function deleteExpense(ctx: TripContext, expenseId: string): Promis
     .limit(1);
 
   if (!before || before.deletedAt) throw notFound('지출을 찾을 수 없습니다');
-  if (!canEditOwn(ctx, before.createdBy)) {
-    throw forbidden('내가 입력한 지출만 삭제할 수 있습니다');
-  }
+  if (!canEditExpense(ctx, before.createdBy)) throw forbidden('보기 권한만 있습니다');
 
   // soft delete — 분담 행은 남긴다. 트리거는 삭제된 지출을 검증 대상에서 뺀다.
   await db
@@ -627,9 +653,12 @@ export async function restoreExpense(ctx: TripContext, expenseId: string): Promi
     .limit(1);
 
   if (!before) throw notFound('지출을 찾을 수 없습니다');
-  if (!canEditOwn(ctx, before.createdBy)) {
-    throw forbidden('내가 입력한 지출만 되돌릴 수 있습니다');
-  }
+  /**
+   * **삭제와 같은 규칙이다.** 한쪽만 넓히면 "편집자가 남의 지출을 지울 수는 있는데
+   * 되돌릴 수는 없다" 가 되어, 실수로 지운 순간 올린 사람을 기다려야 한다 —
+   * 스낵바 되돌리기가 4초 안에 꺼지는 것을 생각하면 그게 가장 나쁜 조합이다.
+   */
+  if (!canEditExpense(ctx, before.createdBy)) throw forbidden('보기 권한만 있습니다');
   assertUndoable(before.deletedAt, '삭제된 지출');
 
   await db

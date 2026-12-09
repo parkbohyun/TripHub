@@ -125,6 +125,26 @@ export const itineraryItemSchema = z.object({
   /** 재배열: 이 두 항목 사이로 옮긴다 */
   afterSortKey: z.number().nullable().optional(),
   beforeSortKey: z.number().nullable().optional(),
+  /**
+   * 이 일정의 예약 정보 (0022) — `bookings` 에 저장되고 예약 탭에도 나온다.
+   *
+   * `null` 과 **생략**을 구분해야 한다: `null` 은 "예약 칸을 껐다"(지운다),
+   * 생략은 "건드리지 말라" 다. `▲▼` 순서 변경 PATCH 가 생략으로 오므로,
+   * 둘을 같게 다루면 순서 한 칸이 숙소 예약을 지운다 (`updateItem` 주석).
+   *
+   * 금액·결제자는 **여기 없다.** 그쪽은 분담까지 걸려 있어서 예약 탭에서 다룬다.
+   */
+  booking: z
+    .object({
+      kind: z.enum(['stay', 'flight', 'train', 'bus', 'car', 'ticket', 'etc']),
+      checkIn: z.string().datetime().nullable().optional(),
+      checkOut: z.string().datetime().nullable().optional(),
+      address: z.string().trim().max(200).nullable().optional(),
+      confirmNo: z.string().trim().max(80).nullable().optional(),
+      url: z.string().url('링크 형식이 올바르지 않습니다').max(2000).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 const expenseBase = z.object({
@@ -438,6 +458,13 @@ export const bookingSchema = z.object({
 });
 
 export const bookingPatchSchema = bookingSchema.partial();
+
+/*
+  `itemId` 는 **스키마에 두지 않는다** (0022). 일정 ↔ 예약 연결은 일정 저장
+  (`itineraryItemSchema.booking`)으로만 만들어진다. 예약 탭의 요청으로 임의의 일정에
+  붙일 수 있게 하면, 한 일정에 예약 하나라는 규칙(`bookings_item_uniq`)을 사용자가
+  이해할 수 없는 위치에서 깨뜨리게 된다.
+*/
 
 export const linkSchema = z.object({
   url: z.string().url('링크 형식이 올바르지 않습니다').max(2000),

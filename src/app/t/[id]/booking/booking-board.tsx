@@ -1,10 +1,20 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
-import { Icon, type IconName } from '@/components/icons';
+import { Icon } from '@/components/icons';
 import { useUndoableDelete } from '@/components/snackbar';
-import { Button, Card, formatMinor, INPUT_CLASS, SectionTitle } from '@/components/ui';
+import {
+  BOOKING_KIND_MAP,
+  BOOKING_KINDS,
+  Button,
+  Card,
+  formatMinor,
+  INPUT_CLASS,
+  SectionTitle,
+} from '@/components/ui';
+import { fmtDateTime, toLocalDateTimeInput } from '@/lib/dates';
 import { Sheet } from '../plan/plan-board';
 import { ShareButton } from '../share-button';
 
@@ -22,6 +32,13 @@ interface Booking {
   payerUserId: string | null;
   expenseId: string | null;
   memo: string | null;
+  /**
+   * 일정 화면에서 적은 예약이면 그 일정 (0022).
+   *
+   * 보여주는 이유: 여기서 지우면 **그 일정의 예약 칸도 비워진다.** 어디서 온
+   * 예약인지 모르면 "일정에 적었는데 왜 없어졌지" 가 된다.
+   */
+  itemId: string | null;
   createdBy: string;
 }
 
@@ -38,17 +55,20 @@ interface Member {
   displayName: string;
 }
 
-const KINDS = [
-  { value: 'stay', label: '숙소', icon: 'bed' },
-  { value: 'flight', label: '항공', icon: 'plane' },
-  { value: 'train', label: '기차', icon: 'train' },
-  { value: 'bus', label: '버스', icon: 'bus' },
-  { value: 'car', label: '렌터카', icon: 'car' },
-  { value: 'ticket', label: '티켓', icon: 'ticket' },
-  { value: 'etc', label: '기타', icon: 'dot' },
-] as const satisfies readonly { value: string; label: string; icon: IconName }[];
+/**
+ * 모임통장 (0019) — **사람이 아니다.** `userId` 는 통장의 장부상 계정이고,
+ * 결제자 자리에 들어갈 수 있다. 예약비를 통장에서 낸 경우가 실제로 흔한데
+ * (숙소·항공을 회비로 먼저 결제) 전에는 고를 수 없어서 결제자를 비워두거나
+ * 담당자 개인 이름으로 적어야 했다 — 후자는 그 사람 개인 잔액을 틀어뜨린다.
+ */
+interface PotOption {
+  userId: string;
+  label: string;
+}
 
-const KIND_MAP = Object.fromEntries(KINDS.map((k) => [k.value, k]));
+/** 종류 목록은 일정 화면과 **공유한다** (`BOOKING_KINDS` 주석 — 0022) */
+const KINDS = BOOKING_KINDS;
+const KIND_MAP = BOOKING_KIND_MAP;
 
 export function BookingBoard({
   tripId,
@@ -56,6 +76,7 @@ export function BookingBoard({
   bookings,
   links,
   members,
+  pot,
   canEdit,
   isOwner,
   myUserId,
@@ -65,6 +86,8 @@ export function BookingBoard({
   bookings: Booking[];
   links: LinkRow[];
   members: Member[];
+  /** 등록돼 있으면 결제자로 고를 수 있다 (0022) */
+  pot: PotOption | null;
   canEdit: boolean;
   isOwner: boolean;
   myUserId: string;
@@ -77,10 +100,12 @@ export function BookingBoard({
   const [linkUrl, setLinkUrl] = useState('');
   const [linkTitle, setLinkTitle] = useState('');
 
-  const nameOf = useMemo(
-    () => new Map(members.map((m) => [m.userId, m.displayName])),
-    [members],
-  );
+  /** **통장도 넣는다** — 결제자가 통장이면 `?` 로 보이던 자리다 (0022) */
+  const nameOf = useMemo(() => {
+    const map = new Map(members.map((m) => [m.userId, m.displayName]));
+    if (pot) map.set(pot.userId, pot.label);
+    return map;
+  }, [members, pot]);
 
   async function call(key: string, url: string, method: string, body?: unknown) {
     setBusy(key);
@@ -194,7 +219,16 @@ export function BookingBoard({
                     </p>
                   )}
 
-                  <div className="flex flex-wrap gap-1.5 border-t border-(--color-line) pt-2">
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-(--color-line) pt-2">
+                    {/* 일정에서 온 예약이라는 표시 — 지우면 그 일정의 예약 칸도 비워진다 (0022) */}
+                    {b.itemId && (
+                      <Link
+                        href={`/t/${tripId}/plan`}
+                        className="flex items-center gap-1 rounded-(--radius-chip) bg-(--color-brand-soft) px-2.5 py-1.5 text-caption text-(--color-brand-ink)"
+                      >
+                        <Icon name="calendar" size={14} /> 일정에 있음
+                      </Link>
+                    )}
                     {b.url && (
                       <a
                         href={b.url}
@@ -356,6 +390,7 @@ export function BookingBoard({
           tripId={tripId}
           baseCurrency={baseCurrency}
           members={members}
+          pot={pot}
           myUserId={myUserId}
           booking={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
@@ -373,6 +408,7 @@ function BookingSheet({
   tripId,
   baseCurrency,
   members,
+  pot,
   myUserId,
   booking,
   onClose,
@@ -381,6 +417,7 @@ function BookingSheet({
   tripId: string;
   baseCurrency: string;
   members: Member[];
+  pot: PotOption | null;
   myUserId: string;
   booking: Booking | null;
   onClose: () => void;
@@ -389,8 +426,8 @@ function BookingSheet({
   const [form, setForm] = useState({
     kind: booking?.kind ?? 'stay',
     name: booking?.name ?? '',
-    checkIn: toLocalInput(booking?.checkIn ?? null),
-    checkOut: toLocalInput(booking?.checkOut ?? null),
+    checkIn: toLocalDateTimeInput(booking?.checkIn),
+    checkOut: toLocalDateTimeInput(booking?.checkOut),
     address: booking?.address ?? '',
     confirmNo: booking?.confirmNo ?? '',
     url: booking?.url ?? '',
@@ -551,7 +588,40 @@ function BookingSheet({
                 {m.userId === myUserId ? ' (나)' : ''}
               </Button>
             ))}
+            {/*
+              **모임통장도 고를 수 있다** (0022). 숙소·항공을 회비로 먼저 결제하는 일이
+              흔한데, 전에는 통장이 목록에 없어서 결제자를 비워두거나(그러면 지출로
+              올릴 수 없다) 담당자 개인 이름으로 적어야 했다 — 후자는 그 사람의 개인
+              잔액을 그 금액만큼 틀어뜨린다.
+
+              사람 칩과 **같은 자리**에 둔다. 지출 입력 화면은 통장을 별도 토글로
+              분리했는데(그쪽은 여러 명 분할 결제가 있어서 모드가 갈린다), 여기는
+              결제자가 한 명뿐이라 한 줄에 같이 두는 것이 읽기 쉽다.
+            */}
+            {pot && (
+              <Button
+                variant={form.payerUserId === pot.userId ? 'primary' : 'tonal'}
+                size="sm"
+                selected={form.payerUserId === pot.userId}
+                onClick={() =>
+                  set('payerUserId', form.payerUserId === pot.userId ? '' : pot.userId)
+                }
+                className="text-meta"
+              >
+                <Icon name="bank" size={16} /> {pot.label}
+              </Button>
+            )}
           </div>
+          {/*
+            통장을 고른 경우에만 적는다 — 지출로 올렸을 때 누구의 잔액에도 섞이지
+            않는다는 사실이 이 선택의 요점이다 (`promoteBooking` 주석).
+          */}
+          {pot && form.payerUserId === pot.userId && (
+            <p className="pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
+              지출로 올리면 <strong>{pot.label}</strong> 자금에서 나간 것으로 기록됩니다.
+              누구의 개인 잔액에도 들어가지 않습니다.
+            </p>
+          )}
         </div>
 
         <textarea
@@ -581,20 +651,6 @@ function BookingSheet({
 }
 
 const inputClass = INPUT_CLASS;
-
-function fmtDateTime(iso: string): string {
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-/** datetime-local 입력값은 로컬 시각 문자열이어야 한다 (ISO 를 그대로 넣으면 비어 보인다) */
-function toLocalInput(iso: string | null): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 
 function hostOf(url: string): string {
   try {

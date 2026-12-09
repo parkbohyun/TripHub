@@ -474,6 +474,18 @@ export const bookings = pgTable('bookings', {
   expenseId: uuid('expense_id').references(() => expenses.id),
   filePath: text('file_path'),
   memo: text('memo'),
+  /**
+   * 이 예약을 적은 **일정 항목** (0022). 손으로 예약 탭에서 적은 것은 `null`.
+   *
+   * 일정 추가 화면에서 예약 정보를 적으면 `bookings` 에 행을 만들고 이 칸으로 묶는다.
+   * 예약 정보를 `itinerary_items` 에 복사하지 않는 이유는 마이그레이션 `0022` 주석에
+   * 적어 두었다 — 요점은 숙소 배너(`lib/stay-days.ts`)와 지출 승격이 `bookings` 를
+   * 읽으므로, 저장 위치가 둘로 갈리면 일정에 적은 숙소가 그 둘에서 사라진다는 것이다.
+   *
+   * 일정이 지워져도 예약은 남는다 (`ON DELETE SET NULL`). 부분 유니크 인덱스
+   * `bookings_item_uniq` 가 "한 일정에 살아있는 예약 하나" 를 DB 에서 보장한다.
+   */
+  itemId: uuid('item_id').references(() => itineraryItems.id, { onDelete: 'set null' }),
   createdBy: uuid('created_by')
     .notNull()
     .references(() => users.id),

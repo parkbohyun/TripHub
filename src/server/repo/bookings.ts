@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { db } from '@/db';
-import { bookings, links } from '@/db/schema';
+import { bookings, links, tripPots } from '@/db/schema';
 import { badRequest, conflict, forbidden, notFound, requireChanges } from '@/lib/errors';
 import { canEditOwn, type TripContext } from '../auth';
 import { notifyTrip } from '../push';
@@ -40,34 +40,41 @@ export interface BookingRow {
   payerUserId: string | null;
   expenseId: string | null;
   memo: string | null;
+  /** 이 예약을 적은 일정 항목 (0022). 예약 탭에서 직접 적었으면 `null` */
+  itemId: string | null;
   createdBy: string;
 }
 
+const BOOKING_COLUMNS = {
+  id: bookings.id,
+  kind: bookings.kind,
+  name: bookings.name,
+  checkIn: bookings.checkIn,
+  checkOut: bookings.checkOut,
+  address: bookings.address,
+  confirmNo: bookings.confirmNo,
+  url: bookings.url,
+  amount: bookings.amount,
+  currency: bookings.currency,
+  payerUserId: bookings.payerUserId,
+  expenseId: bookings.expenseId,
+  memo: bookings.memo,
+  itemId: bookings.itemId,
+  createdBy: bookings.createdBy,
+} as const;
+
 export async function listBookings(ctx: TripContext): Promise<BookingRow[]> {
   return db
-    .select({
-      id: bookings.id,
-      kind: bookings.kind,
-      name: bookings.name,
-      checkIn: bookings.checkIn,
-      checkOut: bookings.checkOut,
-      address: bookings.address,
-      confirmNo: bookings.confirmNo,
-      url: bookings.url,
-      amount: bookings.amount,
-      currency: bookings.currency,
-      payerUserId: bookings.payerUserId,
-      expenseId: bookings.expenseId,
-      memo: bookings.memo,
-      createdBy: bookings.createdBy,
-    })
+    .select(BOOKING_COLUMNS)
     .from(bookings)
     .where(and(eq(bookings.tripId, ctx.tripId), isNull(bookings.deletedAt)))
     .orderBy(asc(bookings.checkIn), asc(bookings.name));
 }
 
+export type BookingKind = 'stay' | 'flight' | 'train' | 'bus' | 'car' | 'ticket' | 'etc';
+
 export interface BookingInput {
-  kind: 'stay' | 'flight' | 'train' | 'bus' | 'car' | 'ticket' | 'etc';
+  kind: BookingKind;
   name: string;
   checkIn?: string | null;
   checkOut?: string | null;
@@ -78,11 +85,19 @@ export interface BookingInput {
   currency?: string | null;
   payerUserId?: string | null;
   memo?: string | null;
+  /** 일정 항목에서 적은 예약이면 그 항목 (0022) */
+  itemId?: string | null;
 }
 
 export async function createBooking(
   ctx: TripContext,
   input: BookingInput,
+  /**
+   * 알림을 보낼지. 일정 항목에서 만든 예약은 **보내지 않는다** (0022) — 그 저장은
+   * 이미 `일정이 등록됐어요` 를 보냈고, 한 번 누른 저장에 알림이 두 개 오면
+   * 받는 사람은 두 가지 일이 일어난 줄로 읽는다.
+   */
+  options: { notify?: boolean } = {},
 ): Promise<BookingRow> {
   const [row] = await db
     .insert(bookings)
@@ -99,6 +114,7 @@ export async function createBooking(
       currency: input.currency?.toUpperCase() ?? null,
       payerUserId: input.payerUserId ?? null,
       memo: input.memo ?? null,
+      itemId: input.itemId ?? null,
       createdBy: ctx.userId,
     })
     .returning();
@@ -114,13 +130,15 @@ export async function createBooking(
     diff: { kind: input.kind, name: input.name },
   });
 
-  notifyTrip({
-    tripId: ctx.tripId,
-    category: 'booking',
-    actorId: ctx.userId,
-    title: '예약이 등록됐어요',
-    body: [KIND_TEXT[input.kind], input.name].filter(Boolean).join(' · '),
-  });
+  if (options.notify !== false) {
+    notifyTrip({
+      tripId: ctx.tripId,
+      category: 'booking',
+      actorId: ctx.userId,
+      title: '예약이 등록됐어요',
+      body: [KIND_TEXT[input.kind], input.name].filter(Boolean).join(' · '),
+    });
+  }
 
   return row as BookingRow;
 }
@@ -156,6 +174,7 @@ export async function updateBooking(
         : {}),
       ...(patch.payerUserId !== undefined ? { payerUserId: patch.payerUserId } : {}),
       ...(patch.memo !== undefined ? { memo: patch.memo } : {}),
+      ...(patch.itemId !== undefined ? { itemId: patch.itemId } : {}),
   });
 
   const [row] = await db
@@ -189,6 +208,22 @@ export async function deleteBooking(ctx: TripContext, bookingId: string): Promis
     throw forbidden('내가 추가한 예약만 삭제할 수 있습니다');
   }
 
+  await softDeleteBooking(ctx, bookingId, before.name);
+}
+
+/**
+ * 실제 삭제. **작성자 확인을 하지 않는다** — 부르는 쪽이 이미 했다.
+ *
+ * `deleteBooking` 은 "내가 추가한 예약만" 이지만, 일정 항목에 묶인 예약
+ * (`syncItemBooking`)은 **그 일정의 권한을 따른다** (0022): 일정 수정은 편집자
+ * 전원에게 열려 있는데, 예약 칸을 끄는 것만 작성자 확인에 걸리면 남의 일정을
+ * 고치다 중간에 403 으로 멈춘다 — 그 예약은 독립된 기록이 아니라 그 일정의 칸이다.
+ */
+async function softDeleteBooking(
+  ctx: TripContext,
+  bookingId: string,
+  name: string,
+): Promise<void> {
   // 승격된 지출은 건드리지 않는다 — 예약 메모를 지웠다고 정산이 바뀌면 안 된다.
   await db.update(bookings).set({ deletedAt: new Date() }).where(eq(bookings.id, bookingId));
 
@@ -198,7 +233,7 @@ export async function deleteBooking(ctx: TripContext, bookingId: string): Promis
     action: 'booking.delete',
     targetType: 'booking',
     targetId: bookingId,
-    diff: { name: before.name },
+    diff: { name },
   });
 }
 
@@ -238,6 +273,90 @@ export async function restoreBooking(ctx: TripContext, bookingId: string): Promi
   return row as BookingRow;
 }
 
+/* ────────────────────────── 일정 항목의 예약 (0022) ────────────────────────── */
+
+/**
+ * 일정 추가 화면에서 적는 예약 칸. 금액·결제자는 **여기 없다** — 그쪽은 분담까지
+ * 걸려 있어서 예약 탭(또는 지출 입력)에서 다룬다. 일정에서 필요한 것은 현장에서
+ * 찾는 정보(체크인 시각·예약번호·주소·예약 페이지)다.
+ */
+export interface ItemBookingInput {
+  kind: BookingKind;
+  checkIn?: string | null;
+  checkOut?: string | null;
+  address?: string | null;
+  confirmNo?: string | null;
+  url?: string | null;
+}
+
+/** 일정 항목에 묶인 살아있는 예약 (없으면 null) */
+export async function itemBooking(
+  tripId: string,
+  itemId: string,
+): Promise<BookingRow | null> {
+  const [row] = await db
+    .select(BOOKING_COLUMNS)
+    .from(bookings)
+    .where(
+      and(eq(bookings.tripId, tripId), eq(bookings.itemId, itemId), isNull(bookings.deletedAt)),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * 일정 항목의 예약 정보를 맞춘다 (0022).
+ *
+ * `input === null` 이면 그 일정에 묶인 예약을 **지운다**(soft delete) — 사용자가
+ * 예약 칸을 껐다는 뜻이다. 승격된 지출은 그대로 남긴다 (`deleteBooking` 과 같은 판단:
+ * 예약 메모를 지웠다고 정산이 바뀌면 안 된다).
+ *
+ * **이름은 일정 제목을 따른다.** 사용자가 제목을 한 번 적었으니 또 묻지 않는다.
+ * 다만 **제목이 실제로 바뀐 요청에서만** 덮어쓴다 (`renameTo`) — 매번 덮어쓰면
+ * 예약 탭에서 고쳐 둔 이름이 일정의 시각만 고치는 저장에 조용히 되돌아간다.
+ */
+export async function syncItemBooking(
+  ctx: TripContext,
+  item: { id: string; title: string },
+  input: ItemBookingInput | null,
+  options: { renameTo?: string } = {},
+): Promise<void> {
+  const existing = await itemBooking(ctx.tripId, item.id);
+
+  if (input === null) {
+    if (existing) await softDeleteBooking(ctx, existing.id, existing.name);
+    return;
+  }
+
+  if (existing) {
+    await updateBooking(ctx, existing.id, {
+      kind: input.kind,
+      checkIn: input.checkIn ?? null,
+      checkOut: input.checkOut ?? null,
+      address: input.address ?? null,
+      confirmNo: input.confirmNo ?? null,
+      url: input.url ?? null,
+      ...(options.renameTo !== undefined ? { name: options.renameTo } : {}),
+    });
+    return;
+  }
+
+  await createBooking(
+    ctx,
+    {
+      kind: input.kind,
+      name: item.title,
+      checkIn: input.checkIn ?? null,
+      checkOut: input.checkOut ?? null,
+      address: input.address ?? null,
+      confirmNo: input.confirmNo ?? null,
+      url: input.url ?? null,
+      itemId: item.id,
+    },
+    { notify: false },
+  );
+}
+
 /**
  * 예약 → 지출 승격. 분담은 현재 참여 중인 멤버 전원 균등이 기본이다
  * (지출 화면에서 나중에 조정할 수 있다).
@@ -260,13 +379,29 @@ export async function promoteBooking(
   /** 통장은 분담하지 않는다 (0019) — `activeMemberIds` 가 사람만 돌려준다 */
   const members = await activeMemberIds(ctx.tripId);
 
+  /**
+   * **통장이 결제한 예약은 통장 지출로 올린다** (0019 · 0022).
+   *
+   * `payer_user_id` 에 통장의 장부상 계정이 들어 있으면 그 값을 그대로
+   * `createExpense` 에 넘겨서는 안 된다 — DB 트리거(`trg_expense_payers_pot`)가
+   * "통장이 결제자인 지출은 `paid_from_pot = true`" 를 강제하므로 저장이 거부되고,
+   * 사용자에게는 이유를 알 수 없는 500 으로 보인다. `paidFromPot` 을 켜면
+   * `createExpense` 가 결제자를 통장 계정으로 직접 정한다.
+   */
+  const [pot] = await db
+    .select({ ledgerUserId: tripPots.ledgerUserId })
+    .from(tripPots)
+    .where(eq(tripPots.tripId, ctx.tripId))
+    .limit(1);
+  const fromPot = pot !== undefined && booking.payerUserId === pot.ledgerUserId;
+
   const created = await createExpense(ctx, {
     title: booking.name,
     amount: booking.amount,
     currency: booking.currency ?? undefined,
     category: booking.kind === 'stay' ? 'stay' : booking.kind === 'ticket' ? 'ticket' : 'move',
     occurredAt: (booking.checkIn ?? new Date()).toISOString(),
-    payerUserId: booking.payerUserId,
+    ...(fromPot ? { paidFromPot: true } : { payerUserId: booking.payerUserId }),
     splitMethod: 'equal',
     participants: members.map((userId) => ({ userId })),
     memo: booking.confirmNo ? `예약번호 ${booking.confirmNo}` : null,

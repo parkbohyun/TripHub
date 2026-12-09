@@ -1,10 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { Icon } from '@/components/icons';
 import { useUndoableDelete } from '@/components/snackbar';
 import {
+  BOOKING_KIND_MAP,
   Button,
   CATEGORY_ICON,
   CATEGORY_LABEL,
@@ -13,6 +15,7 @@ import {
   INPUT_CLASS,
   Money,
 } from '@/components/ui';
+import { fmtDateTime } from '@/lib/dates';
 import { enqueue, newRequestId } from '@/lib/offline-queue';
 import { isEvenPayment, splitPaymentEvenly } from '@/lib/settlement';
 import { Sheet } from '../plan/plan-board';
@@ -21,6 +24,18 @@ interface Member {
   userId: string;
   displayName: string;
   left: boolean;
+}
+
+/** 지출 상세에 함께 보여주는 예약 정보 (0022) — 금액·결제자는 지출 쪽이 이미 말한다 */
+interface ExpenseBooking {
+  kind: string;
+  name: string;
+  checkIn: string | null;
+  checkOut: string | null;
+  address: string | null;
+  confirmNo: string | null;
+  url: string | null;
+  memo: string | null;
 }
 
 interface Expense {
@@ -39,8 +54,12 @@ interface Expense {
   paidFromPot: boolean;
   splitMethod: string;
   memo: string | null;
-  createdBy: string;
   explain: string;
+  /**
+   * 이 지출을 만든 **예약** (0022). 예약에서 `지출로 올리기` 한 건만 값이 있다.
+   * 상세 시트에서 보여주기만 한다 — 고치는 자리는 예약 · 링크 화면이다.
+   */
+  booking: ExpenseBooking | null;
   shares: { userId: string; shareAmount: number }[];
 }
 
@@ -63,7 +82,6 @@ export function ExpenseBoard({
   members,
   expenses,
   canEdit,
-  isOwner,
   myUserId,
   pot,
 }: {
@@ -72,8 +90,11 @@ export function ExpenseBoard({
   members: Member[];
   expenses: Expense[];
   pot: PotOption | null;
+  /**
+   * 편집 권한이 있는가(`viewer` 가 아닌가). **입력·수정·삭제가 이 하나를 본다** —
+   * 작성자가 누구인지로 다시 나누지 않는다 (`canEditExpense` 주석).
+   */
   canEdit: boolean;
-  isOwner: boolean;
   myUserId: string;
 }) {
   const router = useRouter();
@@ -278,6 +299,95 @@ export function ExpenseBoard({
               </p>
             )}
 
+            {/*
+              ──────────────────── 예약에서 올린 지출 (0022) ────────────────────
+
+              **예약에서 승격한 지출이면 그 예약 정보를 여기 보여준다.**
+
+              전에는 이 둘이 끊어져 있었다. 숙소비를 예약에서 `지출로 올리기` 하면
+              `예약번호 ABC-12345` 가 메모 한 줄로 들어가는 것이 전부였고, 체크인
+              시각·주소·예약 페이지는 예약 탭에만 있었다. 그래서 "이 20만원이 무슨
+              숙소였지" 를 확인하려면 탭을 옮겨 이름으로 다시 찾아야 했다.
+
+              **입력은 건드리지 않는다** — 지출 입력은 지출 입력이고, 예약 정보를
+              고치는 자리는 예약 · 링크 화면 하나다. 여기서는 **보여주기만** 한다.
+            */}
+            {detail.booking && (
+              <div className="rounded-(--radius-control) border border-(--color-line) p-3.5">
+                <p className="flex items-center gap-1.5 pb-2 text-caption font-semibold text-(--color-ink-soft)">
+                  <Icon
+                    name={BOOKING_KIND_MAP[detail.booking.kind]?.icon ?? 'dot'}
+                    size={16}
+                  />
+                  {BOOKING_KIND_MAP[detail.booking.kind]?.label ?? '예약'} 예약 정보
+                </p>
+                <p className="text-body font-medium">{detail.booking.name}</p>
+
+                <dl className="pt-2 text-meta">
+                  {detail.booking.confirmNo && (
+                    <div className="flex gap-2 py-0.5">
+                      <dt className="shrink-0 text-(--color-ink-soft)">예약번호</dt>
+                      {/* 현장에서 복사해 쓰는 값이다 — 선택을 막지 않는다 */}
+                      <dd className="tnum min-w-0 font-medium break-all select-all">
+                        {detail.booking.confirmNo}
+                      </dd>
+                    </div>
+                  )}
+                  {detail.booking.checkIn && (
+                    <div className="flex gap-2 py-0.5">
+                      <dt className="shrink-0 text-(--color-ink-soft)">
+                        {detail.booking.kind === 'stay' ? '체크인' : '시작'}
+                      </dt>
+                      <dd>
+                        {fmtDateTime(detail.booking.checkIn)}
+                        {detail.booking.checkOut
+                          ? ` → ${fmtDateTime(detail.booking.checkOut)}`
+                          : ''}
+                      </dd>
+                    </div>
+                  )}
+                  {detail.booking.address && (
+                    <div className="flex gap-2 py-0.5">
+                      <dt className="shrink-0 text-(--color-ink-soft)">주소</dt>
+                      <dd className="min-w-0 break-keep select-all">
+                        {detail.booking.address}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+
+                {detail.booking.memo && (
+                  <p className="pt-1.5 text-meta whitespace-pre-wrap text-(--color-ink-soft)">
+                    {detail.booking.memo}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap gap-1.5 pt-2.5">
+                  {detail.booking.url && (
+                    <a
+                      href={detail.booking.url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="rounded-(--radius-chip) bg-(--color-muted) px-2.5 py-1.5 text-caption text-(--color-brand-ink)"
+                    >
+                      예약 페이지
+                    </a>
+                  )}
+                  {/*
+                    고치러 가는 길을 **링크로** 둔다. 문장으로 "예약 화면에서 고치세요"
+                    라고 적으면 거기까지 사용자가 직접 찾아가야 한다 — 예약 화면은
+                    하단 탭에 없고 홈의 '더보기' 안에 있다 (`components/tab-bar.tsx`).
+                  */}
+                  <Link
+                    href={`/t/${tripId}/booking`}
+                    className="rounded-(--radius-chip) bg-(--color-muted) px-2.5 py-1.5 text-caption text-(--color-brand-ink)"
+                  >
+                    예약 · 링크에서 보기
+                  </Link>
+                </div>
+              </div>
+            )}
+
             {canEdit && (
               <div className="flex gap-2 pt-2">
                 <Button
@@ -290,11 +400,16 @@ export function ExpenseBoard({
                 >
                   수정
                 </Button>
-                {(isOwner || detail.createdBy === myUserId) && (
-                  <Button variant="danger" onClick={() => remove(detail)}>
-                    삭제
-                  </Button>
-                )}
+                {/*
+                  **삭제도 `canEdit` 하나로 판단한다.** 전에는 `수정` 은 편집자 전원에게
+                  보이는데 `삭제` 만 총무·작성자로 좁혀져 있었다. 그러면 남이 적은
+                  지출을 치우려는 사람에게 남는 길이 **금액과 제목을 덮어쓰는 것**뿐이다 —
+                  이력이 남는 삭제보다 나쁜 결말이다. 서버도 같은 규칙으로 허용한다
+                  (`canEditExpense`).
+                */}
+                <Button variant="danger" onClick={() => remove(detail)}>
+                  삭제
+                </Button>
               </div>
             )}
           </div>

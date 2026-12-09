@@ -54,6 +54,43 @@ export function dayLabel(iso: string): string {
   return `${iso.slice(5, 7)}/${iso.slice(8, 10)} (${wd})`;
 }
 
+/* ────────────────────── 예약 시각 (체크인·체크아웃) ────────────────────── */
+
+/**
+ * "10/17 15:00" — 예약의 체크인·체크아웃을 화면에 적는 형태.
+ *
+ * 브라우저 로컬 시각으로 그린다. 위의 `toSeoulDate`(`lib/stay-days.ts`) 와 기준이
+ * 다른데, 그쪽은 **어느 날 칸에 붙일지**를 정하는 계산이라 KST 로 고정해야 하고,
+ * 이쪽은 사용자가 `datetime-local` 로 입력한 값을 **그대로 되돌려 보여주는** 것이다.
+ * 두 기준을 맞추려 하면 입력한 15:00 이 화면에서 다른 시각으로 보인다.
+ */
+export function fmtDateTime(iso: string): string {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/**
+ * `datetime-local` 입력칸에 넣을 문자열.
+ *
+ * ISO 를 그대로 넣으면 **칸이 비어 보인다** — 입력칸은 `YYYY-MM-DDTHH:MM` 로컬
+ * 시각만 받는다. 저장된 예약을 다시 열었을 때 체크인이 사라진 것처럼 보이던 이유다.
+ */
+export function toLocalDateTimeInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** `datetime-local` 값 → 서버로 보낼 ISO. 비어 있으면 `null`. */
+export function fromLocalDateTimeInput(value: string): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
 /** 여행 기간의 모든 날짜. 기간이 없으면 빈 배열. */
 export function tripDays(start: string | null, end: string | null): string[] {
   if (!start) return [];

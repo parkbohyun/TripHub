@@ -589,3 +589,27 @@ export const KIND_ICON: Record<string, IconName> = {
   play: 'sparkles',
   etc: 'dot',
 };
+
+/**
+ * **예약 종류** — 위의 일정 종류와 다른 목록이다 (`booking_kind` enum).
+ *
+ * 예약 화면과 일정 화면이 **같은 목록을 써야 한다** (0022): 일정에서 적은 예약은
+ * 예약 탭에 그대로 나오므로, 두 화면이 라벨이나 아이콘을 따로 들고 있으면 같은
+ * 예약이 화면마다 다른 이름으로 보인다.
+ */
+export const BOOKING_KINDS = [
+  { value: 'stay', label: '숙소', icon: 'bed' },
+  { value: 'flight', label: '항공', icon: 'plane' },
+  { value: 'train', label: '기차', icon: 'train' },
+  { value: 'bus', label: '버스', icon: 'bus' },
+  { value: 'car', label: '렌터카', icon: 'car' },
+  { value: 'ticket', label: '티켓', icon: 'ticket' },
+  { value: 'etc', label: '기타', icon: 'dot' },
+] as const satisfies readonly { value: string; label: string; icon: IconName }[];
+
+export type BookingKindValue = (typeof BOOKING_KINDS)[number]['value'];
+
+export const BOOKING_KIND_MAP: Record<
+  string,
+  { value: string; label: string; icon: IconName } | undefined
+> = Object.fromEntries(BOOKING_KINDS.map((k) => [k.value, k]));
