@@ -16,6 +16,55 @@ const universal = rules.find((r) => r.source === '/:path*');
 const valueOf = (key: string) =>
   universal?.headers.find((h) => h.key.toLowerCase() === key.toLowerCase())?.value;
 
+/**
+ * 정책 문자열의 한 지시어가 주어진 URL 을 **허용하는지** 판정한다.
+ *
+ * 호스트 문자열이 들어 있는지(`toContain`)만 보면 와일드카드를 넓히거나 좁힐 때 거짓 통과가
+ * 난다 — `t1.kakaocdn.net` 은 `mts.kakaocdn.net` 을 허용하지 않는데도 "kakaocdn 이 있으니
+ * 됐다" 로 보인다. 그래서 브라우저가 하는 일을 작게 흉내 낸다: 스킴·호스트만 비교하고
+ * 포트·경로는 보지 않는다 (이 정책은 둘 다 쓰지 않는다).
+ */
+function allows(policy: string, directive: string, url: string): boolean {
+  const found = policy.split('; ').find((d) => d.split(' ')[0] === directive);
+  if (found === undefined) return false;
+  const { protocol, hostname } = new URL(url);
+  return found
+    .split(' ')
+    .slice(1)
+    .some((source) => {
+      if (!source.startsWith('https://')) return false;
+      const pattern = source.slice('https://'.length);
+      if (protocol !== 'https:') return false;
+      if (!pattern.startsWith('*.')) return pattern === hostname;
+      // `*.a.com` 은 `a.com` 자신이 아니라 **하위 도메인 하나 이상**을 가리킨다
+      return hostname.endsWith(pattern.slice(1)) && hostname !== pattern.slice(2);
+    });
+}
+
+/**
+ * 판정기 자신의 시험. 이게 없으면 `allows()` 가 늘 `true` 를 주도록 망가져도 아래 테스트가
+ * 전부 통과한다 — 두 번째 줄이 **이번에 실제로 났던 버그**다.
+ */
+describe('allows() — CSP 판정기', () => {
+  const policy = "img-src 'self' data: https://t1.kakaocdn.net; script-src 'self'";
+
+  it.each([
+    ['허용된 호스트', 'img-src', 'https://t1.kakaocdn.net/a.png', true],
+    ['형제 서브도메인은 안 된다', 'img-src', 'https://mts.kakaocdn.net/a.png', false],
+    ['다른 도메인', 'img-src', 'https://evil.com/a.png', false],
+    ['없는 지시어', 'font-src', 'https://t1.kakaocdn.net/a.woff', false],
+    ['http 는 안 된다', 'img-src', 'http://t1.kakaocdn.net/a.png', false],
+  ])('%s', (_label, directive, url, expected) => {
+    expect(allows(policy, directive as string, url as string)).toBe(expected);
+  });
+
+  it('와일드카드는 하위 도메인만 덮고 루트 도메인은 덮지 않는다', () => {
+    const wild = 'img-src https://*.kakaocdn.net';
+    expect(allows(wild, 'img-src', 'https://mts.kakaocdn.net/a.png')).toBe(true);
+    expect(allows(wild, 'img-src', 'https://kakaocdn.net/a.png')).toBe(false);
+  });
+});
+
 describe('보안 헤더', () => {
   it('보안 헤더 규칙은 모든 경로에 걸린다', () => {
     // 캐시 규칙이 `_next/static` 등을 제외하고 있어서, 거기 묶여 있으면 정적 응답이 헤더를 잃는다
@@ -62,11 +111,33 @@ describe('보안 헤더', () => {
     });
 
     it.each([
-      ['지도 SDK 로더', 'https://dapi.kakao.com'],
-      ['지도 하위 자산', 'https://t1.daumcdn.net'],
-      ['카카오톡 공유 SDK', 'https://t1.kakaocdn.net'],
-    ])('%s(%s)를 허용한다', (_label, host) => {
-      expect(csp()).toContain(host);
+      ['지도 SDK 로더', 'https://dapi.kakao.com/v2/maps/sdk.js'],
+      ['지도 SDK 본체', 'https://t1.kakaocdn.net/mapjsapi/js/main/4.5.31/kakao.js'],
+      ['지도 하위 라이브러리', 'https://t1.daumcdn.net/mapjsapi/js/libs/services/1.1.5/services.js'],
+    ])('script-src 가 %s 를 허용한다', (_label, url) => {
+      expect(allows(csp(), 'script-src', url)).toBe(true);
+    });
+
+    /**
+     * 브라우저가 실제로 부르는데 정책에 빠져 있으면, Report-Only 는 그 요청마다 콘솔에 한 줄씩
+     * 남긴다. 지도 타일은 화면당 20~30장이라 **진짜 오류가 그 아래로 밀려난다** (2026-12-10).
+     * 아래 호스트는 전부 브라우저에서 직접 확인한 것이다.
+     */
+    it.each([
+      ['지도 타일', 'https://mts.kakaocdn.net/api/v1/tile/PNGSD02/v27_ad33v/latest/5/484/247.png'],
+      ['프로필 원본', 'https://k.kakaocdn.net/dn/abc/img_640x640.jpg'],
+      ['프로필 썸네일', 'https://img1.kakaocdn.net/thumb/R640x640.q70/'],
+      ['지도 SDK UI', 'https://t1.daumcdn.net/mapjsapi/images/2x/bg_tile.png'],
+    ])('img-src 가 %s 를 덮는다', (_label, url) => {
+      expect(allows(csp(), 'img-src', url)).toBe(true);
+    });
+
+    /**
+     * 지도 SDK(`kakao.js`)가 모듈을 `eval` 로 평가한다. 우리가 끌 수 없고, 빼 두면 지도 탭을
+     * 열 때마다 위반이 찍힌다 — `next.config.mjs` 의 `script-src` 주석 참고.
+     */
+    it("지도 SDK 를 위해 'unsafe-eval' 을 허용한다", () => {
+      expect(csp()).toContain("'unsafe-eval'");
     });
 
     it('우리가 부르지 않는 호스트는 들어 있지 않다', () => {

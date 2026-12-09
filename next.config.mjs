@@ -26,13 +26,26 @@
  *     여기서 위반 0 을 확인한 뒤에야 강제 쪽으로 옮긴다 — 순서를 바꾸면 지도가 조용히 죽는다.
  *
  * 허용 호스트는 **실제로 부르는 곳만** 적는다. 외부 API(날씨·길찾기·장소)는 전부 서버가
- * 대신 부르므로 브라우저는 우리 출처 외에 카카오 두 곳만 본다.
+ * 대신 부르므로 브라우저는 우리 출처 외에 카카오만 본다.
  *   `dapi.kakao.com`   지도 SDK 로더 (`lib/kakao-map-sdk.ts`)
- *   `t1.daumcdn.net`   지도 SDK 가 **다시 받아오는** 타일·하위 스크립트
- *   `t1.kakaocdn.net`  카카오톡 공유 SDK (`components/kakao-share.tsx`)
+ *   `*.daumcdn.net`    지도 SDK 가 **다시 받아오는** 하위 스크립트·UI 이미지
+ *   `*.kakaocdn.net`   지도 SDK 본체(`t1`)·지도 타일(`mts`)·프로필 사진(`k`, `img1`)
+ *
+ * **왜 `*.kakaocdn.net` 으로 넓혔는가** (2026-12-10). 전에는 `t1.kakaocdn.net` 하나만 적혀
+ * 있었다. 그런데 브라우저가 실제로 부르는 kakaocdn 호스트는 넷이다 —
+ *   `mts.kakaocdn.net`   지도 타일. **한 화면에 20~30장**, 확대·이동할 때마다 또 받는다
+ *   `k.kakaocdn.net`     카카오 프로필 원본 (멤버 아바타)
+ *   `img1.kakaocdn.net`  카카오 프로필 썸네일 (`/thumb/R640x640...`)
+ * 셋이 빠져 있어서 Report-Only 가 이들을 전부 위반으로 찍었다. 지도를 한 번 열면 콘솔에
+ * `[Report Only] Refused to load the image ...` 가 수십 줄 쌓여, **진짜 오류가 묻힌다** —
+ * 관측용 정책의 목적이 바로 그 반대다. 호스트별로 넷을 나열하는 대신 와일드카드를 쓴다:
+ * 카카오는 타일 서버를 예고 없이 늘리고(`mts1`, `mts2` …), 그때마다 또 같은 일이 난다.
+ *
+ * 와일드카드가 느슨해 보이지만 `*.kakaocdn.net` 은 **이미지·스크립트 CDN 한 도메인**이고,
+ * 여기에 올릴 수 있는 사람은 카카오뿐이다. 반면 얻는 것은 "위반 0" 이라는 신호다.
  */
-const KAKAO_SCRIPT = 'https://dapi.kakao.com https://t1.daumcdn.net https://t1.kakaocdn.net';
-const KAKAO_ASSET = 'https://t1.daumcdn.net https://*.daumcdn.net https://t1.kakaocdn.net';
+const KAKAO_SCRIPT = 'https://dapi.kakao.com https://*.daumcdn.net https://*.kakaocdn.net';
+const KAKAO_ASSET = 'https://*.daumcdn.net https://*.kakaocdn.net';
 
 /** 지금 **강제**하는 정책 — `script-src` 없음(위 주석 1번) */
 const CSP_ENFORCED = [
@@ -53,8 +66,17 @@ const CSP_REPORT_ONLY = [
    * `'unsafe-inline'` 이 아직 들어 있다. 빼는 것이 목표지만, 빼면 Next 의 RSC 인라인
    * 스크립트까지 위반으로 잡혀 리포트가 전부 소음이 된다 — nonce 를 붙일 수 있게 되면
    * 그때 뺀다. 지금도 **외부 스크립트 주입**은 이 목록으로 막힌다.
+   *
+   * `'unsafe-eval'` 은 **지도 SDK 때문에** 들어 있다. `t1.kakaocdn.net/mapjsapi/js/main/
+   * 4.5.31/kakao.js:59` 가 모듈을 `eval` 로 평가한다 — 우리 코드가 아니고 끌 수 있는
+   * 옵션도 없다. 빼 두면 지도 탭을 열 때마다 위반이 한 줄 찍히는데, **고칠 수 없는 경고는
+   * 결국 아무도 안 본다.** 나중에 강제로 옮길 때도 어차피 필요한 값이라, 지금 정확하게
+   * 적어 둔다.
+   *
+   * 지금 강제되는 정책에는 `script-src` 자체가 없다 — 즉 이 줄은 **오늘 막히던 것을
+   * 푸는 변경이 아니다.** 앞으로 강제할 정책의 모습을 사실대로 적는 것뿐이다.
    */
-  `script-src 'self' 'unsafe-inline' ${KAKAO_SCRIPT}`,
+  `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${KAKAO_SCRIPT}`,
   // Tailwind 가 만드는 스타일과 지도 SDK 의 인라인 스타일 때문에 필요하다
   "style-src 'self' 'unsafe-inline'",
   // 프로필 사진은 카카오가 호스팅하고, 지도 타일·QR 은 data:/blob: 으로 그린다
