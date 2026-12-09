@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 0
 
       - name: gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           # 탐지된 값을 로그에 그대로 찍지 않는다. 공개 저장소의 Actions 로그는 누구나 읽는다.
           GITLEAKS_ENABLE_SUMMARY: 'true'
