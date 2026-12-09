@@ -209,6 +209,8 @@ server: { url: 'https://trip.d-hub.kr', cleartext: false },
 - [x] **3-3 은 A 로 결정·구현했다** (App-Bound Domains 켬 + 시스템 인증 창). 자세한 것은
   [`appstore-release.md`](./appstore-release.md) 3-3 의 결정 상자. **서버 배포 전에는 끝까지 돌지 않는다** —
   운영 서버의 옛 콜백은 앱 스킴으로 돌려주지 않아 인증 창 안에 머문다
+  → **2026-12-09 배포 후 시뮬레이터에서 확인: 인증 창이 닫히고 앱이 로그인된다.**
+  ⚠ 윈도우에서 배포할 때 `package.json` 이 바뀌었으면 **`npm ci` 먼저** — 안 하면 `capacitor.config.ts` 타입 검사에서 빌드가 멈춘다
 - ~~⚠ **카카오 로그인은 아직 안 된다고 본다.** `server.url` 을 쓰면 다른 호스트(`kauth.kakao.com`)로 가는 이동은
   **외부 사파리로 열린다** (Capacitor 기본 동작). 로그인이 사파리에서 끝나고 앱으로 돌아오지 않는다.
   3-3 결정(App-Bound Domains · `ASWebAuthenticationSession`)과 함께 푼다~~ → 위에서 해결
