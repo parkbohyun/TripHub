@@ -208,6 +208,16 @@ Sign in with Apple 을 넣는다면 반드시 함께 처리할 것:
 
 `WKAppBoundDomains` 는 `Info.plist` 에 **최대 10개**만 넣을 수 있다.
 
+> **결정 (2026-12-09): A.** 오프라인 지출 입력을 iOS 에서도 살린다.
+>
+> - 앱: `ios/App/App/KakaoAuthPlugin.swift` 가 `/api/auth/kakao/start` 로 가는 웹뷰 이동을 가로채
+>   `ASWebAuthenticationSession` 으로 연다. **웹 코드는 바꾸지 않았다.**
+> - 서버: 콜백이 앱 로그인이면 세션 대신 **일회용 코드(2분·1회·PKCE)** 를 `kr.dhub.triphub://auth` 로
+>   돌려주고, 앱 웹뷰가 `/api/auth/kakao/app-complete` 에서 세션 쿠키로 바꾼다 (`src/server/app-handoff.ts`).
+> - **카카오 콘솔은 바꿀 것이 없다** — Redirect URI 는 그대로 `https://trip.d-hub.kr/api/auth/kakao/callback` 이다.
+> - 커스텀 스킴은 `CFBundleURLTypes` 에 등록하지 않는다. 인증 창이 콜백을 직접 받으므로 필요 없고,
+>   등록하지 않아야 다른 앱이 같은 스킴으로 끼어들 여지가 없다.
+
 > 플레이(TWA)에서는 카카오 로그인이 "주소창 보이는 커스텀 탭" 으로 열렸다가 돌아왔다 —
 > iOS 에서 대응되는 것이 `ASWebAuthenticationSession` 이고, **공유 쿠키를 쓰므로
 > 사파리에 카카오 로그인이 남아 있으면 바로 통과한다**(이용자 경험은 오히려 좋다).

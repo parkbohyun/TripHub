@@ -87,8 +87,17 @@ export function needsRenewal(expSec: number): boolean {
 
 const STATE_COOKIE = 'th_oauth_state';
 const RETURN_COOKIE = 'th_return_to';
+/**
+ * iOS 앱에서 시작한 로그인이면 PKCE challenge 가 여기 있다 (`app-handoff.ts`).
+ * 이 쿠키는 **시스템 인증 창(사파리 쪽 저장소)** 에 심어지고 콜백도 같은 창에서 읽는다.
+ */
+const APP_CHALLENGE_COOKIE = 'th_app_challenge';
 
-export async function setOAuthState(state: string, returnTo?: string): Promise<void> {
+export async function setOAuthState(
+  state: string,
+  returnTo?: string,
+  appChallenge?: string,
+): Promise<void> {
   const jar = await cookies();
   const base = {
     httpOnly: true,
@@ -99,14 +108,23 @@ export async function setOAuthState(state: string, returnTo?: string): Promise<v
   };
   jar.set(STATE_COOKIE, state, base);
   if (returnTo) jar.set(RETURN_COOKIE, returnTo, base);
+  // 없을 때도 지운다 — 앱에서 시작했다가 그만둔 뒤 사파리에서 로그인하면 남은 값이 섞인다
+  if (appChallenge) jar.set(APP_CHALLENGE_COOKIE, appChallenge, base);
+  else jar.set(APP_CHALLENGE_COOKIE, '', { path: '/', maxAge: 0 });
 }
 
-export async function takeOAuthState(): Promise<{ state?: string; returnTo?: string }> {
+export async function takeOAuthState(): Promise<{
+  state?: string;
+  returnTo?: string;
+  appChallenge?: string;
+}> {
   const jar = await cookies();
   const state = jar.get(STATE_COOKIE)?.value;
   const returnTo = jar.get(RETURN_COOKIE)?.value;
+  const appChallenge = jar.get(APP_CHALLENGE_COOKIE)?.value || undefined;
   // 한 번 쓰면 즉시 폐기한다 (재사용 공격 차단)
   jar.set(STATE_COOKIE, '', { path: '/', maxAge: 0 });
   jar.set(RETURN_COOKIE, '', { path: '/', maxAge: 0 });
-  return { state, returnTo };
+  jar.set(APP_CHALLENGE_COOKIE, '', { path: '/', maxAge: 0 });
+  return { state, returnTo, appChallenge };
 }

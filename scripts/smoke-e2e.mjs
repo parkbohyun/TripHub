@@ -2563,6 +2563,20 @@ try {
     console.log('    (APPLE_TEAM_ID 미설정 — 배포 시 설정하면 200 이 된다)');
   }
 
+  /**
+   * iOS 앱 카카오 로그인 교환 (`app-handoff.ts`). 위조·형식 오류 코드는 **세션 없이**
+   * 로그인 화면으로 돌려보내야 한다. 정상 경로는 카카오 계정이 있어야 해서 여기서 못 본다.
+   */
+  const forgedHandoff = await fetch(
+    `${BASE}/api/auth/kakao/app-complete?code=forgedHandoff&verifier=${'a'.repeat(43)}`,
+    { redirect: 'manual' },
+  );
+  check('app-complete 는 위조 코드를 로그인 화면으로 돌려보낸다',
+    forgedHandoff.status === 302 && (forgedHandoff.headers.get('location') ?? '').includes('/login?e='),
+    `status=${forgedHandoff.status} location=${forgedHandoff.headers.get('location')}`);
+  check('  └ 세션 쿠키를 주지 않는다',
+    !(forgedHandoff.headers.get('set-cookie') ?? '').includes('th_session='));
+
   const settingsAnon = await page('', '/settings');
   check(
     '비로그인은 로그인 화면으로 보낸다',

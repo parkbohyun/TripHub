@@ -206,9 +206,12 @@ server: { url: 'https://trip.d-hub.kr', cleartext: false },
 - [x] 웹: 상단 헤더 두 곳에 `env(safe-area-inset-top)` 여백을 넣었다. `contentInset: 'never'` 라서 안전영역은 웹이 처리한다.
       **배포 전에는 앱에서 상단 바가 상태바 밑으로 들어간다** (시뮬레이터에서 확인함)
 - [x] 시뮬레이터(iPhone 18 Pro)에서 `trip.d-hub.kr` 이 로드되는 것을 확인했다
-- ⚠ **카카오 로그인은 아직 안 된다고 본다.** `server.url` 을 쓰면 다른 호스트(`kauth.kakao.com`)로 가는 이동은
+- [x] **3-3 은 A 로 결정·구현했다** (App-Bound Domains 켬 + 시스템 인증 창). 자세한 것은
+  [`appstore-release.md`](./appstore-release.md) 3-3 의 결정 상자. **서버 배포 전에는 끝까지 돌지 않는다** —
+  운영 서버의 옛 콜백은 앱 스킴으로 돌려주지 않아 인증 창 안에 머문다
+- ~~⚠ **카카오 로그인은 아직 안 된다고 본다.** `server.url` 을 쓰면 다른 호스트(`kauth.kakao.com`)로 가는 이동은
   **외부 사파리로 열린다** (Capacitor 기본 동작). 로그인이 사파리에서 끝나고 앱으로 돌아오지 않는다.
-  3-3 결정(App-Bound Domains · `ASWebAuthenticationSession`)과 함께 푼다
+  3-3 결정(App-Bound Domains · `ASWebAuthenticationSession`)과 함께 푼다~~ → 위에서 해결
 - ⬜ 앱 아이콘은 아직 Capacitor 기본 아이콘이다 (`scripts/gen-icons.mjs` 로 1024 를 뽑아 교체)
 
 ### 2-4. 처음 빌드해서 띄워 본다 (서명 없이)

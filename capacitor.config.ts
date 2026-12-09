@@ -30,10 +30,14 @@ const config: CapacitorConfig = {
      */
     contentInset: 'never',
     /**
-     * **아직 정하지 않았다** (`docs/appstore-release.md` 3-3). 켜면 서비스 워커가 살지만
-     * 카카오 로그인이 그 자리에서 멈춘다. 먼저 끈 상태로 앱이 뜨는지 본다.
+     * **켠다** (`docs/appstore-release.md` 3-3 의 A 안). WKWebView 는 App-Bound Domains 일 때만
+     * 서비스 워커를 돌린다 — 이게 꺼져 있으면 오프라인 지출 입력이 iOS 앱에서 죽는다.
+     *
+     * 대가로 웹뷰가 `trip.d-hub.kr`(Info.plist `WKAppBoundDomains`) 밖으로 못 나간다.
+     * 카카오 로그인은 그래서 시스템 인증 창으로 띄운다 (`ios/App/App/KakaoAuthPlugin.swift`).
+     * 도메인을 바꾸면 `server.url` 과 `WKAppBoundDomains` 를 함께 고친다 (최대 10개).
      */
-    limitsNavigationsToAppBoundDomains: false,
+    limitsNavigationsToAppBoundDomains: true,
   },
 };
 
