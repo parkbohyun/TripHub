@@ -26,6 +26,22 @@ on:
 permissions:
   contents: read
 
+env:
+  # ── 왜 18 이 아니라 22 인가 (처음에 18.18.2 로 핀했다가 CI 가 전부 빨개져서 고친 것) ──
+  #
+  # 처음 근거는 "NAS 가 node 18 고정이니 CI 도 18 이어야 운영 차이를 잡는다" 였다.
+  # **그 전제가 틀렸다.** NAS 에서 도는 것은 `node server.js` — 즉 standalone **실행본**뿐이다.
+  #   - `next build` 는 개발 PC(node 22)에서 돈다. `scripts/deploy.mjs` 가 빌드해서 올린다.
+  #   - `vitest` 는 NAS 에 올라가지도 않는다 (`deploy/nas/deploy.sh` 에 테스트 단계가 없다).
+  # 즉 18 로 돌린 것은 **아무 데서도 일어나지 않는 조합**을 검사한 것이었고,
+  # 실제로 vitest 5 가 `node:util` 의 `styleText`(Node 20.12+)를 쓰면서 CI 만 깨졌다.
+  #
+  # 그래서 **개발 PC 와 같은 버전**으로 맞춘다. 여기서 통과하면 배포도 통과한다.
+  #
+  # node 18 에서 실제로 도는 코드(= 실행본의 런타임)는 CI 가 아니라 **배포 직후 헬스체크**가
+  # 확인한다 (`deploy/nas/deploy.sh` 의 5/5 단계 → `/api/health` 200). 그게 진짜 관문이다.
+  NODE_VERSION: '22.12.0'
+
 concurrency:
   group: security-${{ github.ref }}
   cancel-in-progress: true
@@ -54,9 +70,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          # NAS 가 node 18 고정이다 — 여기서 더 높은 버전으로 통과시키면
-          # 운영에서만 깨지는 차이를 CI 가 못 잡는다 (`next` 를 ~15.5 로 핀한 이유와 같다)
-          node-version: '18.18.2'
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - run: npm ci
@@ -70,14 +84,19 @@ jobs:
         run: npm audit || true
 
   checks:
-    name: 타입 검사 · 테스트
+    name: 타입 검사 · 테스트 · 빌드
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '18.18.2'
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # 빌드도 CI 가 돈다. 처음에는 넣지 않았는데, 그 사이 `next` 를 critical 때문에
+      # 올리면서 **빌드가 깨지는지 확인하는 장치가 CI 에 없는 상태**로 배포가 나갔다.
+      # 배포(`scripts/deploy.mjs`)가 제일 먼저 하는 일이 `next build` 이므로,
+      # 여기서 깨지면 배포도 깨진다 — 배포 때 알게 되는 것보다 지금 아는 편이 낫다.
+      - run: npm run build
