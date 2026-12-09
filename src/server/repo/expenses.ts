@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { db } from '@/db';
-import { expensePayers, expenses, expenseShares, tripMembers, trips } from '@/db/schema';
+import { expensePayers, expenses, expenseShares, tripMembers, tripPots, trips } from '@/db/schema';
 import { badRequest, forbidden, isUniqueViolation, notFound } from '@/lib/errors';
 import { formatAmount, toBase } from '@/lib/money';
 import {
@@ -40,6 +40,14 @@ export interface ExpenseInput {
    * 이미 만든 지출을 그대로 돌려준다 (금액이 두 배가 되는 것이 이 앱 최악의 실패다).
    */
   clientRequestId?: string | null;
+  /**
+   * **모임통장에서 나간 지출인가** (0018).
+   *
+   * `true` 면 결제자를 통장의 장부상 담당자로 **덮어쓴다** — 클라이언트가 보낸
+   * `payerUserId`·`payers` 는 무시한다. 통장은 사람이 아니라서 결제자 자리에
+   * 넣을 수 없고, 넣으면 `sum(순잔액) == 0` 이 깨진다 (`0018` 주석).
+   */
+  paidFromPot?: boolean;
 }
 
 export interface ExpenseRow {
@@ -56,6 +64,8 @@ export interface ExpenseRow {
   /** 실제로 낸 사람들. 결제자가 한 명이면 한 줄이다. */
   payers: { userId: string; paidAmount: number }[];
   splitMethod: string;
+  /** 모임통장에서 나간 지출인가 (0018) — 화면이 결제자 이름 대신 통장을 보여준다 */
+  paidFromPot: boolean;
   memo: string | null;
   receiptPath: string | null;
   createdBy: string;
@@ -131,6 +141,7 @@ export async function listExpenses(ctx: TripContext): Promise<ExpenseRow[]> {
       payerUserId: r.payerUserId,
       payers,
       splitMethod: r.splitMethod,
+      paidFromPot: r.paidFromPot,
       memo: r.memo,
       receiptPath: r.receiptPath,
       createdBy: r.createdBy,
@@ -165,6 +176,38 @@ function explainOf(
  * 지출 1건 + 분담 N건을 한 트랜잭션에 저장한다.
  * 분담액은 반드시 정산 엔진이 계산한 값을 쓴다 (클라이언트가 보낸 금액을 믿지 않는다).
  */
+/**
+ * **모임통장 결제의 결제자를 정한다** (0018).
+ *
+ * 통장은 사람이 아니라서 `expenses.payer_user_id` 에 넣을 수 없다. 넣으려고 FK 를
+ * nullable 로 바꾸면 사람 쪽 `sum(낸 돈)` 이 `sum(부담)` 보다 작아지고
+ * **`sum(순잔액) == 0` 이 깨진다** — 그 상태에서 `minimalTransfers` 는 차액을 최대
+ * 채권자에게 몰아넣어 조용히 금액을 왜곡한다 (`0018` 마이그레이션 주석).
+ *
+ * 그래서 장부에는 **통장의 장부상 담당자**가 낸 것으로 적는다. 그 돈은 회비로 들어온
+ * 돈이고, `0017` 의 정산 반영이 같은 사람에게 `contributions` 를 달아 상쇄한다.
+ * 화면만 "모임통장" 으로 보여준다 (`paidFromPot`).
+ */
+async function potPayer(tripId: string): Promise<string> {
+  const [pot] = await db
+    .select({ holderUserId: tripPots.holderUserId })
+    .from(tripPots)
+    .where(eq(tripPots.tripId, tripId))
+    .limit(1);
+
+  if (!pot) {
+    throw badRequest('이 여행에는 모임통장이 등록되어 있지 않습니다');
+  }
+  /**
+   * 담당자가 여행을 떠나면 `ON DELETE SET NULL` 로 비워진다. 그때 아무나 골라
+   * 넣으면 남의 잔액이 조용히 움직이므로, 막고 **다시 지정하라고 말한다.**
+   */
+  if (!pot.holderUserId) {
+    throw badRequest('모임통장 담당자가 지정되어 있지 않습니다. 정산 탭에서 먼저 지정해 주세요.');
+  }
+  return pot.holderUserId;
+}
+
 export async function createExpense(
   ctx: TripContext,
   input: ExpenseInput,
@@ -204,11 +247,18 @@ export async function createExpense(
    * 대표 결제자는 거기서 다시 계산한다 — 클라이언트가 보낸 `payerUserId` 와 `payers` 가
    * 어긋나도 저장된 결과는 한 가지로 정해진다.
    */
-  const payers = resolvePayers({
-    payerUserId: input.payerUserId,
-    amountBase,
-    ...(input.payers ? { payers: input.payers } : {}),
-  });
+  /**
+   * 모임통장 결제는 **결제자 입력을 통째로 덮어쓴다.** 담당자 한 명이 전액 낸 것으로
+   * 기록한다 — 통장에서 나간 돈을 여러 사람이 나눠 낸 것으로 적을 수는 없다.
+   */
+  const paidFromPot = input.paidFromPot === true;
+  const payers = paidFromPot
+    ? [{ userId: await potPayer(ctx.tripId), paidAmount: amountBase }]
+    : resolvePayers({
+        payerUserId: input.payerUserId,
+        amountBase,
+        ...(input.payers ? { payers: input.payers } : {}),
+      });
   const payerUserId = primaryPayer(payers);
 
   const { shares, explain } = computeShares({
@@ -263,6 +313,7 @@ export async function createExpense(
         amountBase,
         payerUserId,
         splitMethod: input.splitMethod ?? 'equal',
+        paidFromPot,
         memo: input.memo ?? null,
         clientRequestId: input.clientRequestId ?? null,
         createdBy: ctx.userId,
@@ -380,15 +431,23 @@ export async function updateExpense(
       ? existingPayers
       : undefined;
 
-  const payers = patch.payers
-    ? resolvePayers({
-        payerUserId: patch.payerUserId ?? before.payerUserId,
-        amountBase,
-        payers: patch.payers,
-      })
-    : patch.payerUserId
-      ? [{ userId: patch.payerUserId, paidAmount: amountBase }]
-      : (keptPayers ?? [{ userId: before.payerUserId, paidAmount: amountBase }]);
+  /**
+   * 모임통장 결제 여부 (0018). 안 보내면 **기존 값을 유지한다** — 금액만 고치는
+   * 흔한 수정이 통장 표시를 지워 버리면 안 된다.
+   */
+  const paidFromPot = patch.paidFromPot ?? before.paidFromPot;
+
+  const payers = paidFromPot
+    ? [{ userId: await potPayer(ctx.tripId), paidAmount: amountBase }]
+    : patch.payers
+      ? resolvePayers({
+          payerUserId: patch.payerUserId ?? before.payerUserId,
+          amountBase,
+          payers: patch.payers,
+        })
+      : patch.payerUserId
+        ? [{ userId: patch.payerUserId, paidAmount: amountBase }]
+        : (keptPayers ?? [{ userId: before.payerUserId, paidAmount: amountBase }]);
 
   const payerUserId = primaryPayer(payers);
 
@@ -419,6 +478,7 @@ export async function updateExpense(
         amountBase,
         payerUserId,
         splitMethod: method,
+        paidFromPot,
         updatedBy: ctx.userId,
       })
       .where(eq(expenses.id, expenseId));

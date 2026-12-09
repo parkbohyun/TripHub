@@ -35,11 +35,24 @@ interface Expense {
   payerUserId: string;
   /** 실제로 낸 사람들. 한 명이 다 냈으면 한 줄이다. */
   payers: { userId: string; paidAmount: number }[];
+  /** 모임통장에서 나간 지출인가 (0018) — 결제자 이름 대신 통장을 보여준다 */
+  paidFromPot: boolean;
   splitMethod: string;
   memo: string | null;
   createdBy: string;
   explain: string;
   shares: { userId: string; shareAmount: number }[];
+}
+
+/**
+ * 결제자로 고를 수 있는 모임통장 (0018).
+ *
+ * **담당자가 정해진 통장만 내려온다.** 통장은 사람이 아니라서 장부의 결제자 자리에
+ * 들어갈 수 없고, 누구 앞으로 적을지 정해지지 않으면 고를 수 없다 (`page.tsx` 주석).
+ */
+interface PotOption {
+  label: string;
+  holderUserId: string;
 }
 
 const CATEGORIES = ['food', 'drink', 'stay', 'move', 'ticket', 'shop', 'etc'] as const;
@@ -52,11 +65,13 @@ export function ExpenseBoard({
   canEdit,
   isOwner,
   myUserId,
+  pot,
 }: {
   tripId: string;
   baseCurrency: string;
   members: Member[];
   expenses: Expense[];
+  pot: PotOption | null;
   canEdit: boolean;
   isOwner: boolean;
   myUserId: string;
@@ -145,9 +160,13 @@ export function ExpenseBoard({
                       <div className="min-w-0 flex-1">
                         <p className="line-clamp-2 text-body leading-snug">{e.title}</p>
                         <p className="text-caption text-(--color-ink-soft)">
-                          {nameOf.get(e.payerUserId) ?? '?'}
-                          {e.payers.length > 1 ? ` 외 ${e.payers.length - 1}명` : ''} 결제 ·{' '}
-                          {e.shares.length}명 분담
+                          {/* 통장에서 나간 돈은 **통장 이름으로** 보여준다 (0018) */}
+                          {e.paidFromPot
+                            ? (pot?.label ?? '모임통장')
+                            : `${nameOf.get(e.payerUserId) ?? '?'}${
+                                e.payers.length > 1 ? ` 외 ${e.payers.length - 1}명` : ''
+                              }`}{' '}
+                          결제 · {e.shares.length}명 분담
                         </p>
                       </div>
                       <div className="shrink-0 text-right">
@@ -224,10 +243,23 @@ export function ExpenseBoard({
 
             <div>
               <p className="pb-1.5 text-caption font-semibold text-(--color-ink-soft)">
-                {detail.payers.length > 1
-                  ? `분담 (대표 결제 ${nameOf.get(detail.payerUserId) ?? '?'})`
-                  : `결제: ${nameOf.get(detail.payerUserId) ?? '?'}`}
+                {detail.paidFromPot
+                  ? `결제: ${pot?.label ?? '모임통장'}`
+                  : detail.payers.length > 1
+                    ? `분담 (대표 결제 ${nameOf.get(detail.payerUserId) ?? '?'})`
+                    : `결제: ${nameOf.get(detail.payerUserId) ?? '?'}`}
               </p>
+              {/*
+                **장부에 누구 앞으로 적혔는지 숨기지 않는다.** 통장은 사람이 아니라서
+                정산 계산에는 담당자가 낸 것으로 들어간다 — 개인별 잔액에서 그 이름을
+                보게 되므로, 여기서 미리 말해 둬야 "왜 이 사람이?" 가 생기지 않는다.
+              */}
+              {detail.paidFromPot && (
+                <p className="pb-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
+                  정산 계산에는 <strong>{nameOf.get(detail.payerUserId) ?? '?'}</strong>님이 낸
+                  것으로 들어갑니다 (통장 담당자). 회비를 정산에 반영해 두면 상쇄됩니다.
+                </p>
+              )}
               <ul className="divide-y divide-(--color-line) rounded-(--radius-control) border border-(--color-line)">
                 {detail.shares.map((s) => (
                   <li key={s.userId} className="flex justify-between px-3.5 py-2.5 text-body">
@@ -273,6 +305,7 @@ export function ExpenseBoard({
           baseCurrency={baseCurrency}
           members={members}
           myUserId={myUserId}
+          pot={pot}
           expense={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -292,6 +325,7 @@ function ExpenseSheet({
   baseCurrency,
   members,
   myUserId,
+  pot,
   expense,
   onClose,
   onSaved,
@@ -300,6 +334,7 @@ function ExpenseSheet({
   baseCurrency: string;
   members: Member[];
   myUserId: string;
+  pot: PotOption | null;
   expense: Expense | null;
   onClose: () => void;
   onSaved: () => void;
@@ -314,6 +349,13 @@ function ExpenseSheet({
     expense ? expense.shares.map((s) => s.userId) : active.map((m) => m.userId),
   );
   const [memo, setMemo] = useState(expense?.memo ?? '');
+  /**
+   * 모임통장에서 나간 지출인가 (0018).
+   *
+   * 켜면 아래 결제자 선택이 통째로 사라진다 — 통장에서 나간 돈을 여러 사람이 나눠
+   * 낸 것으로 적을 수는 없고, 서버도 결제자 입력을 무시하고 담당자 전액으로 덮어쓴다.
+   */
+  const [fromPot, setFromPot] = useState(expense?.paidFromPot ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [queued, setQueued] = useState<string | null>(null);
@@ -378,10 +420,12 @@ function ExpenseSheet({
     }
   })();
 
+  /** 모임통장 결제는 결제자 입력 자체를 쓰지 않는다 — 담당자 전액으로 서버가 정한다 */
   const payersValid =
-    payMode === 'names'
+    fromPot ||
+    (payMode === 'names'
       ? payerIds.length > 0 && (amount <= 0 || evenPayers !== null)
-      : typedPayers.length > 0 && paidGap === 0;
+      : typedPayers.length > 0 && paidGap === 0);
 
   const toggle = (userId: string) =>
     setSelected((s) => (s.includes(userId) ? s.filter((x) => x !== userId) : [...s, userId]));
@@ -432,10 +476,15 @@ function ExpenseSheet({
 
     /** 두 방식의 결과를 **하나의 모양**으로 모은다 — 아래 본문이 방식을 몰라도 되게 */
     const resolved = payMode === 'names' ? (evenPayers ?? []) : typedPayers;
-    const payerPayload =
-      resolved.length > 1
-        ? { payerUserId: resolved[0]!.userId, payers: resolved }
-        : { payerUserId: resolved[0]?.userId ?? myUserId };
+    /**
+     * 모임통장 결제면 결제자를 **보내지 않는다** — 서버가 통장 담당자로 정한다.
+     * `payerUserId` 는 스키마가 필수로 요구하므로 자리만 채운다(서버가 무시한다).
+     */
+    const payerPayload = fromPot
+      ? { payerUserId: pot?.holderUserId ?? myUserId, paidFromPot: true }
+      : resolved.length > 1
+        ? { payerUserId: resolved[0]!.userId, payers: resolved, paidFromPot: false }
+        : { payerUserId: resolved[0]?.userId ?? myUserId, paidFromPot: false };
 
     const body = {
       title: title.trim(),
@@ -554,7 +603,45 @@ function ExpenseSheet({
         </div>
 
         <div>
-          <div className="flex items-baseline justify-between pb-1.5">
+          {/*
+            ── 모임통장 결제 (0018) ──
+
+            통장이 등록돼 있고 담당자가 정해진 여행에서만 보인다. 켜면 아래 결제자
+            선택이 통째로 사라진다 — 통장에서 나간 돈을 여러 사람이 나눠 낸 것으로
+            적을 수는 없다.
+          */}
+          {pot && (
+            <div className="pb-2.5">
+              <Button
+                variant={fromPot ? 'primary' : 'tonal'}
+                size="sm"
+                selected={fromPot}
+                onClick={() => setFromPot((v) => !v)}
+                className="text-meta"
+              >
+                <Icon name="bank" size={16} /> {pot.label}에서 결제
+              </Button>
+              {fromPot && (
+                /*
+                  **무엇이 기록되는지 숨기지 않는다.** 통장은 사람이 아니라서 장부의
+                  결제자 자리에 들어갈 수 없다 — 담당자가 낸 것으로 적힌다. 이걸 안
+                  적으면 사용자는 개인별 잔액에서 담당자 이름을 보고 놀란다.
+                */
+                <p className="px-1 pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
+                  장부에는{' '}
+                  <strong>
+                    {members.find((m) => m.userId === pot.holderUserId)?.displayName ??
+                      '통장 담당자'}
+                  </strong>
+                  님이
+                  낸 것으로 기록됩니다. 회비를 <strong>정산에 반영</strong>해 두면 그만큼
+                  상쇄되어 서로 주고받을 돈이 남지 않습니다.
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className={`flex items-baseline justify-between pb-1.5 ${fromPot ? 'hidden' : ''}`}>
             <p className="text-caption font-medium text-(--color-ink-soft)">
               결제한 사람
               {payMode === 'names' && payerIds.length > 1 && ` ${payerIds.length}명`}
@@ -586,7 +673,7 @@ function ExpenseSheet({
             </div>
           </div>
 
-          {payMode === 'names' ? (
+          {fromPot ? null : payMode === 'names' ? (
             <>
               <div className="flex flex-wrap gap-1.5">
                 {active.map((m) => (

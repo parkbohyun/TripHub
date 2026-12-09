@@ -35,6 +35,8 @@ export interface PotView {
   bankName: string;
   accountNo: string;
   holderName: string;
+  /** 장부상 담당자 (0018) — 예금주 이름과 다른 것이다 */
+  holderUserId: string | null;
 }
 
 export interface DuesRow {
@@ -207,6 +209,8 @@ export function DuesSection({
         <PotForm
           tripId={tripId}
           pot={pot}
+          members={members.filter((m) => !m.left)}
+          myUserId={myUserId}
           onDone={() => setOpen('none')}
         />
       )}
@@ -233,6 +237,7 @@ export function DuesSection({
             myUserId={myUserId}
             isOwner={isOwner}
             dues={d}
+            pot={pot}
             today={today}
           />
         ))}
@@ -250,6 +255,7 @@ function DuesCard({
   myUserId,
   isOwner,
   dues,
+  pot,
   today,
 }: {
   tripId: string;
@@ -258,6 +264,7 @@ function DuesCard({
   myUserId: string;
   isOwner: boolean;
   dues: DuesRow;
+  pot: PotView | null;
   today: string;
 }) {
   const router = useRouter();
@@ -600,6 +607,7 @@ function DuesCard({
             nameOf={nameOf}
             myUserId={myUserId}
             dues={dues}
+            pot={pot}
           />
         </div>
       )}
@@ -638,12 +646,14 @@ function ApplyToSettlement({
   nameOf,
   myUserId,
   dues,
+  pot,
 }: {
   tripId: string;
   baseCurrency: string;
   nameOf: Map<string, string>;
   myUserId: string;
   dues: DuesRow;
+  pot: PotView | null;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -656,7 +666,16 @@ function ApplyToSettlement({
    * 총무가 아닌" 모임에서 조용히 틀린 사람에게 달린다.
    */
   const [toUser, setToUser] = useState<string | null>(
-    dues.account.source === 'member' ? dues.account.payeeUserId : null,
+    dues.account.source === 'member'
+      ? dues.account.payeeUserId
+      : /**
+         * 모임통장으로 걷었으면 **통장의 장부상 담당자**가 기본값이다 (0018).
+         * 통장에서 결제한 지출도 같은 사람 앞으로 기록되므로, 같은 사람을 골라야
+         * 반영과 지출이 서로 상쇄된다. 담당자가 없으면 고르지 않은 상태로 둔다.
+         */
+        dues.account.source === 'pot'
+        ? (pot?.holderUserId ?? null)
+        : null,
   );
 
   /** 반영 대상 — **입금 확인된 사람만.** 서버의 `duesContributionTargets` 와 같은 규칙이다 */
@@ -820,10 +839,14 @@ function StatusBadge({ status }: { status: DuesPaymentStatus }) {
 function PotForm({
   tripId,
   pot,
+  members,
+  myUserId,
   onDone,
 }: {
   tripId: string;
   pot: PotView | null;
+  members: Member[];
+  myUserId: string;
   onDone: () => void;
 }) {
   const router = useRouter();
@@ -831,6 +854,8 @@ function PotForm({
   const [bankName, setBankName] = useState(pot?.bankName ?? '');
   const [accountNo, setAccountNo] = useState(pot?.accountNo ?? '');
   const [holderName, setHolderName] = useState(pot?.holderName ?? '');
+  /** 장부상 담당자 (0018). 기본은 나 — 보통 통장을 등록하는 사람이 관리한다 */
+  const [holderUserId, setHolderUserId] = useState(pot?.holderUserId ?? myUserId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -844,7 +869,13 @@ function PotForm({
       const res = await fetch(`/api/trips/${tripId}/pot`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ label: label.trim(), bankName, accountNo: digits, holderName }),
+        body: JSON.stringify({
+          label: label.trim(),
+          bankName,
+          accountNo: digits,
+          holderName,
+          holderUserId,
+        }),
       });
       if (!res.ok) {
         const data = (await res.json()) as { error?: string };
@@ -911,6 +942,42 @@ function PotForm({
         토스·은행 앱에서 보이는 이름을 그대로 적어 주세요. 보내는 사람이 화면과 다른 이름을
         보면 거기서 멈춥니다.
       </p>
+
+      {/*
+        ── 장부상 담당자 (0018) ──
+
+        예금주와 **다른 것**이다. 예금주는 토스에 보이는 이름(사람이 아닐 수 있다)이고,
+        이건 통장 돈의 입출금을 **장부에서 대표하는 멤버**다.
+
+        왜 필요한가: 통장은 사람이 아니라서 정산 장부의 결제자·수령자 자리에 들어갈 수
+        없다. 넣으면 순잔액 총합이 0 이 아니게 되고 금액이 조용히 왜곡된다. 그래서
+        통장에서 나간 돈은 이 사람이 낸 것으로 적고, 회비를 정산에 반영할 때도 이 사람이
+        받은 것으로 적는다 — **둘이 같은 사람이라서 서로 상쇄된다.**
+      */}
+      <div className="border-t border-(--color-line) pt-3">
+        <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">
+          통장 관리 멤버 (장부 기준)
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {members.map((m) => (
+            <Button
+              key={m.userId}
+              variant="tonal"
+              size="sm"
+              selected={holderUserId === m.userId}
+              onClick={() => setHolderUserId(m.userId)}
+              className="text-caption"
+            >
+              {m.displayName}
+              {m.userId === myUserId ? ' (나)' : ''}
+            </Button>
+          ))}
+        </div>
+        <p className="px-1 pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
+          예금주 이름과 다를 수 있습니다. 통장에서 결제한 지출과 정산에 반영한 회비가
+          <strong> 이 사람 앞으로 기록</strong>되고, 둘은 서로 상쇄됩니다.
+        </p>
+      </div>
 
       {error && <p className="text-caption text-(--color-minus)">{error}</p>}
 

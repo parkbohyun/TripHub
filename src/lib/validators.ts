@@ -161,6 +161,14 @@ const expenseBase = z.object({
     )
     .min(1, '분담할 사람을 한 명 이상 선택해 주세요'),
   memo: z.string().max(2000).nullable().optional(),
+  /**
+   * 모임통장에서 나간 지출인가 (0018).
+   *
+   * `true` 면 서버가 결제자를 **통장 담당자로 덮어쓴다** — 위의 `payerUserId`·`payers`
+   * 는 무시된다. 통장은 사람이 아니라서 결제자 자리에 넣을 수 없고, 넣으면
+   * `sum(순잔액) == 0` 이 깨진다 (`repo/expenses.ts` 의 `potPayer` 주석).
+   */
+  paidFromPot: z.boolean().optional(),
   /** 오프라인 큐 멱등키 — 같은 키로 두 번 오면 서버가 중복 저장을 막는다 */
   clientRequestId: z.string().uuid().nullable().optional(),
 });
@@ -309,6 +317,11 @@ export const tripPotSchema = z.object({
   bankName,
   accountNo,
   holderName,
+  /**
+   * 장부상 담당자 (0018) — 예금주 이름과 다른 것이다. 통장 돈의 입출금을 장부에서
+   * 대표하는 **멤버**이고, 멤버인지는 서버가 검사한다. 안 보내면 등록하는 사람.
+   */
+  holderUserId: z.string().uuid().nullable().optional(),
 });
 
 /** `YYYY-MM-DD` (KST 날짜). 시각은 의미가 없어 받지 않는다. */

@@ -50,6 +50,8 @@ export interface TripPotView {
   bankName: string;
   accountNo: string;
   holderName: string;
+  /** 장부상 담당자 (0018). 떠난 멤버가 지정돼 있었으면 null 이 된다 */
+  holderUserId: string | null;
 }
 
 export async function getTripPot(tripId: string): Promise<TripPotView | null> {
@@ -59,6 +61,7 @@ export async function getTripPot(tripId: string): Promise<TripPotView | null> {
       bankName: tripPots.bankName,
       accountNo: tripPots.accountNo,
       holderName: tripPots.holderName,
+      holderUserId: tripPots.holderUserId,
     })
     .from(tripPots)
     .where(eq(tripPots.tripId, tripId))
@@ -75,7 +78,14 @@ export async function getTripPot(tripId: string): Promise<TripPotView | null> {
  */
 export async function saveTripPot(
   ctx: TripContext,
-  input: { label?: string; bankName: string; accountNo: string; holderName: string } | null,
+  input: {
+    label?: string;
+    bankName: string;
+    accountNo: string;
+    holderName: string;
+    /** 장부상 담당자 (0018). 안 넘기면 등록하는 사람(총무) */
+    holderUserId?: string | null;
+  } | null,
 ): Promise<TripPotView | null> {
   if (ctx.role !== 'owner') throw forbidden('모임통장은 총무만 등록할 수 있습니다');
 
@@ -101,6 +111,13 @@ export async function saveTripPot(
   if (!holderName || holderName.length > 30) throw badRequest('예금주를 입력해 주세요');
   if (label.length > 30) throw badRequest('통장 이름이 너무 깁니다');
 
+  /**
+   * 담당자는 **이 여행의 멤버**여야 한다. 지출의 결제자·회비 반영의 수령자로 들어가는
+   * 자리라서, 멤버가 아니면 `assertMembers` 가 나중에 막고 그때는 원인이 멀어진다.
+   */
+  const holderUserId = input.holderUserId ?? ctx.userId;
+  await assertMembers(ctx.tripId, [holderUserId]);
+
   const now = new Date();
   await db
     .insert(tripPots)
@@ -110,6 +127,7 @@ export async function saveTripPot(
       bankName,
       accountNo,
       holderName,
+      holderUserId,
       createdBy: ctx.userId,
       updatedAt: now,
     })
@@ -119,7 +137,7 @@ export async function saveTripPot(
      */
     .onConflictDoUpdate({
       target: tripPots.tripId,
-      set: { label, bankName, accountNo, holderName, updatedAt: now },
+      set: { label, bankName, accountNo, holderName, holderUserId, updatedAt: now },
     });
 
   await audit({
@@ -127,10 +145,10 @@ export async function saveTripPot(
     actor: ctx.userId,
     action: 'pot.save',
     targetType: 'pot',
-    diff: { label, bankName },
+    diff: { label, bankName, holderUserId },
   });
 
-  return { label, bankName, accountNo, holderName };
+  return { label, bankName, accountNo, holderName, holderUserId };
 }
 
 /* ────────────────────────────── 회비 모으기 ───────────────────────────── */
