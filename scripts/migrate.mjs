@@ -79,8 +79,19 @@ const sql = postgres(url, { max: 1, idle_timeout: 5, connect_timeout: 15, prepar
 const hashOf = (text) =>
   createHash('sha256').update(String(text).replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
 
-/** 정규화 전(바이트 그대로) 해시 — 옛 기록과 맞춰 보는 데만 쓴다 */
-const legacyHashOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+/**
+ * 옛 방식(바이트 그대로) 해시의 **모든 줄바꿈 변형.**
+ *
+ * 기록된 해시가 어느 줄바꿈으로 올라간 파일에서 나왔는지는 알 수 없다 — 같은 저장소를
+ * Windows 와 Linux 에서 번갈아 배포했으면 파일마다 다르다(실제로 0018 은 LF 해시,
+ * 0017·0019 는 CRLF 해시로 기록돼 있었다). 그래서 **양쪽을 다 비교한다.**
+ * 하나라도 맞으면 내용이 같은 것이고, 그건 드리프트가 아니다.
+ */
+const legacyHashesOf = (text) => {
+  const lf = String(text).replace(/\r\n/g, '\n');
+  const h = (s) => createHash('sha256').update(Buffer.from(s, 'utf8')).digest('hex').slice(0, 16);
+  return new Set([h(text), h(lf), h(lf.replace(/\n/g, '\r\n'))]);
+};
 
 try {
   await sql`
@@ -110,7 +121,7 @@ try {
          * 해시했으므로, 같은 파일이 CRLF 로 체크아웃되면 값이 달라진다. 그때는
          * 기록을 새 방식으로 **다시 적고** 넘어간다 — 내용은 한 글자도 다르지 않다.
          */
-        if (prev === legacyHashOf(body)) {
+        if (legacyHashesOf(body).has(prev)) {
           if (mode === 'apply') {
             await sql`UPDATE __migrations SET hash = ${hash} WHERE name = ${name}`;
             console.log(`✓ ${name} (줄바꿈만 달라 기록 해시를 갱신했습니다)`);
