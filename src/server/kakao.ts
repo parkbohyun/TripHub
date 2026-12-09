@@ -68,6 +68,21 @@ export interface KakaoProfile {
   avatarUrl: string | null;
 }
 
+/**
+ * 카카오가 주는 프로필 사진 주소는 **`http://`** 다 (`http://img1.kakaocdn.net/thumb/...`).
+ * 그대로 저장하면 브라우저가 `upgrade-insecure-requests` 로 https 로 올려 받기 때문에
+ * 사진은 **잘 보인다** — 대신 CSP 는 올리기 **전** 주소로 검사해서, 멤버 아바타가 있는 화면마다
+ * 콘솔에 `Refused to load the image 'http://...'` 가 찍힌다 (2026-12-10 운영 확인).
+ *
+ * 그래서 들어오는 자리에서 한 번 바꿔 둔다. 호스트는 그대로 두고 **스킴만** 올린다 —
+ * 카카오 CDN 은 같은 경로를 https 로 그대로 서빙한다(지금도 그렇게 받아지고 있다).
+ * 애초에 https 이거나 주소가 아니면 손대지 않는다.
+ */
+export function httpsAvatar(url: string | null): string | null {
+  if (url === null) return null;
+  return url.startsWith('http://') ? `https://${url.slice('http://'.length)}` : url;
+}
+
 export async function fetchProfile(accessToken: string): Promise<KakaoProfile> {
   const res = await fetch('https://kapi.kakao.com/v2/user/me', {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -91,6 +106,6 @@ export async function fetchProfile(accessToken: string): Promise<KakaoProfile> {
   return {
     kakaoId: data.id,
     nickname: profile?.nickname ?? data.properties?.nickname ?? '여행자',
-    avatarUrl: profile?.profile_image_url ?? data.properties?.profile_image ?? null,
+    avatarUrl: httpsAvatar(profile?.profile_image_url ?? data.properties?.profile_image ?? null),
   };
 }
