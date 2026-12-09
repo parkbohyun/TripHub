@@ -1272,6 +1272,9 @@ try {
     });
     check('통장 계정 자신을 주인으로 지정하면 400',
       potSelfOwner.status === 400, `${potSelfOwner.status} ${potSelfOwner.body.error}`);
+    /** 거부 이유를 **정확히** 말한다 — 그 행은 멤버이고, 사람이 아니라서 안 되는 것이다 */
+    check('  └ "멤버가 아니다" 가 아니라 "통장이라서" 라고 말한다',
+      /모임통장 자신은/.test(potSelfOwner.body.error ?? ''), potSelfOwner.body.error);
 
     /**
      * **모임통장 계좌번호는 멤버 전원이 본다.** 개인 계좌(`/api/me/payout`)와 다른

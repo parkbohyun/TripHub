@@ -288,7 +288,13 @@ async function assertActivePerson(tripId: string, userId: string): Promise<void>
     .where(and(eq(tripMembers.tripId, tripId), eq(tripMembers.userId, userId)))
     .limit(1);
 
-  if (!row || row.kind !== 'person') throw badRequest('통장 주인은 이 여행의 멤버여야 합니다');
+  if (!row) throw badRequest('통장 주인은 이 여행의 멤버여야 합니다');
+  /**
+   * 통장 계정 자신을 가리킨 경우 — **"멤버가 아니다" 로 답하면 거짓이다.** 그 행은
+   * `trip_members` 에 있다. 거부하는 이유는 사람이 아니라서이고, 그걸 그대로 말한다
+   * (DB CHECK `trip_pots_owner_not_ledger_chk` 가 마지막 방어선이다).
+   */
+  if (row.kind !== 'person') throw badRequest('모임통장 자신은 주인이 될 수 없습니다');
   if (row.leftAt) throw badRequest('여행에서 나간 멤버는 통장 주인이 될 수 없습니다');
 }
 
