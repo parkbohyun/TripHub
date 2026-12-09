@@ -11,14 +11,17 @@
  */
 import { spawn } from 'node:child_process';
 import net from 'node:net';
+import { nasTarget, sshArgs, sshHost } from '../../scripts/nas-target.mjs';
 
-const LOCAL_PORT = Number(process.argv[2] ?? 15434);
-const KEY = `${process.env.USERPROFILE}\\.ssh\\synology_nas`;
+// 접속 좌표는 `.env.deploy`/환경변수에서만 온다 — 공개 저장소에 기본값을 두지 않는다 (R1)
+const NAS = nasTarget();
+const LOCAL_PORT = Number(process.argv[2] ?? process.env.PG_PROXY_LOCAL_PORT ?? 15434);
+const REMOTE_PORT = Number(process.env.PG_REMOTE_PORT ?? 5433);
 
 /** 파이썬 중계기 — stdin→소켓, 소켓→stdout. base64 로 넘겨 셸 인용 문제를 피한다 */
 const relay = `
 import socket, sys, threading
-s = socket.create_connection(("127.0.0.1", 5433))
+s = socket.create_connection(("127.0.0.1", ${REMOTE_PORT}))
 def up():
     while True:
         b = sys.stdin.buffer.read1(65536)
@@ -36,8 +39,8 @@ const b64 = Buffer.from(relay, 'utf8').toString('base64');
 
 const server = net.createServer((sock) => {
   const ssh = spawn('ssh', [
-    '-i', KEY, '-p', '9922', '-o', 'BatchMode=yes',
-    'parkbohyun@172.30.1.77',
+    ...sshArgs(NAS), '-o', 'BatchMode=yes',
+    sshHost(NAS),
     `python3 -c "import base64,sys;exec(base64.b64decode('${b64}'))"`,
   ]);
 
@@ -52,5 +55,5 @@ const server = net.createServer((sock) => {
 });
 
 server.listen(LOCAL_PORT, '127.0.0.1', () => {
-  console.log(`프록시 준비: 127.0.0.1:${LOCAL_PORT} → NAS 127.0.0.1:5433`);
+  console.log(`프록시 준비: 127.0.0.1:${LOCAL_PORT} → NAS 127.0.0.1:${REMOTE_PORT}`);
 });

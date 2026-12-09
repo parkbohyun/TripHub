@@ -1,3 +1,5 @@
+import { CROSS_ORIGIN_BLOCKED, isCrossOriginMutation } from './origin-guard';
+
 /**
  * API 오류는 전부 이 타입으로 던진다. Route Handler 는 `toResponse` 하나만 호출한다.
  * 사용자에게 보이는 문구(`message`)와 로그용 상세(`detail`)를 분리한다.
@@ -130,12 +132,25 @@ export function requireChanges<T extends Record<string, unknown>>(fields: T): T 
   return fields;
 }
 
-/** Route Handler 공통 래퍼 */
+/**
+ * Route Handler 공통 래퍼.
+ *
+ * **교차 출처 상태 변경을 여기서 막는다** (보안 검토 R5). 라우트마다 기억해서 부르게 하면
+ * 새로 추가되는 라우트가 빠지고, 빠진 것이 보이지 않는 방어는 방어가 아니다. 모든 라우트가
+ * 이 래퍼를 지나므로 여기 한 곳이 전수 적용되는 유일한 지점이다.
+ *
+ * `fn` 이 인자를 선언하지 않은 라우트(`handler(async () => …)`)가 있어서 `args[0]` 을
+ * 런타임에 확인한다 — Next 는 선언과 무관하게 항상 `Request` 를 첫 인자로 넘긴다.
+ */
 export function handler<A extends unknown[]>(
   fn: (...args: A) => Promise<Response>,
 ): (...args: A) => Promise<Response> {
   return async (...args: A) => {
     try {
+      const req = args[0];
+      if (req instanceof Request && isCrossOriginMutation(req)) {
+        throw forbidden(CROSS_ORIGIN_BLOCKED);
+      }
       return await fn(...args);
     } catch (err) {
       return toResponse(err);

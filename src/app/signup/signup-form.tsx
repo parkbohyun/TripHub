@@ -169,6 +169,11 @@ export function SignupForm({ next }: { next?: string }) {
         >
           이름<span className="pl-1 text-(--color-minus)">*</span>
         </label>
+        {/*
+          예시 이름은 **가상의 이름**만 쓴다. 가입 화면은 처음 오는 사람이 마주하는
+          첫 예시 데이터라, 거기에 실제 사람 이름이 박혀 있으면 공개 저장소·스토어
+          스크린샷·심사 자료에 그 이름이 그대로 따라다닌다 (보안 검토 R2).
+        */}
         <input
           id={nicknameId}
           value={nickname}
@@ -178,7 +183,7 @@ export function SignupForm({ next }: { next?: string }) {
           autoComplete="name"
           aria-invalid={nicknameError ? true : undefined}
           className={nicknameError ? INPUT_CLASS_ERROR : INPUT_CLASS}
-          placeholder="예) 박보현"
+          placeholder="예) 홍길동"
         />
         {nicknameError ? (
           <p className="px-1 text-caption text-(--color-minus)">{nicknameError}</p>

@@ -21,8 +21,38 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 
 const KEY_LEN = 32;
-/** 기본 파라미터. N=2^15 는 노드 기본 maxmem(32MB) 안에서 도는 값이다 */
-const DEFAULT = { N: 32768, r: 8, p: 1 } as const;
+
+/**
+ * 기본 파라미터 — **N=2^16** (보안 검토 R10).
+ *
+ * ## 왜 2^15 에서 올렸나
+ *
+ * 2^15 는 노드 기본 `maxmem`(32MB) 안에서 도는 값이라 고른 것이었다. 지금은
+ * `derive()` 가 `maxmem` 을 직접 올리므로 그 제약이 없고, OWASP 현행 권고는 `2^17` 이다.
+ *
+ * ## 왜 권고값 2^17 이 아니라 2^16 인가 — **운영 NAS 에서 측정한 값으로 정했다**
+ *
+ * DS918+ (`node v18.18.2`), 같은 소금으로 3회 평균:
+ *
+ *   | N    | 1회 소요 | 메모리 |
+ *   |------|---------|--------|
+ *   | 2^15 |  232ms  |  32MB  |  ← 고치기 전
+ *   | 2^16 |  464ms  |  64MB  |  ← 지금
+ *   | 2^17 |  939ms  | 128MB  |  ← OWASP 권고
+ *
+ * 2^17 을 쓰지 않는 이유는 로그인 체감(≈1초)보다 **DoS 쪽이 크다.** 이 해시는 로그인
+ * 요청마다 한 번 돌고, 존재하지 않는 계정도 더미 해시로 똑같이 돈다(`repo/credentials.ts`).
+ * 즉 **인증 없이 누구나** 요청 하나로 939ms × 128MB 를 서버에 지울 수 있다. 가용 RAM 2GB
+ * 짜리 NAS 에서 그건 비밀번호 크래킹 비용을 2배 올리는 대가로 너무 크다.
+ *
+ * 2^16 은 오프라인 크래킹 비용을 **2배**로 올리면서 로그인은 0.5초 안에 끝난다.
+ * NAS 가 교체되면 이 표를 다시 재고 올린다 — 숫자 없이 올리지 않는다.
+ *
+ * **기존 해시는 그대로 검증된다.** 파라미터가 해시 문자열에 함께 적혀 있어서
+ * (`scrypt:<N>:<r>:<p>:…`) 옛 2^15 해시도 옛 N 으로 검증되고, 로그인에 성공하면
+ * `needsRehash()` 를 본 호출부가 새 파라미터로 조용히 다시 저장한다.
+ */
+const DEFAULT = { N: 65536, r: 8, p: 1 } as const;
 
 export interface ScryptParams {
   N: number;
@@ -93,4 +123,21 @@ export async function verifyPassword(password: string, stored: string): Promise<
   if (!params) return false;
   const key = await derive(password, params);
   return key.length === params.key.length && timingSafeEqual(key, params.key);
+}
+
+/**
+ * 이 해시가 **지금 기준보다 약한가** — 점진 재해시 판단 (보안 검토 R10).
+ *
+ * 파라미터를 올려도 이미 저장된 해시는 옛 비용 그대로 남는다. 전부 다시 만들 방법은
+ * 없다(원문을 모른다). 대신 **로그인에 성공한 순간에는 원문이 손에 있으므로** 그때
+ * 한 명씩 새 파라미터로 다시 저장한다. 쓰는 사람은 자연히 옮겨가고, 안 쓰는 계정의
+ * 약한 해시는 어차피 로그인에 쓰이지 않는다.
+ *
+ * `p`·`r` 까지 보는 이유: N 만 비교하면 나중에 `r` 을 올렸을 때 조용히 지나친다.
+ * 형식이 깨진 값은 `false` 다 — 재해시가 아니라 **로그인 실패**로 다뤄야 할 입력이다.
+ */
+export function needsRehash(stored: string): boolean {
+  const params = parseHash(stored);
+  if (!params) return false;
+  return params.N < DEFAULT.N || params.r < DEFAULT.r || params.p < DEFAULT.p;
 }

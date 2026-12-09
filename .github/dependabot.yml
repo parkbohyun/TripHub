@@ -1,0 +1,35 @@
+# 의존성 업데이트 PR (보안 검토 R11).
+#
+# **보안 업데이트는 Dependabot alerts 쪽이 따로 만든다** (저장소 Settings → Security).
+# 이 파일은 그것과 별개로, 평소 버전 드리프트를 주 1회 묶어서 올린다. 드리프트를 방치하면
+# 정작 보안 패치가 나왔을 때 메이저를 한꺼번에 건너야 해서 "당장 올릴 수 없는" 상태가 된다.
+
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '05:00'
+      timezone: Asia/Seoul
+    # PR 이 쌓이면 아무도 안 본다 — 한 번에 5개까지만
+    open-pull-requests-limit: 5
+    groups:
+      # 패치·마이너는 한 PR 로 묶는다. 하나씩 오면 리뷰가 형식적이 된다.
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # NAS 가 node 18 고정(DSM 7.1.1 에 v20 패키지가 없다)이라 Next 16 으로 못 간다.
+      # 메이저 PR 이 매주 올라오면 소음이 되고, 진짜 봐야 할 PR 이 그 아래 묻힌다.
+      - dependency-name: next
+        update-types: [version-update:semver-major]
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+
+  # Actions 도 공급망이다. 버전을 고정해 두면 그 버전의 취약점이 그대로 남는다.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3

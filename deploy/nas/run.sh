@@ -4,7 +4,7 @@
 #
 #   ./run.sh start | stop | restart | status | log [lines] | migrate [tag]
 #
-# DSM 작업 스케줄러(트리거: 부팅-업, 사용자: parkbohyun)에 등록할 명령:
+# DSM 작업 스케줄러(트리거: 부팅-업, 사용자: 배포 계정)에 등록할 명령:
 #   /volume1/docker/triphub/run.sh start
 
 set -e

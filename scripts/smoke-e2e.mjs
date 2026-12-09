@@ -89,6 +89,23 @@ async function api(cookie, method, path, body) {
 }
 
 /**
+ * 도래 스캔 실행 — **429(쿨다운)는 기다렸다 다시 부른다.**
+ *
+ * `/api/push/reminders/run` 에 10초 쿨다운이 생겼다(보안 검토 R12: 로그인한 사람이면
+ * 누구나 전체 스캔을 반복시켜 NAS 커넥션을 소진시킬 수 있었다). 스모크는 이 엔드포인트를
+ * 연달아 두 번 부르므로 여기서 기다려 준다 — 쿨다운을 테스트 때문에 없애면
+ * 방어가 "테스트에서만 꺼지는" 것이 아니라 그냥 없는 것이 된다.
+ */
+async function runReminderScan(cookie) {
+  for (let i = 0; i < 20; i += 1) {
+    const res = await api(cookie, 'POST', '/api/push/reminders/run');
+    if (res.status !== 429) return res;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return { status: 429, body: { error: '쿨다운이 풀리지 않았다 (20초 대기)' } };
+}
+
+/**
  * 페이지(HTML) 요청. API 만 검사하면 **서버 렌더링 단계의 오류를 놓친다** —
  * `db.execute()` 가 timestamptz 를 문자열로 주는데 Date 로 다뤄서 페이지가 500 났던 적이 있다.
  * 그 버그는 "나간 멤버가 한 명 이상 있을 때만" 재현됐다. 그래서 데이터가 있는 상태로 렌더를 본다.
@@ -2326,7 +2343,7 @@ try {
     SELECT reminded_at IS NULL AS pending FROM itinerary_items WHERE id = ${dueItem.body.id}`;
   check('아직 알림 보내지 않은 상태', beforeScan.pending === true);
 
-  const scan = await api(A, 'POST', '/api/push/reminders/run');
+  const scan = await runReminderScan(A);
   check('도래 스캔 실행', scan.status === 200, JSON.stringify(scan.body));
 
   const [afterScan] = await sql`
@@ -2343,7 +2360,7 @@ try {
     dayDate: near.toISOString().slice(0, 10),
     startTime: near.toISOString().slice(11, 16),
   });
-  const scan2 = await api(A, 'POST', '/api/push/reminders/run');
+  const scan2 = await runReminderScan(A);
   check('임박한 일정은 스캔 대상', scan2.body.scanned >= 1, JSON.stringify(scan2.body));
   const [afterScan2] = await sql`
     SELECT reminded_at IS NOT NULL AS done FROM itinerary_items WHERE id = ${dueItem.body.id}`;

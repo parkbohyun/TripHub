@@ -19,27 +19,20 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appOrigin, nasTarget, sshArgs, sshHost } from './nas-target.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/* ── NAS 접속 정보는 deploy.mjs 와 같은 규칙으로 읽는다 ── */
-const NAS = {
-  host: process.env.NAS_HOST ?? '172.30.1.77',
-  user: process.env.NAS_USER ?? 'parkbohyun',
-  port: process.env.NAS_PORT ?? '9922',
-  key:
-    process.env.NAS_KEY ??
-    join(process.env.USERPROFILE ?? process.env.HOME ?? '', '.ssh', 'synology_nas'),
-  dir: process.env.NAS_DIR ?? '/volume1/docker/triphub',
-};
-const ORIGIN = process.env.APP_ORIGIN ?? 'https://trip.d-hub.kr';
+/* ── NAS 접속 정보는 deploy.mjs 와 같은 규칙으로 읽는다 (코드에 기본값을 두지 않는다 — R1) ── */
+const NAS = nasTarget();
+const ORIGIN = appOrigin();
 
 function ssh(remote) {
   return execFileSync(
     'ssh',
-    ['-i', NAS.key, '-p', NAS.port, `${NAS.user}@${NAS.host}`, remote],
+    [...sshArgs(NAS), sshHost(NAS), remote],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
   ).trim();
 }

@@ -40,13 +40,67 @@ export interface LoginGuard {
 }
 
 /**
- * **프록시 뒤에 있으므로 `X-Forwarded-For` 의 첫 번째 값**이 실제 클라이언트다.
- * 헤더 자체는 위조할 수 있지만, 그러면 공격자가 자기 카운터를 분산시키는 것뿐이고
- * 전역 카운터가 그걸 받는다. 첫 값을 쓰는 이유는 우리 nginx 가 뒤에 덧붙이기 때문이다.
+ * 클라이언트 IP — **오른쪽부터 센다** (보안 검토 R9).
+ *
+ * ## 고치기 전에는 왼쪽 끝을 썼고, 그건 공격자가 쓰는 값이었다
+ *
+ * 체인은 `클라이언트 → Cloudflare → DSM nginx → node` 다. 두 프록시 모두
+ * `X-Forwarded-For` 를 **덮어쓰지 않고 덧붙인다.** 그래서 공격자가 요청에
+ * `X-Forwarded-For: 1.2.3.4` 를 실어 보내면 node 가 보는 값은
+ *
+ *     1.2.3.4, <진짜 클라이언트>, <cloudflare>
+ *      ↑ 공격자가 지어낸 값
+ *
+ * 가 된다. 첫 값을 믿으면 **공격자가 매 요청마다 자기 카운터 칸을 골라 바꿀 수 있고**,
+ * IP별 한도(8회)는 그 순간 사라진다. 남는 것은 전역 한도(300회)뿐인데, 전역 한도는
+ * 서비스 거부로 쓰이지 않게 일부러 넉넉히 잡아 둔 값이라 방어선이 못 된다.
+ *
+ * ## 그래서 어떻게 세는가
+ *
+ * 1. **`CF-Connecting-IP` 를 가장 먼저 본다.** Cloudflare 는 이 헤더를 클라이언트가
+ *    보낸 값과 무관하게 **덮어쓴다** — 체인에서 유일하게 위조할 수 없는 값이다.
+ * 2. 없으면 `X-Forwarded-For` 를 **오른쪽에서** `TRUSTED_PROXY_HOPS` 만큼 들어간 값.
+ *    오른쪽 끝은 우리 nginx 가 직접 본 상대(= Cloudflare)라 위조가 불가능하고,
+ *    거기서 신뢰하는 프록시 수만큼만 왼쪽으로 간다. 공격자가 아무리 긴 목록을 앞에
+ *    붙여도 우리가 읽는 위치는 **끝에서부터** 정해지므로 영향을 받지 않는다.
+ * 3. 그래도 없으면 `X-Real-IP`(nginx 가 직접 넣는다) → 마지막으로 `unknown`.
+ *
+ * **기본값은 1 이다** — "오른쪽 끝" 이고, 어떤 구성에서도 위조되지 않는다.
+ * 운영(Cloudflare + nginx)에서는 `CF-Connecting-IP` 로 처리되므로 이 값이 쓰이지 않지만,
+ * Cloudflare 를 걷어내거나 프록시 단수를 바꾸면 `TRUSTED_PROXY_HOPS` 를 맞춰야 한다.
+ * 늘려 잡는 것은 **그만큼 위조를 허용한다는 뜻**이라 기본값을 늘리지 않는다.
+ *
+ * ## 남는 한계 — 적어 두고 간다
+ *
+ * Cloudflare 를 우회해 오리진에 직접 붙으면 `CF-Connecting-IP` 를 지어낼 수 있다.
+ * 그 경우 공격자는 **자기 카운터를 분산시키는 것뿐**이고 전역 카운터가 그걸 받는다 —
+ * 고치기 전과 같은 수준이지, 나빠지지는 않는다. 오리진을 Cloudflare 에서만 받도록
+ * 막는 것은 저장소가 아니라 네트워크 설정의 일이다(계획서 10장 범위 밖).
  */
+const DEFAULT_TRUSTED_HOPS = 1;
+
+function trustedHops(): number {
+  const n = Number(process.env.TRUSTED_PROXY_HOPS);
+  return Number.isInteger(n) && n >= 1 ? n : DEFAULT_TRUSTED_HOPS;
+}
+
 function clientIp(req: Request): string {
+  const cf = req.headers.get('cf-connecting-ip')?.trim();
+  if (cf) return cf;
+
   const xff = req.headers.get('x-forwarded-for');
-  if (xff) return xff.split(',')[0]!.trim();
+  if (xff) {
+    const parts = xff
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      // 목록이 신뢰 홉 수보다 짧으면 **가장 왼쪽**에서 멈춘다 (그 이상 갈 곳이 없다)
+      const idx = Math.max(0, parts.length - trustedHops());
+      return parts[idx] ?? parts[0]!;
+    }
+  }
+
   return req.headers.get('x-real-ip')?.trim() || 'unknown';
 }
 

@@ -14,17 +14,13 @@ import { execFileSync, execSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { nasTarget, sshArgs, sshHost } from './nas-target.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
 
-const NAS = {
-  host: process.env.NAS_HOST ?? '172.30.1.77',
-  port: process.env.NAS_PORT ?? '9922',
-  user: process.env.NAS_USER ?? 'parkbohyun',
-  key: process.env.NAS_KEY ?? join(process.env.USERPROFILE ?? process.env.HOME ?? '', '.ssh', 'synology_nas'),
-  dir: process.env.NAS_DIR ?? '/volume1/docker/triphub',
-};
+// 접속 좌표는 코드가 아니라 `.env.deploy`/환경변수에서 온다 — 없으면 여기서 멈춘다 (R1)
+const NAS = nasTarget();
 
 const args = process.argv.slice(2);
 const noBuild = args.includes('--no-build');
@@ -52,7 +48,7 @@ function sh(cmd, opts = {}) {
 function ssh(remoteCmd) {
   return execFileSync(
     'ssh',
-    ['-i', NAS.key, '-p', NAS.port, `${NAS.user}@${NAS.host}`, remoteCmd],
+    [...sshArgs(NAS), sshHost(NAS), remoteCmd],
     { stdio: 'inherit' },
   );
 }
@@ -62,7 +58,7 @@ function scp(localPath, remotePath) {
   //      "subsystem request failed" 로 실패하므로 레거시 SCP 프로토콜을 강제한다.
   return execFileSync(
     'scp',
-    ['-O', '-i', NAS.key, '-P', NAS.port, localPath, `${NAS.user}@${NAS.host}:${remotePath}`],
+    ['-O', '-i', NAS.key, '-P', NAS.port, localPath, `${sshHost(NAS)}:${remotePath}`],
     { stdio: 'inherit' },
   );
 }

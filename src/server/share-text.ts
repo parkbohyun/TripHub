@@ -48,7 +48,7 @@ export async function shareText(
   const trip = await getTrip(ctx);
   /**
    * **모임통장도 이름이 있어야 한다** (0019). `trip.members` 는 사람만 담고 있는데
-   * 송금 경로에는 통장 줄이 나온다 — 안 넣으면 카톡에 붙는 텍스트가 `? → 박보현` 이 된다.
+   * 송금 경로에는 통장 줄이 나온다 — 안 넣으면 카톡에 붙는 텍스트가 `? → 홍길동` 이 된다.
    */
   const nameOf = new Map(trip.members.map((m) => [m.userId, m.displayName]));
   if (trip.pot) nameOf.set(trip.pot.ledgerUserId, trip.pot.label);

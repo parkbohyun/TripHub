@@ -1,0 +1,83 @@
+# 공개 저장소의 자동 방어 (보안 검토 R11).
+#
+# 검토 전에는 `.github/` 자체가 없었다. 즉 PR 에 무엇이 들어오든 사람 눈이 유일한 검사였다.
+# 공개 저장소에서 **무료로 켤 수 있는 것**부터 켠다.
+#
+# 여기서 도는 네 가지:
+#   1. 히스토리 시크릿 스캔 (gitleaks)  — 커밋된 키를 되돌릴 수 없게 되기 전에 잡는다
+#   2. 의존성 취약점 (npm audit)       — 운영에 들어가는 것만 본다(--omit=dev)
+#   3. 타입 검사 · 테스트               — 보안 수정에 붙인 회귀 테스트가 실제로 돌게 한다
+#
+# **권한은 읽기만 준다** (`permissions: contents: read`). 기본값은 저장소 설정에 따라
+# 쓰기가 될 수 있고, 포크 PR 에서 도는 워크플로에 쓰기 권한을 주면 그 PR 의 코드가
+# 저장소를 건드릴 수 있다. 시크릿도 쓰지 않으므로 포크 PR 에 노출될 것이 없다.
+
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # 새로 공개된 CVE 는 코드를 안 바꿔도 생긴다 → 주 1회 혼자서도 돈다
+  schedule:
+    - cron: '0 20 * * 0' # 월요일 05:00 KST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: 히스토리 시크릿 스캔
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # gitleaks 는 **히스토리 전체**를 본다. 기본값(depth 1)이면 최신 커밋만 보고
+          # "깨끗함" 이라고 답한다 — 그건 검사하지 않은 것과 같다.
+          fetch-depth: 0
+
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          # 탐지된 값을 로그에 그대로 찍지 않는다. 공개 저장소의 Actions 로그는 누구나 읽는다.
+          GITLEAKS_ENABLE_SUMMARY: 'true'
+
+  deps:
+    name: 의존성 취약점
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # NAS 가 node 18 고정이다 — 여기서 더 높은 버전으로 통과시키면
+          # 운영에서만 깨지는 차이를 CI 가 못 잡는다 (`next` 를 ~15.5 로 핀한 이유와 같다)
+          node-version: '18.18.2'
+          cache: npm
+
+      - run: npm ci
+
+      # 운영에 들어가는 의존성만 본다. devDependency 의 CVE 는 배포물에 없다.
+      - name: npm audit (production)
+        run: npm audit --omit=dev --audit-level=high
+
+      # 참고용 — 실패시키지 않는다. 막아야 할 것은 위의 high 이상이다.
+      - name: npm audit (전체, 참고)
+        run: npm audit || true
+
+  checks:
+    name: 타입 검사 · 테스트
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18.18.2'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test

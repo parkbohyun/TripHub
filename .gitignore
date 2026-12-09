@@ -8,7 +8,9 @@ next-env.d.ts
 # 시크릿 — 절대 커밋하지 않는다
 .env
 .env.*
+# 예외는 **값이 비어 있는 템플릿**뿐이다. `.env.deploy` 자체는 위 규칙에 걸려 커밋되지 않는다.
 !.env.example
+!.env.deploy.example
 
 # 로컬 업로드/릴리스 산출물
 .uploads/
