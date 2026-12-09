@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { InstallButton } from '@/components/install';
 import { DeleteAccount } from '@/components/delete-account';
+import { DevModeTap } from '@/components/dev-mode-tap';
 import { LoginMethods } from '@/components/login-methods';
 import { NativePushToggle } from '@/components/native-push';
 import { NotifyPrefs } from '@/components/notify-prefs';
@@ -63,6 +64,8 @@ export default async function SettingsPage({
         <section className="pb-6">
           <SectionTitle>계정</SectionTitle>
           <Card>
+            {/* 프로필을 5번 누르면 개발자 모드 (테스트 알림·진단 문구) — `components/dev-mode-tap.tsx` */}
+            <DevModeTap>
             <div className="flex items-center gap-3">
               {/* 카카오 프로필 이미지 — next/image 최적화를 끄고 있어 img 를 그대로 쓴다 */}
               {user.avatarUrl ? (
@@ -84,6 +87,7 @@ export default async function SettingsPage({
                 </p>
               </div>
             </div>
+            </DevModeTap>
             <p className="pt-3 text-caption leading-relaxed text-(--color-ink-soft)">
               이름과 프로필 사진은 카카오에서 가져옵니다. 여행 안에서 쓰는 표시명은 여행별로
               따로 정할 수 있습니다(여행 → 설정 → 멤버).

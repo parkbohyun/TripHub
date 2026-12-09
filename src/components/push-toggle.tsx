@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useDevMode } from '@/lib/dev-mode';
 import { InstallButton } from './install';
 import { Button } from './ui';
 
@@ -24,6 +25,7 @@ type State =
   | 'on';
 
 export function PushToggle() {
+  const dev = useDevMode();
   const [state, setState] = useState<State>('checking');
   const [devices, setDevices] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -105,7 +107,12 @@ export function PushToggle() {
       setState('on');
       setNotice('이 기기에서 알림을 받습니다.');
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : '알림을 켜지 못했습니다.');
+      // 원본 오류는 개발자 모드에서만 (`lib/dev-mode.ts`)
+      setNotice(
+        dev && err instanceof Error
+          ? err.message
+          : '알림을 켜지 못했습니다. 잠시 후 다시 시도해 주세요.',
+      );
     } finally {
       setBusy(false);
     }
@@ -211,20 +218,23 @@ export function PushToggle() {
               </Button>
             ) : (
               <>
-                <Button
-                  onClick={test}
-                  state={busy ? 'loading' : 'idle'}
-                  className="flex-1"
-                >
-                  테스트 알림
-                </Button>
+                {/* 테스트 발송은 진단용이다 — 개발자 모드에서만 (`lib/dev-mode.ts`) */}
+                {dev ? (
+                  <Button onClick={test} state={busy ? 'loading' : 'idle'} className="flex-1">
+                    테스트 알림
+                  </Button>
+                ) : (
+                  <p className="flex-1 self-center text-meta text-(--color-ink-soft)">
+                    이 기기에서 알림을 받고 있습니다.
+                  </p>
+                )}
                 <Button variant="ghost" onClick={disable} disabled={busy}>
                   끄기
                 </Button>
               </>
             )}
           </div>
-          {devices > 0 && (
+          {dev && devices > 0 && (
             <p className="text-caption text-(--color-ink-soft)">
               내 계정에 등록된 기기 {devices}대
             </p>
