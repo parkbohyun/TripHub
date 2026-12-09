@@ -36,6 +36,8 @@ export function PasswordField({
   /** 서버가 돌려준 오류 — 테두리와 문구를 같이 바꾼다 */
   error,
   required = false,
+  /** 칸을 벗어날 때 — 확인 칸이 "다 친 뒤에만" 일치 여부를 보려고 쓴다 */
+  onBlur,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -46,6 +48,7 @@ export function PasswordField({
   showStrength?: boolean;
   error?: string | null;
   required?: boolean;
+  onBlur?: () => void;
 }) {
   const [visible, setVisible] = useState(false);
   const inputId = useId();
@@ -68,6 +71,7 @@ export function PasswordField({
           type={visible ? 'text' : 'password'}
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          {...(onBlur ? { onBlur } : {})}
           /**
            * `maxLength` 를 두는 이유: scrypt 는 입력 길이에 비례해 느려진다. 브라우저에서
            * 먼저 막아도 서버가 다시 보지만(`assertUsablePassword`), 여기서 막으면

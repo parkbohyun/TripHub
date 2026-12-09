@@ -50,15 +50,16 @@ export default async function ForgotPasswordPage() {
           </p>
           <p>
             <strong>카카오로 시작하셨다면</strong> 비밀번호가 없습니다.{' '}
-            <Link href="/login" className="text-(--color-brand-ink) underline">
+            {/* 곧바로 카카오 인증으로 — `<a>` 여야 iOS 앱이 가로챈다 (`sign-in-buttons.tsx`) */}
+            <a href="/api/auth/kakao/start" className="text-(--color-brand-ink) underline">
               카카오로 로그인
-            </Link>
+            </a>
             하시면 됩니다.
           </p>
         </div>
 
         <p className="pt-8 text-center text-meta text-(--color-ink-soft)">
-          <Link href="/login" className="text-(--color-brand-ink) underline">
+          <Link href="/login/email" className="text-(--color-brand-ink) underline">
             로그인으로 돌아가기
           </Link>
         </p>

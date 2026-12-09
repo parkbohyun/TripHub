@@ -2,7 +2,7 @@ import { BrandMark } from '@/components/brand';
 import { Icon } from '@/components/icons';
 import Link from 'next/link';
 import { headers } from 'next/headers';
-import { AppleSignIn } from '@/components/apple-sign-in';
+import { SignInButtons } from '@/components/sign-in-buttons';
 import { InstallButton } from '@/components/install';
 import { TopBar } from '@/components/top-bar';
 import { Empty, FOCUS_RING, Money } from '@/components/ui';
@@ -194,36 +194,12 @@ function Landing({ inIOSApp }: { inIOSApp: boolean }) {
       <SettlementProof />
 
       {/*
-        **들어오는 길을 둘 다 보여준다.**
+        **누르면 곧바로 그 인증으로 간다** (`sign-in-buttons.tsx`).
 
-        전에는 `카카오로 시작하기` 하나뿐이었다. 그 버튼은 `/login` 으로 가고 거기에
-        이메일 경로가 있지만, **버튼 이름이 "카카오로" 라서 카카오가 없는 사람은 누르지
-        않는다.** 가입 기능을 만들어 두고 첫 화면에서 막아 둔 셈이었다 (사용자 지적).
-
-        카카오를 위에 두는 것은 유지한다 — 한 번 눌러 끝나는 쪽이 기본이어야 한다.
+        전에는 카카오 버튼이 `/login` 으로 가서 같은 선택지를 한 번 더 골라야 했고, 버튼
+        문구도 셋이 제각각이었다 (사용자 지적). `/login` 도 같은 묶음을 쓴다.
       */}
-      <div className="space-y-2.5">
-        {/* iOS 앱에서는 첫 화면에도 애플 로그인을 카카오와 같은 무게로 둔다 (지침 4.8) */}
-        {inIOSApp && <AppleSignIn />}
-        <Link
-          href="/login"
-          className="block rounded-(--radius-card) bg-[#FEE500] px-5 py-4 text-center text-body font-semibold text-[#191600]"
-        >
-          카카오로 시작하기
-        </Link>
-        <Link
-          href="/signup"
-          className={`block rounded-(--radius-card) border border-(--color-line) bg-(--color-card) px-5 py-4 text-center text-body font-semibold shadow-(--shadow-card) ${FOCUS_RING}`}
-        >
-          이메일로 가입
-        </Link>
-        <p className="pt-1 text-center text-meta text-(--color-ink-soft)">
-          이미 계정이 있나요?{' '}
-          <Link href="/login" className="text-(--color-brand-ink) underline">
-            로그인
-          </Link>
-        </p>
-      </div>
+      <SignInButtons inIOSApp={inIOSApp} />
 
       <div className="space-y-3 border-t border-(--color-line) pt-6">
         <p className="text-meta text-(--color-ink-soft)">

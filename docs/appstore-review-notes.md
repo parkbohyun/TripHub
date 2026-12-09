@@ -60,10 +60,9 @@ login - Kakao requires a Korean Kakao account and may ask for extra SMS
 verification from your location.
 
 1. Launch the app. The first screen has three buttons ("Apple로 계속하기",
-   "카카오로 시작하기", "이메일로 가입"); below them, tap the underlined
-   link "로그인".
-2. On the sign-in screen, scroll to the bottom and tap the small underlined
-   link "심사용 로그인" (Reviewer sign-in).
+   "카카오로 계속하기", "이메일로 계속하기"). Tap "이메일로 계속하기".
+2. On the email sign-in screen, scroll to the bottom and tap the small
+   underlined link "심사용 로그인" (Reviewer sign-in).
 3. Enter the User Name and Password provided above, then tap "로그인".
 
 This account is pre-provisioned with two demo trips and has no feature limits.
@@ -100,7 +99,7 @@ and the sign-in screen ("Apple로 계속하기"), above Kakao and at the same si
 We request only the user's name (used once as a nickname) and do not request
 or store the email address. When an account is deleted in the app, we revoke
 the Apple token through Apple's REST API. We also operate our own email and
-password accounts ("이메일로 가입").
+password accounts ("이메일로 계속하기").
 
 == NO PAYMENTS (Guideline 3.1.1) ==
 The app does not sell any digital content and contains no in-app purchase.
@@ -135,12 +134,13 @@ day and can provide a video walkthrough in English.
 > (README 15번의 교훈 — *"동작한다" 와 "찾을 수 있다" 는 다르다*).
 > **랜딩 문구를 바꾸면 이 메모도 같이 고친다.**
 >
-> 로그인 절차는 2026-12-09 기준 실제 화면과 맞췄다. 랜딩의 노란 버튼 `카카오로 시작하기` 는
-> 카카오로 바로 가지 않고 `/login` 을 연다. 하지만 심사자에게는 **"카카오 버튼을 누르라"** 와
-> **"카카오를 쓰지 말라"** 가 함께 읽혀서, 처음부터 밑줄 링크 `로그인` 으로 안내한다.
-> `심사용 로그인` 은 `/login` 맨 아래에 있다(`src/app/login/review-login.tsx`).
+> 로그인 절차는 2026-12-09 **로그인 단순화** 이후 화면에 맞췄다 (`docs/login-simplify-plan-2026-12-09.md`).
+> 첫 화면의 세 버튼은 모두 `○○로 계속하기` 이고, **누르면 곧바로 그 인증으로 간다** — 노란
+> `카카오로 계속하기` 는 카카오 인증 창을 연다. 그래서 심사자는 세 번째 `이메일로 계속하기` 로
+> 보낸다. `심사용 로그인` 은 `/login/email` 맨 아래에 있다(`src/app/login/email/review-login.tsx`).
+> 예전의 밑줄 링크 `로그인` 은 없앴다.
 >
-> ⚠ **애플 로그인이 생기면서 첫 화면의 버튼이 둘에서 셋이 됐다** (`src/app/page.tsx` 206~219행).
+> ⚠ **애플 로그인이 생기면서 첫 화면의 버튼이 둘에서 셋이 됐다** (`src/components/sign-in-buttons.tsx`).
 > 메모가 "두 버튼 아래" 라고 말하던 때가 있었는데, 심사자는 적힌 대로 세어 보고 다르면
 > **"안내가 틀렸다" 가 아니라 "앱이 설명과 다르다"** 로 읽는다. 랜딩 버튼을 더하거나 뺄 때
 > 이 문단을 같이 고친다.

@@ -3392,33 +3392,42 @@ try {
     /** 입력 전에 "이 주소로 확인 메일이 간다" 를 알려야 한다 (아무 주소나 적지 않게) */
     check('  └ 이메일 칸에 확인 메일 발송을 적는다', /확인 메일<\/strong>이 갑니다/.test(signupHtml));
 
-    const loginPage = await fetch(`${BASE}/login`);
+    /**
+     * **고른 방법이 곧바로 그 인증으로 이어져야 한다** (`sign-in-buttons.tsx`).
+     *
+     * 전에는 랜딩의 `카카오로 시작하기` 가 `/login` 으로 가서 같은 선택지를 한 번 더
+     * 골라야 했고, 이메일 폼도 그 화면에 접혀 있었다 (사용자 지적). 이제 카카오는
+     * 인가 주소로, 이메일은 폼이 펼쳐진 `/login/email` 로 바로 간다.
+     */
+    const loginPage = await fetch(`${BASE}/login?next=${encodeURIComponent('/i/abc')}`);
     const loginHtml = await loginPage.text();
-    check('로그인 화면에 이메일 경로가 있다', /이메일로 로그인/.test(loginHtml));
-    check('로그인 화면에 간편 로그인 설명이 있다', /무엇이 넘어가나요/.test(loginHtml));
-    /**
-     * **폼을 펼치지 않아도 가입 링크가 보여야 한다.** 전에는 폼 안에만 있었고,
-     * 계정이 없는 사람은 "로그인" 을 눌러볼 이유가 없어서 거기까지 가지 않았다.
-     */
-    check('로그인 화면에 가입 링크가 (접힌 상태에서도) 있다', /이메일로 가입/.test(loginHtml));
-    /**
-     * **비밀번호 찾기도 접힌 상태에서 보여야 한다.** 폼 안에만 두면 잊은 사람이
-     * 틀린 비밀번호를 한 번 넣어 본 다음에야 링크를 보게 된다 — 가입 입구를 폼
-     * 안에만 뒀던 것과 같은 종류의 누락이다.
-     */
-    check('로그인 화면에 비밀번호 찾기가 (접힌 상태에서도) 있다',
-      /비밀번호를 잊으셨나요/.test(loginHtml) && /forgot-password/.test(loginHtml));
+    check('로그인 화면에 세 문구가 `계속하기` 로 맞다',
+      /카카오로 계속하기/.test(loginHtml) && /이메일로 계속하기/.test(loginHtml));
+    check('  └ 카카오 버튼이 인가 주소로 바로 가고 next 를 넘긴다',
+      /href="\/api\/auth\/kakao\/start\?next=%2Fi%2Fabc"/.test(loginHtml));
+    check('  └ 이메일 버튼이 /login/email 로 가고 next 를 넘긴다',
+      /href="\/login\/email\?next=%2Fi%2Fabc"/.test(loginHtml));
+    check('  └ 간편 로그인 설명 접이식은 없앴다', !/무엇이 넘어가나요/.test(loginHtml));
 
-    /**
-     * **랜딩(`/`)이 첫 화면이다.** 거기에 `카카오로 시작하기` 만 있으면 카카오가 없는
-     * 사람은 들어올 길을 찾지 못한다 — 가입 기능을 만들어 두고 입구를 막은 셈이다.
-     * 실제로 그렇게 배포됐고 사용자가 지적했다.
-     */
+    const emailPage = await fetch(`${BASE}/login/email`);
+    const emailHtml = await emailPage.text();
+    check('이메일 로그인 화면이 열린다', emailPage.status === 200, `status=${emailPage.status}`);
+    check('  └ 폼이 처음부터 펼쳐져 있다 (이메일 칸이 있다)', /type="email"/.test(emailHtml));
+    check('  └ 가입 링크가 있다', /이메일로 가입/.test(emailHtml) && /href="\/signup"/.test(emailHtml));
+    check('  └ 비밀번호 찾기가 있다',
+      /비밀번호를 잊으셨나요/.test(emailHtml) && /forgot-password/.test(emailHtml));
+    check('  └ 다른 로그인 수단을 다시 보여주지 않는다', !/카카오로 계속하기<\/a>/.test(emailHtml));
+
+    /** 가입·재설정 모두 확인 칸이 있다 (사용자 요청) */
+    check('가입 화면에 비밀번호 확인 칸이 있다', /비밀번호 확인/.test(signupHtml));
+
     const landing = await fetch(`${BASE}/`);
     const landingHtml = await landing.text();
-    check('랜딩에 카카오 경로가 있다', /카카오로 시작하기/.test(landingHtml));
-    check('랜딩에 이메일 가입 경로가 있다', /이메일로 가입/.test(landingHtml));
-    check('랜딩에 로그인 링크가 있다', /이미 계정이 있나요/.test(landingHtml));
+    check('랜딩의 카카오 버튼이 인가 주소로 바로 간다',
+      /href="\/api\/auth\/kakao\/start"[^>]*>카카오로 계속하기/.test(landingHtml));
+    check('랜딩에 이메일 경로가 있다', /href="\/login\/email"[^>]*>이메일로 계속하기/.test(landingHtml));
+    check('  └ 옛 문구가 남지 않았다',
+      !/카카오로 시작하기/.test(landingHtml) && !/이미 계정이 있나요/.test(landingHtml));
 
     const welcome = await fetch(`${BASE}/welcome`, { redirect: 'manual' });
     check('온보딩은 비로그인이면 로그인으로 보낸다',
@@ -3446,6 +3455,14 @@ try {
     const res = await probe({ id: 'smoke-not-a-real-id', password: 'smoke-not-a-real-password' });
     const enabled = res.status !== 404;
     console.log(`   심사용 로그인: ${enabled ? '켜짐' : '꺼짐 (404)'}`);
+
+    /**
+     * 입구는 `/login/email` 에만 있다 — 심사 안내가 "이메일로 계속하기 → 심사용 로그인" 으로
+     * 적혀 있다 (`docs/appstore-review-notes.md`, `deploy/play/app-access.md`). 꺼져 있으면 없다.
+     */
+    const reviewEntry = /심사용 로그인/.test(await (await fetch(`${BASE}/login/email`)).text());
+    check(`이메일 로그인 화면의 심사용 입구가 설정과 맞다 (${enabled ? '있음' : '없음'})`,
+      reviewEntry === enabled);
 
     if (!enabled) {
       check('꺼져 있으면 POST 가 404', res.status === 404, `status=${res.status}`);

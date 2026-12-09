@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { TopBar } from '@/components/top-bar';
 import { getCurrentUser } from '@/server/auth';
@@ -25,12 +24,9 @@ export default async function SignupPage({
       <main className="mx-auto max-w-md px-6 py-12">
         <header className="pb-8">
           <h1 className="text-heading font-bold tracking-tight">이메일로 가입</h1>
+          {/* 다른 로그인 수단을 여기서 다시 권하지 않는다 — 이미 이메일을 고른 사람이 온다 */}
           <p className="pt-2 text-body leading-relaxed text-(--color-ink-soft)">
-            카카오 계정이 없어도 쓸 수 있습니다.{' '}
-            <Link href={next ? `/login?next=${encodeURIComponent(next)}` : '/login'} className="text-(--color-brand-ink) underline">
-              카카오로 시작
-            </Link>
-            하면 가입 절차가 없습니다.
+            이메일과 비밀번호로 계정을 만듭니다.
           </p>
         </header>
 

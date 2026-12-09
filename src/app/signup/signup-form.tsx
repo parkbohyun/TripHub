@@ -27,6 +27,7 @@ export function SignupForm({ next }: { next?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordConfirm, setPasswordConfirm] = useState('');
   const [nickname, setNickname] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,13 +52,27 @@ export function SignupForm({ next }: { next?: string }) {
   const nicknameError =
     touched.nickname && nickname.trim().length === 0 ? '이름을 입력해 주세요' : null;
   const passwordError = serverError?.field === 'password' ? serverError.message : null;
+  /**
+   * 확인 칸은 **다 친 뒤에만** 본다 — 칸을 벗어났거나 제출했을 때. 한 글자 칠 때마다
+   * "일치하지 않습니다" 가 뜨면 아직 치는 중인데 틀렸다고 말하는 셈이다.
+   * 비밀번호 칸을 나중에 고쳐도 다시 계산된다 (값에서 바로 구한다).
+   */
+  const passwordsMatch = password === passwordConfirm;
+  const confirmError =
+    touched.passwordConfirm && !passwordsMatch ? '비밀번호가 일치하지 않습니다' : null;
 
   const canSubmit =
-    emailShape && nickname.trim().length > 0 && !strength.blocked && agreed && !busy;
+    emailShape &&
+    nickname.trim().length > 0 &&
+    !strength.blocked &&
+    passwordConfirm.length > 0 &&
+    passwordsMatch &&
+    agreed &&
+    !busy;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    setTouched({ email: true, nickname: true });
+    setTouched({ email: true, nickname: true, passwordConfirm: true });
     setServerError(null);
     if (!canSubmit) return;
 
@@ -162,6 +177,22 @@ export function SignupForm({ next }: { next?: string }) {
         hint="10자 이상. 기호를 섞는 것보다 길게 쓰는 것이 더 안전합니다."
       />
 
+      {/*
+        **확인 칸** — 서버로 보내지 않는다. 같은 값을 두 번 받아 오타를 거르는 일은 화면의
+        몫이고, API 를 직접 부르는 쪽에는 의미가 없다 (`signupSchema` 는 그대로다).
+      */}
+      <PasswordField
+        value={passwordConfirm}
+        onChange={setPasswordConfirm}
+        onBlur={() => setTouched((t) => ({ ...t, passwordConfirm: true }))}
+        label="비밀번호 확인"
+        autoComplete="new-password"
+        showStrength={false}
+        required
+        {...(confirmError ? { error: confirmError } : {})}
+        hint="같은 비밀번호를 한 번 더 입력해 주세요."
+      />
+
       <div className="space-y-1.5">
         <label
           htmlFor={nicknameId}
@@ -249,7 +280,9 @@ export function SignupForm({ next }: { next?: string }) {
 
       <p className="text-center text-meta text-(--color-ink-soft)">
         이미 계정이 있나요?{' '}
-        <Link href="/login" className="text-(--color-brand-ink) underline">
+        <Link
+          href={next ? `/login/email?next=${encodeURIComponent(next)}` : '/login/email'}
+          className="text-(--color-brand-ink) underline">
           로그인
         </Link>
       </p>

@@ -9,24 +9,31 @@ import { passwordStrength } from '@/lib/password-strength';
 /**
  * 새 비밀번호 입력.
  *
- * **확인란(비밀번호 재입력)을 두지 않는다.** 대신 `PasswordField` 의 보기/숨기기로
- * 직접 확인하게 한다 — 가입 화면과 같은 판단이다. 두 칸을 맞추게 하면 오타를
- * 두 번 똑같이 치는 일이 생기고, 그때 확인란은 아무것도 걸러내지 못한다.
+ * **확인 칸(비밀번호 재입력)을 둔다** — 가입 화면과 같다. 전에는 보기/숨기기만으로
+ * 충분하다고 봤지만, 사용자 요청으로 두 화면 모두 확인 칸을 두기로 했다. 확인 칸은
+ * 다 친 뒤에만(칸을 벗어났을 때) 일치 여부를 보고, 서버로는 보내지 않는다.
  *
  * **결과를 미리 알린다** — 바꾸면 모든 기기에서 로그아웃된다. 누른 뒤에 알게 되면
  * "왜 다 로그아웃됐지" 가 된다.
  */
 export function ResetPasswordForm({ token }: { token: string }) {
   const [password, setPassword] = useState('');
+  const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [confirmTouched, setConfirmTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ email: string } | null>(null);
 
   const strength = passwordStrength(password);
-  const canSubmit = password.length > 0 && !strength.blocked && !busy;
+  const passwordsMatch = password === passwordConfirm;
+  const confirmError =
+    confirmTouched && !passwordsMatch ? '비밀번호가 일치하지 않습니다' : null;
+  const canSubmit =
+    password.length > 0 && !strength.blocked && passwordConfirm.length > 0 && passwordsMatch && !busy;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    setConfirmTouched(true);
     if (!canSubmit) return;
     setBusy(true);
     setError(null);
@@ -44,6 +51,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
       setDone({ email: data.email ?? '' });
       // 입력값을 메모리에 남겨둘 이유가 없다
       setPassword('');
+      setPasswordConfirm('');
     } catch {
       setError('네트워크 상태를 확인해 주세요');
     } finally {
@@ -73,7 +81,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
           size="lg"
           block
           onClick={() => {
-            window.location.href = '/login';
+            window.location.href = '/login/email';
           }}
         >
           로그인하기
@@ -91,6 +99,18 @@ export function ResetPasswordForm({ token }: { token: string }) {
         autoComplete="new-password"
         required
         hint="10자 이상. 기호를 섞는 것보다 길게 쓰는 것이 더 안전합니다."
+      />
+
+      <PasswordField
+        value={passwordConfirm}
+        onChange={setPasswordConfirm}
+        onBlur={() => setConfirmTouched(true)}
+        label="새 비밀번호 확인"
+        autoComplete="new-password"
+        showStrength={false}
+        required
+        {...(confirmError ? { error: confirmError } : {})}
+        hint="같은 비밀번호를 한 번 더 입력해 주세요."
       />
 
       {error && <p className="text-meta leading-relaxed text-(--color-minus)">{error}</p>}
@@ -114,7 +134,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
       </Button>
 
       <p className="text-center text-meta text-(--color-ink-soft)">
-        <Link href="/login" className="underline">
+        <Link href="/login/email" className="underline">
           취소하고 로그인으로
         </Link>
       </p>

@@ -40,7 +40,7 @@ Play Console → **앱 콘텐츠 → 앱 액세스 권한** 에 넣는 내용.
 ```
 UI is Korean only. Do NOT use the yellow Kakao button - it needs a Korean Kakao account.
 
-1. Launch the app, tap the yellow button "카카오로 시작하기".
+1. Launch the app, tap the white button "이메일로 계속하기".
 2. Tap the small underlined link at the bottom: "심사용 로그인".
 3. Enter the username and password above, tap "로그인".
 

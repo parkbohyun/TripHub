@@ -7,14 +7,13 @@ import { PasswordField } from '@/components/password-field';
 import { Button, INPUT_CLASS, INPUT_CLASS_ERROR } from '@/components/ui';
 
 /**
- * 이메일 로그인 — **접혀 있다.**
+ * 이메일 로그인 폼 — `/login/email` 에만 있고 **처음부터 펼쳐져 있다.**
  *
- * 카카오가 주 경로다(버튼 한 번으로 끝난다). 이메일 폼을 늘 펼쳐두면 두 입력칸이
- * 카카오 버튼과 같은 무게로 보이고, 처음 오는 사람은 어느 쪽이 쉬운지 알 수 없다.
+ * 전에는 `/login` 에서 카카오 버튼 아래 접혀 있었다. 이제 이 화면에 오는 사람은 이미
+ * 이메일을 고른 사람이라 접어 둘 이유가 없다.
  */
 export function EmailLogin({ next }: { next?: string }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -46,42 +45,6 @@ export function EmailLogin({ next }: { next?: string }) {
     } finally {
       setBusy(false);
     }
-  }
-
-  if (!open) {
-    return (
-      <div className="space-y-2.5">
-        <Button variant="secondary" size="lg" block onClick={() => setOpen(true)}>
-          이메일로 로그인
-        </Button>
-        {/*
-          **가입 링크를 폼 밖에 둔다.** 전에는 폼을 펼쳐야 보였는데, 계정이 없는 사람은
-          "로그인" 을 눌러볼 이유가 없어서 거기까지 가지 않는다 — 가입 경로를 만들어 두고
-          찾을 수 없게 둔 셈이었다 (사용자 지적).
-        */}
-        <p className="text-center text-meta text-(--color-ink-soft)">
-          계정이 없나요?{' '}
-          <Link
-            href={next ? `/signup?next=${encodeURIComponent(next)}` : '/signup'}
-            className="text-(--color-brand-ink) underline"
-          >
-            이메일로 가입
-          </Link>
-        </p>
-        {/*
-          **비밀번호 찾기도 접힌 상태에서 보여야 한다.**
-
-          폼 안에만 두면, 비밀번호를 잊은 사람은 "이메일로 로그인" 을 눌러 틀린
-          비밀번호를 한 번 넣어 본 다음에야 찾기 링크를 보게 된다. 가입 입구를
-          폼 안에만 뒀던 것과 **같은 종류의 누락**이다 (사용자가 그걸 지적했다).
-        */}
-        <p className="text-center text-caption text-(--color-ink-soft)">
-          <Link href="/forgot-password" className="underline">
-            비밀번호를 잊으셨나요?
-          </Link>
-        </p>
-      </div>
-    );
   }
 
   return (
@@ -132,32 +95,27 @@ export function EmailLogin({ next }: { next?: string }) {
         로그인
       </Button>
 
-      <div className="flex items-baseline justify-between text-meta">
-        <Button variant="ghost" size="sm" onClick={() => setOpen(false)} className="px-1">
-          닫기
-        </Button>
+      {/* 가입과 비밀번호 찾기를 **폼 바로 아래** 둔다 — 계정이 없는 사람도 이 화면으로 온다 */}
+      <p className="text-center text-meta text-(--color-ink-soft)">
+        처음이신가요?{' '}
         <Link
           href={next ? `/signup?next=${encodeURIComponent(next)}` : '/signup'}
           className="text-(--color-brand-ink) underline"
         >
           이메일로 가입
         </Link>
-      </div>
+      </p>
 
       {/*
-        **비밀번호를 잊은 사람이 가장 먼저 보는 화면이 여기다** — 그래서 찾기 경로를
-        폼 안에 둔다. 전에는 "재설정 메일은 아직 없습니다" 라고 적혀 있었고 그게
-        사실이었다(`0013`). 이제는 있다(`0015`).
-
-        다만 **확인된 주소에만** 보낼 수 있으므로 카카오 경로도 함께 남긴다 —
-        조건을 못 채우는 사람에게 유일한 길이다.
+        **확인된 주소에만** 재설정 링크를 보낼 수 있으므로 카카오 경로도 함께 알린다 —
+        조건을 못 채우는 사람에게 유일한 길이다. 이 화면에는 카카오 버튼이 없어서 말로 적는다.
       */}
       <p className="text-caption leading-relaxed text-(--color-ink-soft)">
         <Link href="/forgot-password" className="text-(--color-brand-ink) underline">
           비밀번호를 잊으셨나요?
         </Link>{' '}
-        확인된 이메일로 재설정 링크를 보내 드립니다. 계정에 카카오를 연결해 두셨다면 위의{' '}
-        <strong>카카오로 계속하기</strong>로도 들어올 수 있습니다.
+        확인된 이메일로 재설정 링크를 보내 드립니다. 계정에 카카오를 연결해 두셨다면 이전
+        화면의 <strong>카카오로 계속하기</strong>로도 들어올 수 있습니다.
       </p>
     </form>
   );
