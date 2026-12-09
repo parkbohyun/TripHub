@@ -353,4 +353,9 @@ Play 요건인 *앱 안* + *웹* 삭제 경로가 모두 있다.
   기기의 해당 앱으로 넘어간다. 앱이 없으면 아무 일도 일어나지 않는다(웹과 동일).
 - **업데이트**: 웹 내용은 서버 배포만으로 바뀐다. `.aab` 재업로드가 필요한 경우는
   패키지 설정·아이콘·권한이 바뀔 때뿐이다.
-- **iOS**: 앱스토어는 TWA 에 해당하는 공식 경로가 없다. 홈 화면 추가(PWA)로 계속 쓴다.
+- **iOS**: 앱스토어는 TWA 에 해당하는 공식 경로가 없다 — 웹뷰 래퍼는 심사지침 4.2 로 거부될 수 있다.
+  지금은 홈 화면 추가(PWA)로 쓴다. 앱스토어에 올릴 때 필요한 것은
+  [`appstore-release.md`](./appstore-release.md) 에 정리해 두었다
+  (개인정보 신고 [`appstore-privacy.md`](./appstore-privacy.md) ·
+  등록정보 [`appstore-listing.md`](./appstore-listing.md) ·
+  심사 정보 [`appstore-review-notes.md`](./appstore-review-notes.md)).

@@ -1,0 +1,213 @@
+# 인수인계 — 앱스토어 작업을 맥에서 이어서 (2026-12-09)
+
+윈도우 PC 에서 **문서만** 작성했고, 코드와 바이너리 작업은 아직 시작하지 않았다.
+맥에 VS Code 와 Claude 를 설치한 상태에서 **여기부터 이어 간다.**
+
+> **맥이 생겨서 계획이 바뀌었다.** [`appstore-build-windows.md`](./appstore-build-windows.md) 는
+> "맥이 없다" 는 전제로 쓴 것이다 — GitHub Actions 로 맥을 빌리는 우회로였다.
+> **맥에서 직접 하면 그 문서의 3~6번(시크릿·base64·pbxproj 우회·러너 스크린샷)이 전부 불필요하다.**
+> 그 문서는 **자동화를 붙일 때(또는 맥을 돌려줘야 할 때) 다시 본다.**
+
+---
+
+## 0. 지금까지 된 것 / 안 된 것
+
+| | 상태 |
+|---|---|
+| 앱스토어 문서 6개 | ✅ 작성 완료 (아래 목록) |
+| Apple Developer Program 등록 | ⬜ **확인 필요** ($99 · 개인/조직 결정) |
+| App ID · 인증서 | ⬜ |
+| App Store Connect 앱 레코드 | ⬜ (SKU `kr.dhub.triphub`) |
+| Capacitor · `ios/` 디렉터리 | ⬜ **아무것도 안 만들었다** |
+| 코드 수정 (`viewportFit` 등) | ⬜ |
+| `/support` 페이지 | ⬜ |
+| 플레이 배포 | ✅ 진행 중 (`play-*.md` 참고) |
+
+문서 6개 — **읽는 순서**:
+
+| | 언제 보는가 |
+|---|---|
+| [`appstore-release.md`](./appstore-release.md) | **전체 절차.** 먼저 통독한다 |
+| [`appstore-identifiers.md`](./appstore-identifiers.md) | 포털에서 App ID·인증서 만들 때 |
+| [`appstore-listing.md`](./appstore-listing.md) | App Store Connect 문구·스크린샷 넣을 때 |
+| [`appstore-privacy.md`](./appstore-privacy.md) | 개인정보 신고 폼 채울 때 |
+| [`appstore-review-notes.md`](./appstore-review-notes.md) | 심사 제출 직전 |
+| [`appstore-build-windows.md`](./appstore-build-windows.md) | **지금은 안 본다** (위 상자 참고) |
+
+---
+
+## 1. 맥에 깔 것 (순서대로)
+
+### 1-1. Xcode — 제일 먼저 시작한다
+
+**15GB 가 넘고 다운로드에 30분~몇 시간 걸린다.** 다른 설치를 기다리며 받게 한다.
+
+```
+Mac App Store → "Xcode" 검색 → 설치
+```
+
+받는 동안 1-2 를 진행한다. 다 받은 뒤:
+
+```bash
+sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
+sudo xcodebuild -license accept
+xcodebuild -version        # 확인
+```
+
+> **"Command Line Tools" 만으로는 안 된다.** `xcodebuild`·시뮬레이터·아카이브가 전부
+> 전체 Xcode 에 들어 있다. `xcode-select --install` 로 깔리는 것은 CLT 뿐이다.
+>
+> Xcode 를 한 번 **실행**해 추가 컴포넌트 설치까지 끝낸다 (첫 실행 때 묻는다).
+
+### 1-2. Homebrew · Node · CocoaPods
+
+```bash
+# Homebrew (이미 있으면 건너뛴다)
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+# Node — CI 와 같은 메이저로 맞춘다 (.github/workflows/security.yml 의 22.12.0)
+brew install node@22
+
+# CocoaPods — Capacitor iOS 가 Pod 으로 의존성을 가져온다
+brew install cocoapods
+```
+
+> **CocoaPods 는 `gem install` 이 아니라 `brew` 로 깐다.** 애플 실리콘에서 시스템 루비로
+> 설치하면 권한·아키텍처 문제로 자주 깨진다. `pod --version` 으로 확인한다.
+
+### 1-3. 저장소 가져오기
+
+```bash
+git clone https://github.com/parkbohyun/TripHub.git
+cd TripHub
+npm ci
+```
+
+> ⚠ **이 문서와 앱스토어 문서 6개가 아직 푸시되지 않았다** (2026-12-09 기준).
+> 클론해도 `docs/appstore-*.md` 가 없으면 **윈도우에서 먼저 커밋·푸시**해야 한다.
+
+### 1-4. 환경변수
+
+`.env.local` 은 **저장소에 없다**(`.gitignore`). 로컬에서 앱을 띄워 볼 거면
+윈도우 PC 의 `.env.local` 을 안전한 경로로 옮겨 온다.
+
+**다만 1.0 작업에는 필요 없을 수도 있다.** 래퍼가 **운영 서버(`https://trip.d-hub.kr`)를
+그대로 로드**하므로, iOS 껍데기를 만들고 확인하는 동안은 로컬 DB·서버가 필요하지 않다.
+
+### 1-5. Xcode 에 애플 계정 연결
+
+```
+Xcode → Settings → Accounts → + → Apple ID
+```
+
+Developer Program 에 등록된 Apple ID 를 넣는다. 이걸 해 두면 **Automatically manage
+signing** 이 인증서·프로파일을 알아서 만든다 — 윈도우 문서의 CSR·`.p12` 절차가 통째로 사라진다.
+
+---
+
+## 2. 그다음 — 첫 작업 블록
+
+여기부터가 실제 작업이다. **순서를 지킨다** — 뒤 단계가 앞 단계 결과를 쓴다.
+
+### 2-1. 웹 쪽 선행 수정 (맥 없이도 되지만 지금 한다)
+
+[`appstore-release.md`](./appstore-release.md) 7번 "코드" 체크리스트 중 **네이티브와 무관한 것들.**
+이걸 먼저 하고 `npm run deploy` 로 올려 두면, 이후 래퍼가 **이미 고쳐진 웹**을 로드한다.
+
+- [ ] `src/app/layout.tsx` — `viewport` 에 **`viewportFit: 'cover'`** 추가
+      (없으면 `globals.css` 207행의 `env(safe-area-inset-bottom)` 이 **항상 0** 이다)
+- [ ] 입력칸 글자 **16px** 로 (iOS 는 16px 미만 입력칸을 탭하면 화면을 확대한다 —
+      `layout.tsx` 36~43행 주석이 이미 "Phase B" 로 남겨 둔 항목)
+- [ ] `/support` 페이지 ([`appstore-release.md`](./appstore-release.md) 5-1) — **App Store Connect 필수 칸**
+- [ ] `/.well-known/apple-app-site-association` 라우트
+      ([`appstore-identifiers.md`](./appstore-identifiers.md) 2-1) — Team ID 가 필요하다
+- [ ] `npm run test` · `npm run typecheck` 통과 확인 → `npm run deploy`
+
+### 2-2. 포털 작업 (브라우저 · 10분)
+
+- [ ] Developer Program 등록 상태 확인 (안 됐으면 여기서 멈춘다 — 승인에 하루~며칠)
+- [ ] **Team ID 적어 두기** (Membership · 10자) — 2-1 의 `apple-app-site-association` 에 필요
+- [ ] App ID 등록 ([`appstore-identifiers.md`](./appstore-identifiers.md) 6번 요약 블록 그대로)
+- [ ] App Store Connect 앱 레코드 생성 (SKU `kr.dhub.triphub`)
+
+### 2-3. Capacitor 붙이기
+
+```bash
+npm i @capacitor/core @capacitor/ios
+npm i -D @capacitor/cli
+npx cap init TripHub kr.dhub.triphub --web-dir=public
+npx cap add ios
+```
+
+`capacitor.config.ts` 는 [`appstore-release.md`](./appstore-release.md) 2번의 초안을 쓴다.
+핵심은 **원격 URL 로드**다 (Next.js SSR 앱이라 정적 번들을 만들 수 없다).
+
+```ts
+server: { url: 'https://trip.d-hub.kr', cleartext: false },
+```
+
+> **`limitsNavigationsToAppBoundDomains` 를 켤지는 아직 정하지 말 것.**
+> 켜면 서비스 워커가 살지만 **카카오 로그인이 그 자리에서 멈춘다.**
+> 둘 중 하나를 고르는 문제이고 근거는 [`appstore-release.md`](./appstore-release.md) 3-3 에 있다.
+> **먼저 끈 상태로 빌드해 앱이 뜨는지 보고**, 그다음에 정한다.
+
+### 2-4. 처음 빌드해서 띄워 본다 (서명 없이)
+
+```bash
+npx cap open ios          # Xcode 가 열린다
+```
+
+Xcode 에서 **시뮬레이터**를 골라 ▶︎ 실행. **여기서 보려는 것은 하나다 — 앱이 뜨고
+`trip.d-hub.kr` 이 로드되는가.** 서명·업로드는 아직 생각하지 않는다.
+
+이 단계에서 드러날 문제들 (전부 [`appstore-release.md`](./appstore-release.md) 3번에 적혀 있다):
+
+| 증상 | 원인 |
+|---|---|
+| 흰 화면 | `server.url` 오타 · App-Bound Domains |
+| 상·하단 검은 띠, 노치에 글자 가림 | 2-1 의 `viewportFit` 이 배포되지 않았다 |
+| 알림 토글을 눌러도 아무 일 없음 | 웹 푸시가 WKWebView 에서 동작하지 않는다 (3-1) |
+| 초대 링크 공유 버튼이 안 먹음 | `navigator.share` 가 없다 (3-2 표) |
+| 토스 송금 버튼이 안 먹음 | 커스텀 스킴을 웹뷰가 무시한다 (3-4) |
+
+**마지막 세 개는 "고장" 이 아니라 예정된 작업이다.** 하나씩 네이티브로 붙이는 것이
+4.2 거부를 피하는 근거가 된다 ([`appstore-release.md`](./appstore-release.md) 2번).
+
+---
+
+## 3. 아직 정하지 않은 것 (작업하다 만나게 된다)
+
+| 결정 | 어디에 적혀 있나 | 언제까지 |
+|---|---|---|
+| Developer 계정 **개인 / 조직** | [`appstore-release.md`](./appstore-release.md) 1-1 | 등록 전. 조직은 D-U-N-S 가 필요해 2주 걸린다 |
+| **Sign in with Apple 을 넣는가** | 3-2 | App ID 등록 때 (나중에 켜면 프로파일 재발급) |
+| **알림을 1.0 에 넣는가** (APNs) | 3-1 | 설명·개인정보 신고 내용이 달라진다 |
+| App-Bound Domains **켜는가** | 3-3 | 2-3 다음 |
+| 2차 카테고리 **금융 / 생산성** | [`appstore-listing.md`](./appstore-listing.md) 2번 | 등록정보 입력 때 |
+| 저작권 표기 이름 | [`appstore-listing.md`](./appstore-listing.md) 2번 | 개인 계정이면 실명일 수 있다 |
+
+---
+
+## 4. 맥을 계속 쓸 수 있는가에 따라
+
+| | 그다음 |
+|---|---|
+| **계속 쓴다** | Xcode 로 Archive → Upload 가 가장 간단하다. [`appstore-build-windows.md`](./appstore-build-windows.md) 는 **안 봐도 된다** |
+| **빌린 것이다 / 돌려줘야 한다** | 맥이 있는 동안 **`ios/` 구성을 끝내고 커밋**한다. 그 뒤 윈도우 + GitHub Actions 로 반복 빌드 — 그게 윈도우 문서 5번의 *"한 번 Xcode 를 쓸 수 있으면 훨씬 쉽다"* 가 말한 상태다 |
+
+어느 쪽이든 **`ios/` 디렉터리는 커밋한다.** 안 하면 `npx cap add ios` 를 다시 할 때
+손으로 고친 `Info.plist`·엔타이틀먼트가 날아간다.
+
+---
+
+## 5. 맥에서도 여전히 못 하는 것
+
+**시뮬레이터로 검증되지 않는 것들이 있다.** 맥이 생겼어도 이건 그대로다.
+
+- 토스·카카오맵·티맵 **딥링크** (시뮬레이터에 그 앱들이 없다)
+- **카카오톡 앱으로 넘어가는 로그인 경로**
+- **푸시 알림** (구현했다면)
+
+→ **TestFlight 로 아이폰에 설치해 확인한다.** 기기 등록(UDID)이 필요 없다
+([`appstore-identifiers.md`](./appstore-identifiers.md) 5-4). 아이폰이 없으면
+[`appstore-build-windows.md`](./appstore-build-windows.md) 7번 마지막 줄을 읽는다.
