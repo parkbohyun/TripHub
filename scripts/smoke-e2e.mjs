@@ -1430,6 +1430,103 @@ try {
     check('  └ 화면이 "몇 명분 반영됐는지" 를 안다 (appliedCount=2)',
       appliedRow?.appliedCount === 2, `appliedCount=${appliedRow?.appliedCount}`);
 
+
+    /* ── 모임통장으로 결제한 지출 (0018) ── */
+    /**
+     * **요청은 "결제자로 모임통장을 고르게 해 달라" 였고, 통장을 결제자 자리에 넣지
+     * 않고 그걸 이뤘다.** 여기서 지키는 것이 그 결정의 전부다.
+     *
+     * 통장을 `expenses.payer_user_id` 에 넣으려면 FK 를 nullable 로 바꿔야 하는데,
+     * 그러면 사람 쪽 `sum(낸 돈)` 이 `sum(부담)` 보다 작아져 **순잔액 총합이 0 이
+     * 아니게 된다.** 그 상태에서 `minimalTransfers` 는 차액을 최대 채권자에게
+     * 몰아넣어 조용히 금액을 왜곡한다. 그래서 장부에는 **통장 담당자**가 낸 것으로
+     * 적고 화면만 통장으로 보여준다.
+     *
+     * 아래가 확인하는 것:
+     *   1. 담당자가 결제자로 들어가는가 (요청의 `payerUserId` 를 무시하는가)
+     *   2. **순잔액 총합이 여전히 0 인가** — 이 기능이 깨뜨릴 수 있었던 바로 그 불변식
+     *   3. 담당자 없는 통장으로는 만들 수 없는가
+     */
+    const potExpenseUrl = `/api/trips/${tripId}/expenses`;
+
+    // 담당자를 c 로 바꿔 둔다 — 요청에 담은 결제자(owner)를 **무시하는지** 보려면 달라야 한다
+    const potHolder = await api(A, 'PUT', potUrl, {
+      label: '스모크모임 통장',
+      bankName: '카카오뱅크',
+      accountNo: '3333027654321',
+      holderName: '스모크모임',
+      holderUserId: c.id,
+    });
+    check('모임통장에 장부상 담당자를 지정할 수 있다 200',
+      potHolder.status === 200 && potHolder.body.pot?.holderUserId === c.id,
+      JSON.stringify(potHolder.body.pot));
+
+    const beforePot = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
+    const sumNet = (r) => r.body.members.reduce((s, m) => s + m.net, 0);
+
+    const potExp = await api(A, 'POST', potExpenseUrl, {
+      title: '모임통장에서 숙소비',
+      amount: 90_000,
+      category: 'stay',
+      // 일부러 **틀린 결제자**를 보낸다 — 서버가 담당자로 덮어써야 한다
+      payerUserId: owner.id,
+      paidFromPot: true,
+      participants: [{ userId: owner.id }, { userId: b.id }, { userId: c.id }],
+    });
+    check('모임통장 결제 지출 생성 201', potExp.status === 201, potExp.body.error);
+
+    const potExpList = await api(A, 'GET', potExpenseUrl);
+    const potRow = potExpList.body.expenses.find((e) => e.id === potExp.body.id);
+    check('★ 결제자는 요청값이 아니라 통장 담당자다 (요청: owner → 저장: c)',
+      potRow?.payerUserId === c.id, `payerUserId=${potRow?.payerUserId}`);
+    check('  └ 통장에서 나갔다는 표시가 남는다',
+      potRow?.paidFromPot === true, `paidFromPot=${potRow?.paidFromPot}`);
+    check('  └ 결제자는 한 명이다 (통장 돈을 나눠 낸 것으로 적지 않는다)',
+      potRow?.payers?.length === 1 && potRow.payers[0].paidAmount === 90_000,
+      JSON.stringify(potRow?.payers));
+
+    /** **이 기능이 깨뜨릴 수 있었던 불변식.** 여기가 0 이 아니면 금액이 왜곡된 것이다 */
+    const afterPot = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
+    check('★ 모임통장 결제 뒤에도 순잔액 총합은 0 (불변식 유지)',
+      sumNet(afterPot) === 0, `before=${sumNet(beforePot)} after=${sumNet(afterPot)}`);
+    check('  └ 담당자가 낸 사람으로 잡힌다 (받을 돈이 늘어난다)',
+      (afterPot.body.members.find((m) => m.userId === c.id)?.net ?? 0) >
+        (beforePot.body.members.find((m) => m.userId === c.id)?.net ?? 0));
+
+    /** 금액만 고치는 수정에서 통장 표시가 지워지면 안 된다 */
+    const potPatch = await api(A, 'PATCH', `${potExpenseUrl}/${potExp.body.id}`, {
+      amount: 60_000,
+    });
+    check('금액만 고쳐도 통장 결제 표시가 유지된다', potPatch.status === 200, potPatch.body.error);
+    const afterPatch = await api(A, 'GET', potExpenseUrl);
+    const patched = afterPatch.body.expenses.find((e) => e.id === potExp.body.id);
+    check('  └ 표시·결제자 모두 그대로',
+      patched?.paidFromPot === true && patched.payerUserId === c.id,
+      `paidFromPot=${patched?.paidFromPot} payer=${patched?.payerUserId}`);
+    check('  └ 고친 뒤에도 순잔액 총합은 0',
+      sumNet(await api(A, 'GET', `/api/trips/${tripId}/settlement`)) === 0);
+
+    /**
+     * 담당자가 없는 통장으로는 만들 수 없다. 아무나 골라 넣으면 남의 잔액이 조용히
+     * 움직이므로, 막고 **다시 지정하라고 말한다.**
+     */
+    await sql`UPDATE trip_pots SET holder_user_id = NULL WHERE trip_id = ${tripId}`;
+    const noHolder = await api(A, 'POST', potExpenseUrl, {
+      title: '담당자 없는 통장 결제',
+      amount: 10_000,
+      payerUserId: owner.id,
+      paidFromPot: true,
+      participants: [{ userId: owner.id }],
+    });
+    check('담당자 없는 모임통장으로는 결제할 수 없다 400',
+      noHolder.status === 400, `${noHolder.status} ${noHolder.body.error}`);
+    await sql`UPDATE trip_pots SET holder_user_id = ${c.id} WHERE trip_id = ${tripId}`;
+
+    // 뒷정리 — 이 지출은 아래 검사들의 잔액 기준을 흔든다
+    await api(A, 'DELETE', `${potExpenseUrl}/${potExp.body.id}`);
+    check('모임통장 지출 삭제 후 순잔액 총합 0',
+      sumNet(await api(A, 'GET', `/api/trips/${tripId}/settlement`)) === 0);
+
     /* ── 보기 권한 (함정 3) ── */
     /**
      * `requireMember(id, 'editor')` 를 걸면 **보기 권한만 있는 납부 대상자가 자기

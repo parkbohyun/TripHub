@@ -264,6 +264,14 @@ export const expenses = pgTable(
       .notNull()
       .references(() => users.id),
     splitMethod: splitMethod('split_method').notNull().default('equal'),
+    /**
+     * 모임통장에서 나간 지출인가 (0018).
+     *
+     * **금액 계산에 쓰이지 않는다.** `payerUserId` 에는 통장 담당자가 들어가므로
+     * 이 값이 무엇이든 정산 결과는 같다 — 화면이 "결제: 모임통장" 으로 보여주기
+     * 위한 표시다. 불변식이 이 칸에 의존하지 않는 것이 중요하다 (`0018` 주석).
+     */
+    paidFromPot: boolean('paid_from_pot').notNull().default(false),
     memo: text('memo'),
     receiptPath: text('receipt_path'),
     /** 모임 차수에서 자동 생성된 지출이면 해당 차수 */
@@ -551,6 +559,15 @@ export const tripPots = pgTable('trip_pots', {
    * 이름과 다를 수 있다 — 보내는 사람이 토스에서 보는 이름과 다르면 거기서 멈춘다.
    */
   holderName: text('holder_name').notNull(),
+  /**
+   * **장부상 담당자** (0018) — `holderName`(예금주 텍스트)과 다른 것이다.
+   *
+   * 예금주는 "○○산악회" 처럼 사람이 아닐 수 있고 멤버가 아닐 수도 있다. 이 칸은
+   * 통장 돈의 입출금을 **장부에서 대표하는 멤버**를 가리킨다: 회비를 정산에 반영할
+   * 때 받는 쪽이 되고(0017), 통장에서 결제한 지출의 결제자가 된다(0018).
+   * 둘이 같은 사람이어야 반영과 지출이 서로 상쇄된다.
+   */
+  holderUserId: uuid('holder_user_id').references(() => users.id, { onDelete: 'set null' }),
   createdBy: uuid('created_by')
     .notNull()
     .references(() => users.id),
