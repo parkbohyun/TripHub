@@ -20,19 +20,25 @@ interface PermissionStatus {
   receive: 'prompt' | 'prompt-with-rationale' | 'granted' | 'denied';
 }
 interface ListenerHandle {
-  remove(): Promise<void>;
+  remove(): Promise<void> | void;
 }
+/**
+ * **주입된 플러그인의 `addListener` 는 핸들을 바로 돌려준다** (`native-bridge.js` 의 `cap.addListener`).
+ * `@capacitor/core` 의 `registerPlugin` 을 거치면 Promise 가 되지만 우리는 전역으로 부르므로
+ * 둘 다 받는다 — Promise 로만 가정하고 `.then` 을 붙였다가 토큰 등록이 통째로 실패했다.
+ */
+type MaybeHandle = ListenerHandle | Promise<ListenerHandle>;
 interface PushPlugin {
   checkPermissions(): Promise<PermissionStatus>;
   requestPermissions(): Promise<PermissionStatus>;
   register(): Promise<void>;
   unregister?(): Promise<void>;
-  addListener(event: 'registration', cb: (t: { value: string }) => void): Promise<ListenerHandle>;
-  addListener(event: 'registrationError', cb: (e: { error: string }) => void): Promise<ListenerHandle>;
+  addListener(event: 'registration', cb: (t: { value: string }) => void): MaybeHandle;
+  addListener(event: 'registrationError', cb: (e: { error: string }) => void): MaybeHandle;
   addListener(
     event: 'pushNotificationActionPerformed',
     cb: (a: { notification: { data?: Record<string, unknown> } }) => void,
-  ): Promise<ListenerHandle>;
+  ): MaybeHandle;
 }
 
 const TOKEN_KEY = 'th_apns_token';
@@ -55,22 +61,22 @@ async function obtainToken(plugin: PushPlugin): Promise<string> {
   try {
     return await new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('기기 토큰을 받지 못했습니다')), 20_000);
-      void plugin
-        .addListener('registration', (t) => {
+      void Promise.resolve(
+        plugin.addListener('registration', (t) => {
           clearTimeout(timer);
           resolve(t.value);
-        })
-        .then((h) => handles.push(h));
-      void plugin
-        .addListener('registrationError', (e) => {
+        }),
+      ).then((h) => handles.push(h));
+      void Promise.resolve(
+        plugin.addListener('registrationError', (e) => {
           clearTimeout(timer);
           reject(new Error(e.error || '알림 등록에 실패했습니다'));
-        })
-        .then((h) => handles.push(h));
-      plugin.register().catch(reject);
+        }),
+      ).then((h) => handles.push(h));
+      Promise.resolve(plugin.register()).catch(reject);
     });
   } finally {
-    for (const h of handles) void h.remove();
+    for (const h of handles) void Promise.resolve(h?.remove?.()).catch(() => undefined);
   }
 }
 
@@ -112,7 +118,7 @@ export function NativePushBoot() {
     if (w.__thPushBoot) return;
     w.__thPushBoot = true;
 
-    void plugin.addListener('pushNotificationActionPerformed', (action) => {
+    plugin.addListener('pushNotificationActionPerformed', (action) => {
       const path = safePath(action.notification.data?.url);
       if (path && path !== window.location.pathname) window.location.assign(path);
     });
