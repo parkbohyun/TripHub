@@ -71,7 +71,7 @@ export function ReviewLogin({ next }: { next?: string }) {
         onChange={(e) => setId(e.target.value)}
         placeholder="아이디"
         aria-label="심사용 아이디"
-        className="w-full rounded-(--radius-control) border border-(--color-line) px-3 py-2.5 text-body"
+        className="w-full rounded-(--radius-control) border border-(--color-line) px-3 py-2.5 text-input"
       />
       <input
         name="review-password"
@@ -81,7 +81,7 @@ export function ReviewLogin({ next }: { next?: string }) {
         onChange={(e) => setPassword(e.target.value)}
         placeholder="비밀번호"
         aria-label="심사용 비밀번호"
-        className="w-full rounded-(--radius-control) border border-(--color-line) px-3 py-2.5 text-body"
+        className="w-full rounded-(--radius-control) border border-(--color-line) px-3 py-2.5 text-input"
       />
 
       {error && <p className="text-meta text-(--color-minus)">{error}</p>}

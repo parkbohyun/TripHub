@@ -152,19 +152,21 @@ signing** 이 인증서·프로파일을 알아서 만든다 — 윈도우 문�
 [`appstore-release.md`](./appstore-release.md) 7번 "코드" 체크리스트 중 **네이티브와 무관한 것들.**
 이걸 먼저 하고 `npm run deploy` 로 올려 두면, 이후 래퍼가 **이미 고쳐진 웹**을 로드한다.
 
-- [ ] `src/app/layout.tsx` — `viewport` 에 **`viewportFit: 'cover'`** 추가
+- [x] `src/app/layout.tsx` — `viewport` 에 **`viewportFit: 'cover'`** 추가
       (없으면 `globals.css` 207행의 `env(safe-area-inset-bottom)` 이 **항상 0** 이다)
-- [ ] 입력칸 글자 **16px** 로 (iOS 는 16px 미만 입력칸을 탭하면 화면을 확대한다 —
+- [x] 입력칸 글자 **16px** 로 (iOS 는 16px 미만 입력칸을 탭하면 화면을 확대한다 —
       `layout.tsx` 36~43행 주석이 이미 "Phase B" 로 남겨 둔 항목)
-- [ ] `/support` 페이지 ([`appstore-release.md`](./appstore-release.md) 5-1) — **App Store Connect 필수 칸**
-- [ ] `/.well-known/apple-app-site-association` 라우트
-      ([`appstore-identifiers.md`](./appstore-identifiers.md) 2-1) — Team ID 가 필요하다
-- [ ] `npm run test` · `npm run typecheck` 통과 확인 → `npm run deploy`
+- [x] `/support` 페이지 ([`appstore-release.md`](./appstore-release.md) 5-1) — **App Store Connect 필수 칸**
+- [x] `/.well-known/apple-app-site-association` 라우트
+      ([`appstore-identifiers.md`](./appstore-identifiers.md) 2-1) — 코드는 끝. Team ID 는
+      **NAS `.env` 의 `APPLE_TEAM_ID`** 로 넣는다 (없으면 404 — 2-2 에서 Team ID 확인 후)
+- [x] `npm run test` · `npm run typecheck` · `next build` 통과
+- [ ] `npm run deploy` — **맥에 `.env.deploy` 가 없다.** 윈도우 PC 에서 옮겨 오거나 윈도우에서 배포한다
 
 ### 2-2. 포털 작업 (브라우저 · 10분)
 
 - [ ] Developer Program 등록 상태 확인 (안 됐으면 여기서 멈춘다 — 승인에 하루~며칠)
-- [ ] **Team ID 적어 두기** (Membership · 10자) — 2-1 의 `apple-app-site-association` 에 필요
+- [x] **Team ID**: `55XZ2BF4K4` (비밀 아님) — NAS `.env` 에 `APPLE_TEAM_ID=55XZ2BF4K4` 를 넣고 재시작해야 AASA 가 200 이 된다
 - [ ] App ID 등록 ([`appstore-identifiers.md`](./appstore-identifiers.md) 6번 요약 블록 그대로)
 - [ ] App Store Connect 앱 레코드 생성 (SKU `kr.dhub.triphub`)
 

@@ -123,7 +123,10 @@ App ID 쪽만 켜 둔 상태는 아무 효과가 없다. 반면 **나중에 켜�
 {
   "applinks": {
     "details": [
-      { "appID": "ABCDE12345.kr.dhub.triphub", "paths": ["/i/*", "/t/*"] }
+      {
+        "appIDs": ["ABCDE12345.kr.dhub.triphub"],
+        "components": [{ "/": "/i/*" }, { "/": "/t/*" }]
+      }
     ]
   }
 }
@@ -132,7 +135,9 @@ App ID 쪽만 켜 둔 상태는 아무 효과가 없다. 반면 **나중에 켜�
 - **확장자가 없는 파일**이고 `application/json` 으로 응답해야 한다 (`.json` 을 붙이지 않는다).
 - `paths` 를 초대 링크(`/i/*`)와 여행 화면(`/t/*`)으로 **좁힌다.** `*` 로 열면 `/privacy` ·
   `/delete-account` · `/support` 까지 앱으로 열려, 앱을 안 깐 사람에게 보여줄 페이지가 앱으로 끌려간다.
-- `<TeamID>` 는 포털 오른쪽 위 **Membership** 에서 확인한다 (10자 영숫자).
+- `<TeamID>` 는 포털 오른쪽 위 **Membership** 에서 확인한다 (10자 영숫자). TripHub 계정은 **`55XZ2BF4K4`**.
+  **구현됨**: `src/app/.well-known/apple-app-site-association/route.ts` 가 NAS `.env` 의
+  `APPLE_TEAM_ID` 로 이 JSON 을 만든다 (없으면 404). 형식은 iOS 13+ 의 `appIDs`·`components` 다.
 - **애플이 이 파일을 CDN 으로 캐시한다.** 고쳐도 즉시 반영되지 않는다 —
   개발 중에는 `Info.plist` 에 `applinks:trip.d-hub.kr?mode=developer` 를 쓴다.
 

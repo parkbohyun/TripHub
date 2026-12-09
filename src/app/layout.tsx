@@ -38,9 +38,19 @@ export const viewport: Viewport = {
    * 이 앱은 작은 글자가 많아서(목록 메타, 계산 근거) 확대가 실제로 필요하다.
    *
    * 원래 넣는 이유는 iOS 에서 입력칸을 탭할 때 화면이 확 커지는 현상인데,
-   * 그건 **입력칸 글자가 16px 미만일 때만** 일어난다. `INPUT_CLASS` 는 15px 이므로
-   * 해당될 수 있다 — 확대 금지 대신 입력칸 글자 크기로 푼다 (Phase B).
+   * 그건 **입력칸 글자가 16px 미만일 때만** 일어난다. 확대 금지 대신 입력칸 글자를
+   * 16px(`--text-input`) 로 맞춰 푼다 — `INPUT_CLASS` · `AMOUNT_INPUT_CLASS` 가 그 값이고,
+   * 손으로 클래스를 적은 입력칸도 `text-input` 이상을 쓴다.
    */
+  /**
+   * **`viewportFit: 'cover'` 가 있어야 `env(safe-area-inset-*)` 가 0 이 아니게 된다.**
+   *
+   * 없으면 브라우저가 안전영역 **안쪽에만** 페이지를 그리고 inset 을 0 으로 알려 준다.
+   * 사파리 탭에서는 그게 맞지만, iOS 네이티브 래퍼(전체화면 WKWebView)에서는 상·하단에
+   * 띠가 생기거나 노치·홈 인디케이터가 글자를 가린다. `globals.css` 의
+   * `padding-bottom: env(safe-area-inset-bottom)` 은 이 값이 있어야 비로소 동작한다.
+   */
+  viewportFit: 'cover',
   /**
    * 브라우저 크롬(주소창·상태바) 색. **`--color-surface` 와 같아야 한다** — 다르면
    * 화면 맨 위에 이음매가 보이고, 설치형(TWA)에서는 상태바와 페이지가 다른 색이 된다.

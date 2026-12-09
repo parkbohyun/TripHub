@@ -2538,6 +2538,31 @@ try {
     console.log('    (TWA 환경변수 미설정 — 배포 시 설정하면 200 이 된다)');
   }
 
+  /** 지원 URL — App Store Connect 필수 칸. 개인정보처리방침과 같은 조건(비로그인) */
+  const supportAnon = await page('', '/support');
+  check('고객 지원은 비로그인으로 열린다',
+    supportAnon.status === 200 && !supportAnon.crashed, `status=${supportAnon.status}`);
+  check('  └ 문의 이메일이 있다', supportAnon.html.includes('mailto:'));
+
+  /**
+   * Apple App Site Association. Team ID 가 없으면 **404** —
+   * 빈 details 를 주면 애플 CDN 이 "연결 없음" 으로 캐시한다.
+   */
+  const aasa = await fetch(`${BASE}/.well-known/apple-app-site-association`);
+  check('AASA 는 미설정이면 404, 설정되면 200',
+    aasa.status === 200 || aasa.status === 404, `status=${aasa.status}`);
+  if (aasa.status === 200) {
+    check('  └ application/json 이다',
+      (aasa.headers.get('content-type') ?? '').includes('application/json'),
+      String(aasa.headers.get('content-type')));
+    const appIds = (await aasa.json())?.applinks?.details?.[0]?.appIDs ?? [];
+    /** 번들 ID 는 등록 후 못 바꾼다 — 값이 달라지면 Universal Link 가 조용히 사파리로 샌다 */
+    check('  └ appID 가 <TeamID>.kr.dhub.triphub 이다',
+      appIds.length === 1 && /^[A-Z0-9]{10}\.kr\.dhub\.triphub$/.test(appIds[0]), String(appIds));
+  } else {
+    console.log('    (APPLE_TEAM_ID 미설정 — 배포 시 설정하면 200 이 된다)');
+  }
+
   const settingsAnon = await page('', '/settings');
   check(
     '비로그인은 로그인 화면으로 보낸다',

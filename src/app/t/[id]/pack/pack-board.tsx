@@ -231,7 +231,8 @@ export function PackBoard({
           }}
           inputMode="numeric"
           aria-label="수량"
-          className="w-9 bg-transparent py-1 text-center text-caption tnum outline-none"
+          // 칩 안이라도 16px 이다 — 그보다 작으면 iOS 가 탭할 때 화면을 확대한다 (layout.tsx viewport)
+          className="w-9 bg-transparent py-1 text-center text-input leading-none tnum outline-none"
         />
         <button
           type="button"

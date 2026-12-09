@@ -257,13 +257,13 @@ export const viewport: Viewport = {
 };
 ```
 
-`globals.css` 에는 `padding-bottom: env(safe-area-inset-bottom)` 이 이미 있다(207행).
+→ **반영됨.** `globals.css` 에는 `padding-bottom: env(safe-area-inset-bottom)` 이 이미 있다(207행).
 `viewport-fit=cover` 가 없으면 **그 값이 항상 0** 이라 코드가 있어도 동작하지 않는다.
 
 함께 확인할 것:
 
 - **고무줄 스크롤(bounce)**: 탭바가 같이 들리면 `contentInset: 'never'` + `overscroll-behavior: none`
-- **입력칸 자동 확대**: `INPUT_CLASS` 가 15px 이다 — iOS 는 **16px 미만 입력칸을 탭하면 화면을 확대한다.**
+- **입력칸 자동 확대** (→ **반영됨.** `INPUT_CLASS` 는 이미 16px 였고, 손으로 적은 15px·12px 입력칸 둘을 올렸다): 원래 메모 — `INPUT_CLASS` 가 15px 이다 — iOS 는 **16px 미만 입력칸을 탭하면 화면을 확대한다.**
   `maximumScale: 1` 로 막지 않기로 이미 정했으므로(layout.tsx 36~43행 주석) **입력칸 글자를 16px 로 올려 푼다**
 - **뒤로 가기 제스처**: `allowsBackForwardNavigationGestures = true` — iOS 이용자는 화면 왼쪽을 밀어 뒤로 간다
 - **상태바 색**: 다크모드에서 흰 글자가 되는지 (`UIStatusBarStyle`)
@@ -334,7 +334,7 @@ CI 에 넣지 않는다.
 | 스크린샷 (6.9" iPhone) | **다시 찍어야 한다** — 플레이용 1080×1920 은 규격 밖 | [`appstore-listing.md`](./appstore-listing.md) |
 | 카테고리 | 1차 **여행(Travel)** · 2차 **금융(Finance)** 또는 생산성 | |
 | 개인정보처리방침 URL | `https://trip.d-hub.kr/privacy` | |
-| **지원 URL** | **없다 — 만들어야 한다** (아래 5-1) | |
+| **지원 URL** | `https://trip.d-hub.kr/support` (아래 5-1) | |
 | 마케팅 URL | 선택. 넣지 않는다 | |
 | 앱 개인정보 (Nutrition Label) | 데이터 유형별 신고 | [`appstore-privacy.md`](./appstore-privacy.md) |
 | 추적(Tracking) · IDFA | **아니오** — 광고·분석 SDK 없음 | [`appstore-privacy.md`](./appstore-privacy.md) |
@@ -435,13 +435,13 @@ Xcode 의 **Targeted Device Families** 를 iPhone 으로 두면 아이패드에�
 
 ### 코드
 
-- [ ] `viewportFit: 'cover'` 추가 (3-6)
-- [ ] 입력칸 글자 16px 로 올리기 — iOS 자동 확대 (3-6)
+- [x] `viewportFit: 'cover'` 추가 (3-6)
+- [x] 입력칸 글자 16px 로 올리기 — iOS 자동 확대 (3-6)
 - [ ] iOS 에서 알림 토글 숨기기 또는 APNs 구현 (3-1)
 - [ ] 커스텀 스킴 딥링크 네이티브 가로채기 + `LSApplicationQueriesSchemes` (3-4)
 - [ ] `navigator.share` 폴백 — WKWebView 에서 네이티브 공유로 (3-2 표)
 - [ ] 오프라인 폴백 화면을 번들에 포함 (3-5)
-- [ ] `/support` 페이지 (5-1)
+- [x] `/support` 페이지 (5-1)
 - [ ] Sign in with Apple — 넣기로 하면 토큰 revoke 까지 (3-2)
 - [ ] `Info.plist`: 위치·카메라·사진 권한 문구가 **없는지** 확인
 
@@ -450,7 +450,7 @@ Xcode 의 **Targeted Device Families** 를 iPhone 으로 두면 아이패드에�
 - [ ] Apple Developer Program 등록 ($99 · 개인/조직 결정)
 - [ ] Bundle ID `kr.dhub.triphub` 등록 + Capabilities ([`appstore-identifiers.md`](./appstore-identifiers.md))
 - [ ] **Team ID 적어 두기** (Membership · 10자) — 아래 두 항목에 필요하다
-- [ ] `/.well-known/apple-app-site-association` 라우트 — 초대 링크를 앱으로 열려면
+- [x] `/.well-known/apple-app-site-association` 라우트 — 초대 링크를 앱으로 열려면 (값은 NAS `.env` 의 `APPLE_TEAM_ID`)
 - [ ] 맥 또는 CI 러너 확보
 - [ ] Distribution 인증서 + 프로파일
 - [ ] APNs 키 `.p8` (알림 구현 시) · Sign in with Apple 키 `.p8` (애플 로그인 시) — **재다운로드 불가**

@@ -135,7 +135,7 @@ export default async function SettingsPage({
 
         {/* 스토어 배포 요건이기도 하지만, 남의 계좌번호를 다루는 앱이라 어차피 있어야 한다 */}
         <section className="pb-6">
-          <SectionTitle>개인정보</SectionTitle>
+          <SectionTitle>개인정보 · 지원</SectionTitle>
           <Link
             href="/privacy"
             className="flex items-center gap-3 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) px-4 py-3.5"
@@ -145,6 +145,21 @@ export default async function SettingsPage({
               <span className="block text-body font-medium">개인정보처리방침</span>
               <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
                 무엇을 저장하고 누구에게 보이는지 · 삭제 요청
+              </span>
+            </span>
+            <span aria-hidden className="shrink-0 text-body text-(--color-ink-soft)">
+              ›
+            </span>
+          </Link>
+          <Link
+            href="/support"
+            className="mt-2 flex items-center gap-3 rounded-(--radius-card) border border-(--color-line) bg-(--color-card) px-4 py-3.5"
+          >
+            <Icon name="mail" size={20} className="text-(--color-ink-soft)" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-body font-medium">고객 지원</span>
+              <span className="block text-caption leading-relaxed text-(--color-ink-soft)">
+                문의 이메일 · 자주 묻는 질문
               </span>
             </span>
             <span aria-hidden className="shrink-0 text-body text-(--color-ink-soft)">

@@ -229,6 +229,10 @@ function Landing() {
           <Link href="/privacy" className="underline">
             개인정보처리방침
           </Link>
+          {' · '}
+          <Link href="/support" className="underline">
+            고객 지원
+          </Link>
         </p>
       </div>
       </main>
