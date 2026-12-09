@@ -37,8 +37,23 @@ describe('classify', () => {
   it('410 은 지울 토큰', () => expect(classify(410, 'Unregistered')).toBe('gone'));
   it('400 Unregistered 도 지울 토큰', () => expect(classify(400, 'Unregistered')).toBe('gone'));
   it('BadDeviceToken 은 다른 환경을 시도한다', () => expect(classify(400, 'BadDeviceToken')).toBe('wrong-env'));
-  it('인증 오류는 토큰을 지우지 않는다 (우리 키 문제다)', () => {
-    expect(classify(403, 'InvalidProviderToken')).toBe('failed');
+
+  /*
+    우리 키 문제는 **기기 문제와 구분한다.** 전에는 둘 다 'failed' 라서 설정을 잘못 넣어 둔
+    동안 멀쩡한 기기의 실패 횟수가 깎였고, 8회에서 등록이 지워졌다 (2026-12-09 에 실제로
+    Sandbox 전용 키를 넣어 5/8 까지 갔다).
+  */
+  it('인증 오류는 설정 문제다 — 기기 탓이 아니다', () => {
+    expect(classify(403, 'InvalidProviderToken')).toBe('config');
+    expect(classify(403, 'ExpiredProviderToken')).toBe('config');
+    expect(classify(403, 'MissingProviderToken')).toBe('config');
+  });
+  it('BadEnvironmentKeyInToken 도 설정 문제다 (키의 Environment 가 Sandbox 전용)', () => {
+    expect(classify(403, 'BadEnvironmentKeyInToken')).toBe('config');
+  });
+  it('모르는 403 은 설정 문제로 넘기지 않는다', () => {
+    expect(classify(403, 'SomethingElse')).toBe('failed');
+    expect(classify(403, undefined)).toBe('failed');
   });
   it('연결 실패는 실패', () => expect(classify(0, 'ECONNRESET')).toBe('failed'));
 });

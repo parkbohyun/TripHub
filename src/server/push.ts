@@ -142,6 +142,12 @@ async function pushApns(targets: string[], payload: PushPayload): Promise<PushRe
     return result;
   }
 
+  /*
+    설정 오류는 **기기마다 한 줄씩 찍지 않는다.** 원인이 하나(우리 키)인데 등록된 기기 수만큼
+    같은 줄이 쌓이면 로그에서 진짜 신호가 묻힌다. 모아서 끝에 한 번 남긴다.
+  */
+  let badConfig: { status: number; reason?: string } | null = null;
+
   await Promise.all(
     devices.map(async (d) => {
       const outcome = await sendApns(d.token, payload, d.environment);
@@ -158,6 +164,18 @@ async function pushApns(targets: string[], payload: PushPayload): Promise<PushRe
         result.pruned += 1;
         return;
       }
+      /*
+        **우리 키가 틀린 것은 기기 탓이 아니다 — 실패 횟수를 올리지 않는다.**
+
+        올리면 키를 잘못 넣어 둔 동안 발송이 돌 때마다 모든 기기가 깎이고, 8회에서
+        등록이 통째로 지워진다. 그러면 키를 고쳐도 사용자가 앱에서 알림을 다시 켜야 한다 —
+        서버 설정 실수의 대가를 사용자가 치르는 꼴이다.
+      */
+      if (outcome.kind === 'misconfigured') {
+        result.failed += 1;
+        badConfig = { status: outcome.status, ...(outcome.reason ? { reason: outcome.reason } : {}) };
+        return;
+      }
       result.failed += 1;
       await db
         .update(apnsDevices)
@@ -166,6 +184,14 @@ async function pushApns(targets: string[], payload: PushPayload): Promise<PushRe
       console.error('[push] APNs 실패', outcome.status, outcome.reason ?? '');
     }),
   );
+
+  if (badConfig !== null) {
+    const { status, reason } = badConfig as { status: number; reason?: string };
+    console.error(
+      `[push] APNs 설정 오류 ${status} ${reason ?? ''} — 기기 ${devices.length}대의 실패 횟수는 ` +
+        '올리지 않았다. APNS_KEY_ID·APNS_PRIVATE_KEY 와 키의 Environment 를 확인하라',
+    );
+  }
 
   await db.delete(apnsDevices).where(raw`${apnsDevices.failCount} >= 8`);
   return result;

@@ -58,16 +58,42 @@ export type ApnsOutcome =
   | { kind: 'sent'; environment: ApnsEnvironment }
   /** 토큰이 더 이상 유효하지 않다 → 행을 지운다 */
   | { kind: 'gone' }
-  /** 일시적이거나 우리 쪽 설정 문제 → 실패 횟수만 올린다 */
+  /**
+   * **우리 키·설정이 틀렸다. 기기는 멀쩡하다.**
+   *
+   * 실패 횟수를 올리지 않는다 — 올리면 키 하나 잘못 넣은 동안 **모든 사용자의 등록이
+   * 8회 만에 지워진다** (`push.ts` 의 `fail_count >= 8` 정리). 실제로 Sandbox 전용 키를
+   * 넣었을 때 멀쩡한 기기가 5/8 까지 깎였다.
+   */
+  | { kind: 'misconfigured'; status: number; reason?: string }
+  /** 일시적인 실패 → 실패 횟수를 올린다 */
   | { kind: 'failed'; status: number; reason?: string };
 
+/**
+ * 기기가 아니라 **우리 쪽 설정**이 틀렸을 때 오는 403 들.
+ * 기기 탓이 아니므로 그 기기의 실패 예산을 쓰면 안 된다.
+ */
+const CONFIG_REASONS = new Set([
+  // 키가 Sandbox 전용인데 production 으로 보냈다(또는 그 반대). 포털에서 키를 만들 때
+  // Environment 를 "Sandbox & Production" 이 아니라 "Sandbox" 로 고르면 이것이 온다.
+  'BadEnvironmentKeyInToken',
+  'InvalidProviderToken',
+  'MissingProviderToken',
+  'ExpiredProviderToken',
+  'Forbidden',
+]);
+
 /** 응답 해석 (테스트용으로 분리) */
-export function classify(status: number, reason: string | undefined): 'sent' | 'gone' | 'wrong-env' | 'failed' {
+export function classify(
+  status: number,
+  reason: string | undefined,
+): 'sent' | 'gone' | 'wrong-env' | 'config' | 'failed' {
   if (status === 200) return 'sent';
   // 410 = 앱을 지웠거나 알림을 껐다. Unregistered 는 400 으로 오기도 한다
   if (status === 410 || reason === 'Unregistered') return 'gone';
   // 다른 환경의 토큰이면 BadDeviceToken 이다 (형식이 틀린 토큰도 같다 — 양쪽에서 다 틀리면 gone)
   if (status === 400 && reason === 'BadDeviceToken') return 'wrong-env';
+  if (status === 403 && reason !== undefined && CONFIG_REASONS.has(reason)) return 'config';
   return 'failed';
 }
 
@@ -195,18 +221,42 @@ export async function sendApns(
 
   const order: ApnsEnvironment[] = known ? [known] : ['production', 'sandbox'];
   let last: { status: number; reason?: string } = { status: 0 };
+  let badConfig: { status: number; reason?: string } | null = null;
+
   for (const environment of order) {
     last = await post(environment, token, headers, body);
     const verdict = classify(last.status, last.reason);
     if (verdict === 'sent') return { kind: 'sent', environment };
     if (verdict === 'gone') return { kind: 'gone' };
+    if (verdict === 'config') {
+      badConfig = last;
+      if (last.reason === 'InvalidProviderToken' || last.reason === 'ExpiredProviderToken') {
+        cached = null; // 다음 발송 때 새로 만든다
+      }
+      // **키의 환경만 안 맞는 것이면 반대쪽 호스트는 받아줄 수 있다.** 여기서 멈추면
+      // 개발 빌드(sandbox 토큰) + Sandbox 키 조합에서 맞는 경로를 한 번도 못 밟는다.
+      if (last.reason === 'BadEnvironmentKeyInToken') continue;
+      break;
+    }
     if (verdict === 'failed') break;
     // wrong-env → 다음 환경으로
   }
+
+  /*
+    **설정 오류를 한 번이라도 봤으면 `gone` 으로 내려가지 않는다.**
+
+    Sandbox 전용 키로 production 기기에 보내면 production 은 403 BadEnvironmentKeyInToken,
+    이어서 sandbox 는 400 BadDeviceToken 이 된다. 마지막 응답만 보면 "양쪽 다 틀린 토큰"
+    으로 읽혀 **멀쩡한 기기 등록이 지워진다.** 틀린 것은 토큰이 아니라 우리 키다.
+  */
+  if (badConfig) {
+    return {
+      kind: 'misconfigured',
+      status: badConfig.status,
+      ...(badConfig.reason ? { reason: badConfig.reason } : {}),
+    };
+  }
   // 알고 있던 환경에서도 BadDeviceToken 이면 토큰이 망가진 것이다
   if (classify(last.status, last.reason) === 'wrong-env') return { kind: 'gone' };
-  if (last.reason === 'InvalidProviderToken' || last.reason === 'ExpiredProviderToken') {
-    cached = null; // 다음 발송 때 새로 만든다
-  }
   return { kind: 'failed', status: last.status, ...(last.reason ? { reason: last.reason } : {}) };
 }
