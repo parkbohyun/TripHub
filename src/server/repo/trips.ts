@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql as raw } from 'drizzle-orm';
 import { cache } from 'react';
 import { db } from '@/db';
-import { expensePayers, expenses, expenseShares, tripMembers, trips } from '@/db/schema';
+import { expensePayers, expenses, expenseShares, tripMembers, tripPots, trips, users } from '@/db/schema';
 import { badRequest, forbidden, notFound, requireChanges } from '@/lib/errors';
 import { normalizeTabs } from '@/lib/trip-tabs';
 import type { TripContext } from '../auth';
@@ -45,8 +45,10 @@ export async function listMyTrips(userId: string): Promise<TripSummaryRow[]> {
     SELECT
       t.id, t.kind, t.name, t.destination, t.start_date, t.end_date,
       t.cover_emoji, t.base_currency, m.role, t.archived_at::text AS archived_at,
+      /* 모임통장은 사람 수에 들어가지 않는다 (0019) — 목록 카드의 "N명" 이 틀어진다 */
       (SELECT count(*) FROM trip_members mm
-        WHERE mm.trip_id = t.id AND mm.left_at IS NULL) AS member_count,
+         JOIN users mu ON mu.id = mm.user_id
+        WHERE mm.trip_id = t.id AND mm.left_at IS NULL AND mu.kind = 'person') AS member_count,
       /*
         목록의 "내 잔액". 낸 돈은 expense_payers 기준이다 (0011 이후 결제자가 여럿일 수
         있다). 보낸 돈(회비)도 반영한다 -- 회비를 다 낸 사람의 홈 화면이 계속
@@ -166,6 +168,15 @@ export interface TripDetail {
   lat: number | null;
   lng: number | null;
   myRole: string;
+  /**
+   * **사람 멤버만.** 모임통장의 장부상 계정은 `trip_members` 에 행이 있지만 여기서
+   * 빠진다 (0019) — 그 한 줄이 이 앱 전체에서 "통장은 사람 수에 들어가지 않는다" 를
+   * 지키는 자리다.
+   *
+   * 화면 10여 곳이 이 배열로 멤버 칩·분담자·결제자·대상자 목록을 그린다. 거기에
+   * 통장이 섞이면 멤버가 7명으로 보이고, 통장에 분담액이 붙고, 통장에게 회비를
+   * 걷으려 한다. 자리마다 빼는 대신 **읽는 입구에서 한 번** 뺀다.
+   */
   members: {
     userId: string;
     displayName: string;
@@ -174,6 +185,24 @@ export interface TripDetail {
     /** 문자열 — `db.execute()` 경유. 존재 여부(참여 중인지)만 판단에 쓴다 */
     leftAt: string | null;
   }[];
+  /**
+   * 이 여행의 모임통장 (0019). 등록되지 않았으면 `null`.
+   *
+   * `members` 와 **따로** 내려보내는 이유: 통장은 멤버 목록에 들어가면 안 되지만
+   * (위 주석), 정산 화면은 통장의 잔액과 이름을 그려야 한다. 한 배열에 섞어 두고
+   * 쓰는 쪽마다 거르게 하면 반드시 어딘가는 빠뜨린다.
+   *
+   * 계좌번호는 여기 넣지 않는다 — 레이아웃·일정·지도 화면까지 계좌를 들고 다니게
+   * 된다. 필요한 화면이 `getTripPot` 으로 따로 읽는다 (`payout.ts` 와 같은 판단).
+   */
+  pot: {
+    /** 장부상 계정 (사람 아님). 지출·회비가 이 id 앞으로 적힌다 */
+    ledgerUserId: string;
+    /** 주인 — 실제 계좌에서 송금을 실행하는 사람 */
+    ownerUserId: string;
+    /** 화면에 쓰는 통장 이름 */
+    label: string;
+  } | null;
 }
 
 /**
@@ -199,8 +228,20 @@ const getTripBy = cache(async (tripId: string, myRole: string): Promise<TripDeta
       FROM trip_members m
       JOIN users u ON u.id = m.user_id
      WHERE m.trip_id = ${tripId}
+       /* 모임통장의 장부상 계정은 멤버가 아니다 (0019) — 근거는 TripDetail.members 주석 */
+       AND u.kind = 'person'
      ORDER BY m.left_at IS NOT NULL, m.joined_at
   `);
+
+  const [pot] = await db
+    .select({
+      ledgerUserId: tripPots.ledgerUserId,
+      ownerUserId: tripPots.ownerUserId,
+      label: tripPots.label,
+    })
+    .from(tripPots)
+    .where(eq(tripPots.tripId, tripId))
+    .limit(1);
 
   return {
     id: trip.id,
@@ -226,6 +267,7 @@ const getTripBy = cache(async (tripId: string, myRole: string): Promise<TripDeta
       avatarUrl: m.avatar_url,
       leftAt: m.left_at,
     })),
+    pot: pot ?? null,
   };
 });
 
@@ -334,8 +376,11 @@ export async function deletionInfo(ctx: TripContext): Promise<TripDeletionInfo> 
         WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL)::text AS expenses,
       COALESCE((SELECT sum(amount_base) FROM expenses
         WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL), 0)::text AS expense_total,
-      (SELECT count(*) FROM trip_members
-        WHERE trip_id = ${ctx.tripId} AND left_at IS NULL)::text AS members,
+      /* 사람만 센다 — 삭제 확인 화면의 "멤버 N명" 에 통장이 끼면 안 된다 (0019) */
+      (SELECT count(*) FROM trip_members m2
+         JOIN users u2 ON u2.id = m2.user_id
+        WHERE m2.trip_id = ${ctx.tripId} AND m2.left_at IS NULL
+          AND u2.kind = 'person')::text AS members,
       (SELECT count(*) FROM itinerary_items
         WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL)::text AS items,
       COALESCE((SELECT sum(amount) FROM net WHERE amount > 0), 0)::text AS unsettled
@@ -392,6 +437,10 @@ export async function deleteTrip(ctx: TripContext, confirmName: string): Promise
 /**
  * userId → 여행 내 표시명. 알림 문구를 만들 때 쓴다
  * ("○○님에게 32,000원 보내기" 처럼 이름이 들어가야 열지 않고도 무슨 일인지 안다).
+ *
+ * **모임통장도 들어 있다** (0019). 통장은 멤버 목록에서는 빠지지만(`TripDetail.members`)
+ * 송금 경로의 한쪽일 수 있어서, 이름을 못 찾으면 알림이 `상대 → ?` 가 된다.
+ * 통장의 표시명은 통장 이름(`trip_pots.label`)이다.
  */
 export async function displayNames(tripId: string): Promise<Map<string, string>> {
   const rows = await db
@@ -399,6 +448,28 @@ export async function displayNames(tripId: string): Promise<Map<string, string>>
     .from(tripMembers)
     .where(eq(tripMembers.tripId, tripId));
   return new Map(rows.map((r) => [r.userId, r.displayName]));
+}
+
+/**
+ * 참여 중인 **사람** 멤버의 id. 통장은 빠진다 (0019).
+ *
+ * "전원 균등 분담" 을 서버에서 만들어야 하는 자리(예약 → 지출 전환, 차수 자동 지출)가
+ * 쓴다. 거기에 통장이 섞이면 통장에 분담액이 붙고, DB 트리거가 그걸 거부해서
+ * **예약을 지출로 바꾸는 동작이 통째로 실패한다.**
+ */
+export async function activeMemberIds(tripId: string): Promise<string[]> {
+  const rows = await db
+    .select({ userId: tripMembers.userId })
+    .from(tripMembers)
+    .innerJoin(users, eq(users.id, tripMembers.userId))
+    .where(
+      and(
+        eq(tripMembers.tripId, tripId),
+        isNull(tripMembers.leftAt),
+        eq(users.kind, 'person'),
+      ),
+    );
+  return rows.map((r) => r.userId);
 }
 
 /** 폴링용 변경 감지 — 응답을 최소 크기로 유지한다 (계획서 8-2) */
@@ -460,6 +531,13 @@ export async function settlementInputs(ctx: TripContext): Promise<{
   roundingUnit: number;
   /** 알림 문구에 금액을 넣을 때 필요 */
   baseCurrency: string;
+  /**
+   * 모임통장의 장부상 계정 (0019). `members` 에 **포함돼 있다** — 통장도 잔액을
+   * 가지는 참여자이고, 그래야 `sum(순잔액) == 0` 이 성립한다.
+   *
+   * 엔진에는 "인원수에서 빼라" 는 뜻으로만 넘어간다 (`summarize` 의 `potUserId`).
+   */
+  potUserId?: string;
 }> {
   const [trip] = await db
     .select({ roundingUnit: trips.roundingUnit, baseCurrency: trips.baseCurrency })
@@ -467,10 +545,23 @@ export async function settlementInputs(ctx: TripContext): Promise<{
     .where(eq(trips.id, ctx.tripId))
     .limit(1);
 
+  /**
+   * **통장을 포함해서 읽는다.** `getTrip` 의 `members` 와 다른 목록이다 —
+   * 그쪽은 화면이 사람을 그리는 데 쓰고, 이쪽은 장부의 참여자 전원이다.
+   * 통장을 빼면 통장이 낸 돈·받은 돈이 아무 잔액에도 들어가지 않고
+   * `sum(순잔액)` 이 0 이 아니게 된다 — 그 상태에서 `minimalTransfers` 는
+   * 차액을 최대 채권자에게 몰아넣어 조용히 금액을 왜곡한다 (`0018` 주석).
+   */
   const memberRows = await db
     .select({ userId: tripMembers.userId })
     .from(tripMembers)
     .where(eq(tripMembers.tripId, ctx.tripId));
+
+  const [pot] = await db
+    .select({ ledgerUserId: tripPots.ledgerUserId })
+    .from(tripPots)
+    .where(eq(tripPots.tripId, ctx.tripId))
+    .limit(1);
 
   const expenseRows = await db
     .select({
@@ -534,5 +625,6 @@ export async function settlementInputs(ctx: TripContext): Promise<{
     })),
     roundingUnit: trip?.roundingUnit ?? 1,
     baseCurrency: trip?.baseCurrency ?? 'KRW',
+    ...(pot ? { potUserId: pot.ledgerUserId } : {}),
   };
 }

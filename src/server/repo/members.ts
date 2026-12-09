@@ -1,10 +1,11 @@
 import { and, eq, isNull, sql as raw } from 'drizzle-orm';
 import { db } from '@/db';
-import { tripMembers, users } from '@/db/schema';
+import { tripMembers, tripPots, users } from '@/db/schema';
 import { badRequest, conflict, forbidden, notFound, requireChanges } from '@/lib/errors';
 import type { Role, TripContext } from '../auth';
 import { notifyTrip } from '../push';
 import { audit } from './audit';
+import { reassignPotOwner } from './dues';
 
 const ROLE_TEXT: Record<string, string> = { owner: '총무', editor: '편집', viewer: '보기' };
 
@@ -223,10 +224,34 @@ export async function leaveMember(ctx: TripContext, targetUserId: string): Promi
     throw badRequest('정산이 남아 있어 나갈 수 없습니다. 정산을 먼저 마무리해 주세요.');
   }
 
+  /**
+   * **통장 주인이 나가면 주인을 넘긴다** (0019).
+   *
+   * 막지 않고 넘기는 쪽을 고른 이유: 주인은 "지금부터 송금을 실행할 사람" 이고,
+   * 과거 기록과는 무관하다(기록은 통장의 장부상 계정 앞으로 적혀 있다). 그래서
+   * 나가는 것을 막을 근거가 없다 — 대신 **아무도 책임지지 않는 상태를 만들지 않는다.**
+   * 남은 총무에게 넘기고 알린다.
+   *
+   * 통장을 지우지도, 거래를 고치지도 않는다. 그게 주인과 자금을 분리한 이유다.
+   */
+  const nextOwner = await handOverPotIfOwner(ctx, targetUserId);
+
   await db
     .update(tripMembers)
     .set({ leftAt: new Date() })
     .where(and(eq(tripMembers.tripId, ctx.tripId), eq(tripMembers.userId, targetUserId)));
+
+  if (nextOwner) {
+    notifyTrip({
+      tripId: ctx.tripId,
+      category: 'settle',
+      actorId: ctx.userId,
+      title: '모임통장 주인이 되셨어요',
+      body: `${target.displayName}님이 나가서 통장 주인이 넘어왔습니다. 거래 기록은 그대로입니다.`,
+      url: `/t/${ctx.tripId}/settle`,
+      onlyUserIds: [nextOwner],
+    });
+  }
 
   notifyTrip({
     tripId: ctx.tripId,
@@ -243,6 +268,60 @@ export async function leaveMember(ctx: TripContext, targetUserId: string): Promi
     targetType: 'member',
     targetId: targetUserId,
   });
+}
+
+/**
+ * 떠나는 사람이 모임통장 주인이면 **남은 총무에게 넘긴다** (0019).
+ * 넘긴 사람의 id 를 돌려준다 (주인이 아니었거나 통장이 없으면 `null`).
+ *
+ * 받을 사람을 **총무로 고정**하는 이유: 공동 계좌의 송금을 실행할 사람은 모임에서
+ * 책임을 맡은 사람이어야 한다. 아무 멤버나 고르면 "왜 내가?" 가 되고, 그 사람은
+ * 계좌 접근 권한도 없을 수 있다. 총무가 여러 명이면 가장 오래된 총무를 쓴다
+ * (같은 입력이 같은 결과를 내야 한다).
+ */
+async function handOverPotIfOwner(
+  ctx: TripContext,
+  leavingUserId: string,
+): Promise<string | null> {
+  const [pot] = await db
+    .select({ ownerUserId: tripPots.ownerUserId })
+    .from(tripPots)
+    .where(eq(tripPots.tripId, ctx.tripId))
+    .limit(1);
+
+  if (!pot || pot.ownerUserId !== leavingUserId) return null;
+
+  const [next] = await db.execute<{ user_id: string }>(raw`
+    SELECT m.user_id FROM trip_members m
+      JOIN users u ON u.id = m.user_id
+     WHERE m.trip_id = ${ctx.tripId} AND m.left_at IS NULL
+       AND u.kind = 'person' AND m.role = 'owner' AND m.user_id <> ${leavingUserId}
+     ORDER BY m.joined_at
+     LIMIT 1
+  `);
+
+  /**
+   * 넘길 사람이 없으면 **막는다.** 여기까지 오는 경우는 나가는 사람이 마지막 총무일
+   * 때인데 `assertNotLastOwner` 가 이미 걸렀으므로 정상 경로에서는 오지 않는다.
+   * 그래도 통장을 주인 없이 남기지는 않는다 — `NOT NULL` 이 그걸 약속한다.
+   */
+  if (!next) {
+    throw badRequest(
+      '모임통장 주인입니다. 다른 멤버를 총무로 지정한 뒤 나갈 수 있습니다.',
+    );
+  }
+
+  await reassignPotOwner(ctx.tripId, next.user_id);
+
+  await audit({
+    tripId: ctx.tripId,
+    actor: ctx.userId,
+    action: 'pot.owner_handover',
+    targetType: 'pot',
+    diff: { from: leavingUserId, to: next.user_id, reason: 'member_left' },
+  });
+
+  return next.user_id;
 }
 
 async function assertNotLastOwner(tripId: string, excludeUserId: string): Promise<void> {

@@ -170,6 +170,24 @@ async function purgeSmokeLeftovers(extraIds = []) {
   // 남의 여행에 멤버로만 들어간 흔적도 뗀다 (그 여행은 지우지 않는다)
   await sql`DELETE FROM trip_members WHERE user_id = ANY(${ids})`;
   await sql`DELETE FROM users WHERE id = ANY(${ids})`;
+
+  /**
+   * **모임통장의 장부상 계정**은 위 조건으로 찾히지 않는다 (0019) — `kakao_id` 도
+   * `email` 도 없다. 여행을 지우면 `trip_pots` 가 CASCADE 로 사라지고,
+   * **아무 통장도 가리키지 않는 사용자 행**이 남는다. 그래서 참조가 하나도 없는
+   * 통장 계정만 따로 지운다. 운영 통장은 `trip_pots` 가 가리키고 있으므로 안전하다.
+   */
+  await sql`
+    DELETE FROM users u
+     WHERE u.kind = 'pot'
+       AND NOT EXISTS (SELECT 1 FROM trip_pots p WHERE p.ledger_user_id = u.id)
+       AND NOT EXISTS (SELECT 1 FROM trip_members m WHERE m.user_id = u.id)
+       AND NOT EXISTS (SELECT 1 FROM expense_payers ep WHERE ep.user_id = u.id)
+       AND NOT EXISTS (SELECT 1 FROM expenses e WHERE e.payer_user_id = u.id)
+       AND NOT EXISTS (
+         SELECT 1 FROM contributions c WHERE c.from_user = u.id OR c.to_user = u.id)
+       AND NOT EXISTS (
+         SELECT 1 FROM settlements s WHERE s.from_user = u.id OR s.to_user = u.id)`;
   return ids.length;
 }
 /** 테스트 계정은 kakao_id 음수로 만든다 — 실제 카카오 회원번호와 절대 겹치지 않는다. */
@@ -1229,6 +1247,31 @@ try {
       String(potSaved.body.pot?.accountNo));
     check('통장 이름을 비우면 "모임통장" 으로 채운다', potSaved.body.pot?.label === '모임통장',
       String(potSaved.body.pot?.label));
+    /**
+     * **주인은 필수다** (0019). 안 보내면 등록하는 사람이 주인이 된다 — 공동 계좌에
+     * 책임자가 없는 상태를 만들지 않는 것이 요청 항목이었다.
+     */
+    check('★ 주인을 안 보내면 등록한 사람(총무)이 주인이 된다',
+      potSaved.body.pot?.ownerUserId === owner.id,
+      String(potSaved.body.pot?.ownerUserId));
+    check('★ 등록과 동시에 장부상 계정이 생긴다 (주인과 다른 행)',
+      typeof potSaved.body.pot?.ledgerUserId === 'string' &&
+        potSaved.body.pot.ledgerUserId !== owner.id,
+      String(potSaved.body.pot?.ledgerUserId));
+    /** 주인은 이 여행의 사람 멤버여야 한다 — 아니면 알림도 송금도 아무도 하지 않는다 */
+    const potBadOwner = await api(A, 'PUT', potUrl, {
+      bankName: '카카오뱅크', accountNo: '3333027654321', holderName: '스모크모임',
+      ownerUserId: NO_UUID,
+    });
+    check('멤버가 아닌 사람을 통장 주인으로 지정하면 400',
+      potBadOwner.status === 400, `${potBadOwner.status} ${potBadOwner.body.error}`);
+    /** 통장 계정 자신을 주인으로 지정할 수도 없다 — 0018 의 모델로 되돌아간 것이다 */
+    const potSelfOwner = await api(A, 'PUT', potUrl, {
+      bankName: '카카오뱅크', accountNo: '3333027654321', holderName: '스모크모임',
+      ownerUserId: potSaved.body.pot?.ledgerUserId,
+    });
+    check('통장 계정 자신을 주인으로 지정하면 400',
+      potSelfOwner.status === 400, `${potSelfOwner.status} ${potSelfOwner.body.error}`);
 
     /**
      * **모임통장 계좌번호는 멤버 전원이 본다.** 개인 계좌(`/api/me/payout`)와 다른
@@ -1431,44 +1474,55 @@ try {
       appliedRow?.appliedCount === 2, `appliedCount=${appliedRow?.appliedCount}`);
 
 
-    /* ── 모임통장으로 결제한 지출 (0018) ── */
+    /* ── 모임통장을 장부의 참여자로 (0019) ── */
     /**
-     * **요청은 "결제자로 모임통장을 고르게 해 달라" 였고, 통장을 결제자 자리에 넣지
-     * 않고 그걸 이뤘다.** 여기서 지키는 것이 그 결정의 전부다.
+     * **`0018` 이 틀렸던 지점을 여기서 못 박는다.**
      *
-     * 통장을 `expenses.payer_user_id` 에 넣으려면 FK 를 nullable 로 바꿔야 하는데,
-     * 그러면 사람 쪽 `sum(낸 돈)` 이 `sum(부담)` 보다 작아져 **순잔액 총합이 0 이
-     * 아니게 된다.** 그 상태에서 `minimalTransfers` 는 차액을 최대 채권자에게
-     * 몰아넣어 조용히 금액을 왜곡한다. 그래서 장부에는 **통장 담당자**가 낸 것으로
-     * 적고 화면만 통장으로 보여준다.
+     * 그때는 통장을 FK 에 넣을 수 없다고 보고 **담당자(사람)** 를 결제자로 적었다.
+     * 그래서 담당자 한 명의 잔액에 "내 몫" 과 "내가 들고 있는 공금" 이 섞였고,
+     * 담당자를 바꿔도 기존 통장 지출의 결제자는 따라오지 않아 통장 돈이 두 사람에게
+     * 쪼개졌다 (운영 DB 에서 실제로 그랬다).
      *
-     * 아래가 확인하는 것:
-     *   1. 담당자가 결제자로 들어가는가 (요청의 `payerUserId` 를 무시하는가)
-     *   2. **순잔액 총합이 여전히 0 인가** — 이 기능이 깨뜨릴 수 있었던 바로 그 불변식
-     *   3. 담당자 없는 통장으로는 만들 수 없는가
+     * `0019` 는 통장에 **사람이 아닌 장부상 계정**을 준다. 아래가 확인하는 것:
+     *   1. 결제자가 **통장 계정**이다 (요청의 `payerUserId` 를 무시한다)
+     *   2. **순잔액 총합이 여전히 0** — 통장이 장부의 참여자라서 자동으로 유지된다
+     *   3. 통장이 잔액을 가지고, **주인의 개인 잔액은 영향을 받지 않는다**
+     *   4. **주인을 바꿔도 기존 거래가 그대로다**
+     *   5. 통장은 **사람 수에 들어가지 않는다** (1인 평균 · 멤버 목록)
      */
     const potExpenseUrl = `/api/trips/${tripId}/expenses`;
 
-    // 담당자를 c 로 바꿔 둔다 — 요청에 담은 결제자(owner)를 **무시하는지** 보려면 달라야 한다
-    const potHolder = await api(A, 'PUT', potUrl, {
+    // 주인을 c 로 바꿔 둔다 — 결제자가 주인이 **아니라** 통장 계정인지 보려면 달라야 한다
+    const potOwner = await api(A, 'PUT', potUrl, {
       label: '스모크모임 통장',
       bankName: '카카오뱅크',
       accountNo: '3333027654321',
       holderName: '스모크모임',
-      holderUserId: c.id,
+      ownerUserId: c.id,
     });
-    check('모임통장에 장부상 담당자를 지정할 수 있다 200',
-      potHolder.status === 200 && potHolder.body.pot?.holderUserId === c.id,
-      JSON.stringify(potHolder.body.pot));
+    check('모임통장에 주인을 지정할 수 있다 200',
+      potOwner.status === 200 && potOwner.body.pot?.ownerUserId === c.id,
+      JSON.stringify(potOwner.body.pot));
+    const ledgerId = potOwner.body.pot?.ledgerUserId;
+    check('★ 통장에 장부상 계정이 생긴다 (주인과 다른 행)',
+      typeof ledgerId === 'string' && ledgerId !== c.id, String(ledgerId));
+
+    /** 통장 계정은 **사람 수에 들어가지 않는다** — 멤버 목록에 나오면 안 된다 */
+    const tripRead = await api(A, 'GET', `/api/trips/${tripId}`);
+    check('★ 통장은 멤버 목록에 없다 (사람 수에 안 들어감)',
+      !(tripRead.body.members ?? []).some((m) => m.userId === ledgerId),
+      JSON.stringify((tripRead.body.members ?? []).map((m) => m.displayName)));
 
     const beforePot = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
     const sumNet = (r) => r.body.members.reduce((s, m) => s + m.net, 0);
+    const netOf = (r, id) => r.body.members.find((m) => m.userId === id)?.net ?? 0;
+    const peopleCountBefore = beforePot.body.memberCount;
 
     const potExp = await api(A, 'POST', potExpenseUrl, {
       title: '모임통장에서 숙소비',
       amount: 90_000,
       category: 'stay',
-      // 일부러 **틀린 결제자**를 보낸다 — 서버가 담당자로 덮어써야 한다
+      // 일부러 **틀린 결제자**를 보낸다 — 서버가 통장 계정으로 덮어써야 한다
       payerUserId: owner.id,
       paidFromPot: true,
       participants: [{ userId: owner.id }, { userId: b.id }, { userId: c.id }],
@@ -1477,8 +1531,9 @@ try {
 
     const potExpList = await api(A, 'GET', potExpenseUrl);
     const potRow = potExpList.body.expenses.find((e) => e.id === potExp.body.id);
-    check('★ 결제자는 요청값이 아니라 통장 담당자다 (요청: owner → 저장: c)',
-      potRow?.payerUserId === c.id, `payerUserId=${potRow?.payerUserId}`);
+    check('★ 결제자는 요청값도 주인도 아니라 **통장 계정**이다',
+      potRow?.payerUserId === ledgerId,
+      `payerUserId=${potRow?.payerUserId} ledger=${ledgerId} owner=${c.id}`);
     check('  └ 통장에서 나갔다는 표시가 남는다',
       potRow?.paidFromPot === true, `paidFromPot=${potRow?.paidFromPot}`);
     check('  └ 결제자는 한 명이다 (통장 돈을 나눠 낸 것으로 적지 않는다)',
@@ -1489,9 +1544,28 @@ try {
     const afterPot = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
     check('★ 모임통장 결제 뒤에도 순잔액 총합은 0 (불변식 유지)',
       sumNet(afterPot) === 0, `before=${sumNet(beforePot)} after=${sumNet(afterPot)}`);
-    check('  └ 담당자가 낸 사람으로 잡힌다 (받을 돈이 늘어난다)',
-      (afterPot.body.members.find((m) => m.userId === c.id)?.net ?? 0) >
-        (beforePot.body.members.find((m) => m.userId === c.id)?.net ?? 0));
+
+    /**
+     * **0018 과 가장 크게 달라지는 지점.** 그때는 담당자(c)의 받을 돈이 늘어났다 —
+     * 공금이 그 사람 잔액에 들어갔기 때문이다. 이제는 통장이 그 돈을 가진다.
+     */
+    check('★ 통장이 낸 돈으로 잡힌다 (통장 잔액이 늘어난다)',
+      netOf(afterPot, ledgerId) > netOf(beforePot, ledgerId),
+      `pot before=${netOf(beforePot, ledgerId)} after=${netOf(afterPot, ledgerId)}`);
+    check('★ 주인의 개인 잔액에는 공금이 섞이지 않는다 (분담액만큼만 줄어든다)',
+      netOf(beforePot, c.id) - netOf(afterPot, c.id) === 30_000,
+      `owner before=${netOf(beforePot, c.id)} after=${netOf(afterPot, c.id)}`);
+
+    /** 통장은 **분담하지 않는다** — 분담액이 붙으면 통장 잔액에 자기 몫이 섞인다 */
+    check('  └ 통장의 부담은 0 이다',
+      (afterPot.body.members.find((m) => m.userId === ledgerId)?.owed ?? -1) === 0,
+      JSON.stringify(afterPot.body.members.find((m) => m.userId === ledgerId)));
+
+    /** **1인 평균이 사람 수로 나뉜다** — 통장을 세면 한 명분만큼 작아진다 */
+    check('★ 1인 평균이 사람 수 기준이다 (통장을 세지 않는다)',
+      afterPot.body.memberCount === peopleCountBefore &&
+        afterPot.body.average === Math.round(afterPot.body.total / afterPot.body.memberCount),
+      `memberCount=${afterPot.body.memberCount} avg=${afterPot.body.average} total=${afterPot.body.total}`);
 
     /** 금액만 고치는 수정에서 통장 표시가 지워지면 안 된다 */
     const potPatch = await api(A, 'PATCH', `${potExpenseUrl}/${potExp.body.id}`, {
@@ -1501,31 +1575,64 @@ try {
     const afterPatch = await api(A, 'GET', potExpenseUrl);
     const patched = afterPatch.body.expenses.find((e) => e.id === potExp.body.id);
     check('  └ 표시·결제자 모두 그대로',
-      patched?.paidFromPot === true && patched.payerUserId === c.id,
+      patched?.paidFromPot === true && patched.payerUserId === ledgerId,
       `paidFromPot=${patched?.paidFromPot} payer=${patched?.payerUserId}`);
     check('  └ 고친 뒤에도 순잔액 총합은 0',
       sumNet(await api(A, 'GET', `/api/trips/${tripId}/settlement`)) === 0);
 
     /**
-     * 담당자가 없는 통장으로는 만들 수 없다. 아무나 골라 넣으면 남의 잔액이 조용히
-     * 움직이므로, 막고 **다시 지정하라고 말한다.**
+     * **주인을 바꿔도 기존 거래 기록이 그대로다** (요청 항목).
+     *
+     * `0018` 에서는 담당자를 바꾸면 이미 입력한 통장 지출의 결제자가 따라오지 않아
+     * 출금은 옛 담당자, 입금은 새 담당자로 갈라졌다 — 통장 역할이 두 사람이 됐다.
+     * 이제 돈은 통장 계정 앞으로 적혀 있고 그 id 는 바뀌지 않는다.
      */
-    await sql`UPDATE trip_pots SET holder_user_id = NULL WHERE trip_id = ${tripId}`;
-    const noHolder = await api(A, 'POST', potExpenseUrl, {
-      title: '담당자 없는 통장 결제',
-      amount: 10_000,
-      payerUserId: owner.id,
-      paidFromPot: true,
-      participants: [{ userId: owner.id }],
+    const handover = await api(A, 'PUT', potUrl, {
+      label: '스모크모임 통장',
+      bankName: '카카오뱅크',
+      accountNo: '3333027654321',
+      holderName: '스모크모임',
+      ownerUserId: b.id,
     });
-    check('담당자 없는 모임통장으로는 결제할 수 없다 400',
-      noHolder.status === 400, `${noHolder.status} ${noHolder.body.error}`);
-    await sql`UPDATE trip_pots SET holder_user_id = ${c.id} WHERE trip_id = ${tripId}`;
+    check('통장 주인을 다른 멤버로 바꿀 수 있다 200',
+      handover.status === 200 && handover.body.pot?.ownerUserId === b.id,
+      JSON.stringify(handover.body.pot));
+    check('★ 주인이 바뀌어도 장부상 계정은 그대로다',
+      handover.body.pot?.ledgerUserId === ledgerId,
+      `ledger=${handover.body.pot?.ledgerUserId} was=${ledgerId}`);
+
+    const afterHandover = await api(A, 'GET', potExpenseUrl);
+    const stillPot = afterHandover.body.expenses.find((e) => e.id === potExp.body.id);
+    check('★ 주인을 바꿔도 기존 통장 지출의 결제자가 그대로다 (0018 의 버그)',
+      stillPot?.payerUserId === ledgerId, `payer=${stillPot?.payerUserId}`);
+    check('  └ 주인 변경 뒤에도 순잔액 총합은 0',
+      sumNet(await api(A, 'GET', `/api/trips/${tripId}/settlement`)) === 0);
+
+    /** 통장을 정산 받을 사람으로 지정할 수는 없다 — 받은 돈을 다시 보내는 주체가 아니다 */
+    const potAsPayee = await api(A, 'POST', `/api/trips/${tripId}/settlement/finalize`, {
+      payeeUserId: ledgerId,
+    });
+    check('모임통장을 정산 받을 사람으로 지정하면 400',
+      potAsPayee.status === 400, `${potAsPayee.status} ${potAsPayee.body.error}`);
+
+    /** 통장에 거래가 있으면 **지울 수 없다** — 통장 잔액이 뜻을 잃는다 */
+    const potDelete = await api(A, 'DELETE', potUrl);
+    check('거래 기록이 있는 모임통장은 지울 수 없다 409',
+      potDelete.status === 409, `${potDelete.status} ${potDelete.body.error}`);
 
     // 뒷정리 — 이 지출은 아래 검사들의 잔액 기준을 흔든다
     await api(A, 'DELETE', `${potExpenseUrl}/${potExp.body.id}`);
     check('모임통장 지출 삭제 후 순잔액 총합 0',
       sumNet(await api(A, 'GET', `/api/trips/${tripId}/settlement`)) === 0);
+
+    // 주인을 원래대로 (아래 검사들이 c 를 기준으로 보지 않도록 명시적으로 되돌린다)
+    await api(A, 'PUT', potUrl, {
+      label: '스모크모임 통장',
+      bankName: '카카오뱅크',
+      accountNo: '3333027654321',
+      holderName: '스모크모임',
+      ownerUserId: c.id,
+    });
 
     /* ── 보기 권한 (함정 3) ── */
     /**

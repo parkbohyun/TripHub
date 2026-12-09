@@ -1,6 +1,14 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { db } from '@/db';
-import { expensePayers, expenses, expenseShares, tripMembers, tripPots, trips } from '@/db/schema';
+import {
+  expensePayers,
+  expenses,
+  expenseShares,
+  tripMembers,
+  tripPots,
+  trips,
+  users,
+} from '@/db/schema';
 import { badRequest, forbidden, isUniqueViolation, notFound } from '@/lib/errors';
 import { formatAmount, toBase } from '@/lib/money';
 import {
@@ -24,8 +32,12 @@ export interface ExpenseInput {
   /**
    * 결제자 한 명. `payers` 를 보내면 무시된다(그쪽에서 대표 결제자를 계산한다).
    * 결제자가 한 명인 지출이 대부분이고 오프라인 큐도 이 형태로 보내므로 남겨둔다.
+   *
+   * **`paidFromPot` 이면 생략할 수 있다** (0019) — 결제자는 통장의 장부상 계정이고
+   * 서버가 정한다. 전에는 스키마가 필수로 요구해서 화면이 **의미 없는 자리채우기**로
+   * 자기 id 를 보냈고, 그 값이 무시된다는 것을 주석으로만 알 수 있었다.
    */
-  payerUserId: string;
+  payerUserId?: string;
   /**
    * 여러 사람이 나눠 결제한 경우. 합계는 기준통화 환산액과 같아야 한다.
    * **입력 통화가 아니라 기준 통화 금액**이다 — 환산 오차가 사람별로 쪼개지면
@@ -177,20 +189,24 @@ function explainOf(
  * 분담액은 반드시 정산 엔진이 계산한 값을 쓴다 (클라이언트가 보낸 금액을 믿지 않는다).
  */
 /**
- * **모임통장 결제의 결제자를 정한다** (0018).
+ * **모임통장 결제의 결제자를 정한다** (0019 에서 뜻이 바뀌었다).
  *
- * 통장은 사람이 아니라서 `expenses.payer_user_id` 에 넣을 수 없다. 넣으려고 FK 를
- * nullable 로 바꾸면 사람 쪽 `sum(낸 돈)` 이 `sum(부담)` 보다 작아지고
- * **`sum(순잔액) == 0` 이 깨진다** — 그 상태에서 `minimalTransfers` 는 차액을 최대
- * 채권자에게 몰아넣어 조용히 금액을 왜곡한다 (`0018` 마이그레이션 주석).
+ * `0018` 은 통장의 **담당자(사람)** 를 결제자로 박았다. 통장을 FK 에 넣을 수 없다고
+ * 봤기 때문인데, 그 결과 담당자의 개인 잔액에 "내 몫" 과 "내가 들고 있는 공금" 이
+ * 섞였다 — 운영 데이터에서 6명 중 담당자 한 명만 숫자가 터진 원인이다. 게다가
+ * 담당자를 바꿔도 **이미 입력한 통장 지출의 결제자는 따라오지 않아서** 통장 돈이
+ * 두 사람에게 쪼개졌다.
  *
- * 그래서 장부에는 **통장의 장부상 담당자**가 낸 것으로 적는다. 그 돈은 회비로 들어온
- * 돈이고, `0017` 의 정산 반영이 같은 사람에게 `contributions` 를 달아 상쇄한다.
- * 화면만 "모임통장" 으로 보여준다 (`paidFromPot`).
+ * `0019` 는 통장에 **사람이 아닌 장부상 계정**을 준다(`users.kind='pot'`). 그래서
+ * 결제자 자리에 통장을 그대로 넣을 수 있고, 통장이 장부의 참여자이므로
+ * `sum(순잔액) == 0` 도 그대로 성립한다 — 엔진은 한 줄도 바뀌지 않았다.
+ *
+ * **주인(`ownerUserId`)은 보지 않는다.** 주인이 바뀌어도 이 값이 바뀌지 않는 것이
+ * "주인 변경 시 기존 거래 기록 유지" 의 전부다.
  */
 async function potPayer(tripId: string): Promise<string> {
   const [pot] = await db
-    .select({ holderUserId: tripPots.holderUserId })
+    .select({ ledgerUserId: tripPots.ledgerUserId })
     .from(tripPots)
     .where(eq(tripPots.tripId, tripId))
     .limit(1);
@@ -198,14 +214,7 @@ async function potPayer(tripId: string): Promise<string> {
   if (!pot) {
     throw badRequest('이 여행에는 모임통장이 등록되어 있지 않습니다');
   }
-  /**
-   * 담당자가 여행을 떠나면 `ON DELETE SET NULL` 로 비워진다. 그때 아무나 골라
-   * 넣으면 남의 잔액이 조용히 움직이므로, 막고 **다시 지정하라고 말한다.**
-   */
-  if (!pot.holderUserId) {
-    throw badRequest('모임통장 담당자가 지정되어 있지 않습니다. 정산 탭에서 먼저 지정해 주세요.');
-  }
-  return pot.holderUserId;
+  return pot.ledgerUserId;
 }
 
 export async function createExpense(
@@ -232,9 +241,20 @@ export async function createExpense(
   }
 
   const trip = await getTripCurrency(ctx.tripId);
+  const paidFromPot = input.paidFromPot === true;
+
+  if (!paidFromPot && !input.payerUserId) {
+    throw badRequest('결제한 사람을 선택해 주세요');
+  }
+
+  /**
+   * 통장 결제면 결제자 입력을 보지 않는다 — 아래에서 통째로 덮어쓴다. 분담자는
+   * 어느 경우든 **사람**이어야 한다 (`assertMembers` 가 통장을 거부한다).
+   */
   await assertMembers(ctx.tripId, [
-    input.payerUserId,
-    ...(input.payers ?? []).map((p) => p.userId),
+    ...(paidFromPot
+      ? []
+      : [input.payerUserId!, ...(input.payers ?? []).map((p) => p.userId)]),
     ...input.participants.map((p) => p.userId),
   ]);
 
@@ -248,14 +268,13 @@ export async function createExpense(
    * 어긋나도 저장된 결과는 한 가지로 정해진다.
    */
   /**
-   * 모임통장 결제는 **결제자 입력을 통째로 덮어쓴다.** 담당자 한 명이 전액 낸 것으로
+   * 모임통장 결제는 **결제자 입력을 통째로 덮어쓴다.** 통장이 전액 낸 것으로
    * 기록한다 — 통장에서 나간 돈을 여러 사람이 나눠 낸 것으로 적을 수는 없다.
    */
-  const paidFromPot = input.paidFromPot === true;
   const payers = paidFromPot
     ? [{ userId: await potPayer(ctx.tripId), paidAmount: amountBase }]
     : resolvePayers({
-        payerUserId: input.payerUserId,
+        payerUserId: input.payerUserId!,
         amountBase,
         ...(input.payers ? { payers: input.payers } : {}),
       });
@@ -437,6 +456,17 @@ export async function updateExpense(
    */
   const paidFromPot = patch.paidFromPot ?? before.paidFromPot;
 
+  /**
+   * **통장 결제를 끄면 결제자를 반드시 새로 받아야 한다** (0019).
+   *
+   * 기존 결제자는 통장의 장부상 계정이다. 그걸 그대로 유지하면 "통장이 낸 지출인데
+   * 통장 결제가 아니다" 가 되고, DB 트리거(`trg_expense_payers_pot`)가 커밋 시점에
+   * 거부한다 — 사용자는 이유를 알 수 없는 500 을 본다. 여기서 먼저 말해준다.
+   */
+  if (!paidFromPot && before.paidFromPot && !patch.payerUserId && !patch.payers) {
+    throw badRequest('모임통장 결제를 해제하려면 결제한 사람을 선택해 주세요');
+  }
+
   const payers = paidFromPot
     ? [{ userId: await potPayer(ctx.tripId), paidAmount: amountBase }]
     : patch.payers
@@ -451,9 +481,9 @@ export async function updateExpense(
 
   const payerUserId = primaryPayer(payers);
 
+  /** 통장 결제면 결제자가 통장이므로 사람 검사에서 뺀다 (분담자는 늘 사람이다) */
   await assertMembers(ctx.tripId, [
-    payerUserId,
-    ...payers.map((p) => p.userId),
+    ...(paidFromPot ? [] : [payerUserId, ...payers.map((p) => p.userId)]),
     ...participants.map((p) => p.userId),
   ]);
 
@@ -636,15 +666,24 @@ async function getTripCurrency(tripId: string): Promise<{ baseCurrency: string }
 }
 
 /**
- * 결제자·분담자가 실제로 이 여행의 멤버인지 확인한다.
+ * 결제자·분담자가 실제로 이 여행의 **사람** 멤버인지 확인한다.
  * 탈퇴 멤버(left_at)는 과거 지출에 남아 있을 수 있으므로 여기서는 허용한다.
+ *
+ * 모임통장의 장부상 계정은 거부한다 (0019). 통장이 결제자로 들어가는 경로는
+ * `paidFromPot` 하나뿐이고, 그때는 호출부가 통장을 이 목록에서 뺀다 — 그래서
+ * **클라이언트가 통장 id 를 결제자나 분담자로 보내도 통하지 않는다.**
+ * 통장에 분담액이 붙으면 통장 잔액에 "통장 자신의 몫" 이 섞여, 이 변경이 없애려던
+ * 바로 그 증상이 되돌아온다.
  */
 async function assertMembers(tripId: string, userIds: string[]): Promise<void> {
   const unique = [...new Set(userIds)];
+  if (unique.length === 0) return;
+
   const rows = await db
     .select({ userId: tripMembers.userId })
     .from(tripMembers)
-    .where(eq(tripMembers.tripId, tripId));
+    .innerJoin(users, eq(users.id, tripMembers.userId))
+    .where(and(eq(tripMembers.tripId, tripId), eq(users.kind, 'person')));
 
   const known = new Set(rows.map((r) => r.userId));
   const unknown = unique.filter((id) => !known.has(id));

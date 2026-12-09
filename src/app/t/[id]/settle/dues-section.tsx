@@ -35,8 +35,18 @@ export interface PotView {
   bankName: string;
   accountNo: string;
   holderName: string;
-  /** 장부상 담당자 (0018) — 예금주 이름과 다른 것이다 */
-  holderUserId: string | null;
+  /**
+   * **통장의 주인** (0019) — 예금주 이름(`holderName`)과도, 장부상 계정과도 다르다.
+   * 실제 계좌에서 송금을 실행하고 알림을 받는 사람이며 **잔액에는 영향이 없다.**
+   */
+  ownerUserId: string;
+  /**
+   * **통장의 장부상 계정** — 사람이 아니다. 지출·회비가 이 id 앞으로 적히고
+   * 잔액을 가진다. 주인을 바꿔도 이 값은 바뀌지 않는다.
+   */
+  ledgerUserId: string;
+  /** 주인이 여행에서 나갔는가 — 다시 지정하라고 화면이 알린다 */
+  ownerLeft: boolean;
 }
 
 export interface DuesRow {
@@ -661,38 +671,39 @@ function ApplyToSettlement({
   const [error, setError] = useState<string | null>(null);
 
   /**
-   * 받는 사람 기본값 — 멤버 계좌로 걷었으면 **그 사람**이고, 아니면 고르지 않은
-   * 상태로 둔다. 모임통장·전용 계좌에서 총무를 기본값으로 넣으면 "통장 명의자가
-   * 총무가 아닌" 모임에서 조용히 틀린 사람에게 달린다.
+   * **모임통장으로 걷었으면 받는 쪽을 묻지 않는다** (0019).
+   *
+   * `0017`·`0018` 에서는 총무에게 "그 돈을 실제로 들고 있는 사람" 을 고르게 했다.
+   * 통장이 장부에 없었으니 사람을 지정할 수밖에 없었고, 그 결과 고른 사람의 개인
+   * 잔액에 공금이 들어갔다 — 운영 데이터에서 한 사람만 숫자가 터진 원인이다.
+   * 이제 받는 쪽은 통장 자신이다: **고를 것이 없고 잘못 고를 수도 없다.**
+   *
+   * 멤버 개인 계좌·전용 계좌로 걷은 경우에만 여전히 사람을 고른다 — 그 돈은 실제로
+   * 그 사람 통장에 있다.
    */
+  const toPot = dues.account.source === 'pot';
   const [toUser, setToUser] = useState<string | null>(
-    dues.account.source === 'member'
-      ? dues.account.payeeUserId
-      : /**
-         * 모임통장으로 걷었으면 **통장의 장부상 담당자**가 기본값이다 (0018).
-         * 통장에서 결제한 지출도 같은 사람 앞으로 기록되므로, 같은 사람을 골라야
-         * 반영과 지출이 서로 상쇄된다. 담당자가 없으면 고르지 않은 상태로 둔다.
-         */
-        dues.account.source === 'pot'
-        ? (pot?.holderUserId ?? null)
-        : null,
+    dues.account.source === 'member' ? dues.account.payeeUserId : null,
   );
 
   /** 반영 대상 — **입금 확인된 사람만.** 서버의 `duesContributionTargets` 와 같은 규칙이다 */
   const paid = dues.members.filter((m) => m.status === 'paid');
-  const targets = paid.filter((m) => m.userId !== toUser);
+  /** 통장이 받으면 **낸 사람 전원**이 대상이다 — 통장은 회비를 내지 않으므로 제외될 사람이 없다 */
+  const targets = toPot ? paid : paid.filter((m) => m.userId !== toUser);
   const amount = targets.reduce((s, m) => s + m.amount, 0);
   const remaining = Math.max(0, targets.length - dues.appliedCount);
+  const ready = toPot ? pot !== null : toUser !== null;
 
   async function apply() {
-    if (!toUser) return;
+    if (!ready) return;
     setBusy(true);
     setError(null);
     try {
       const res = await fetch(`/api/trips/${tripId}/dues/${dues.id}/apply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ toUserId: toUser }),
+        // 통장으로 걷었으면 서버가 받는 쪽을 정한다 — 보내지 않는다
+        body: JSON.stringify(toPot ? {} : { toUserId: toUser }),
       });
       if (!res.ok) {
         const data = (await res.json()) as { error?: string };
@@ -745,37 +756,51 @@ function ApplyToSettlement({
 
       {open && (
         <div className="mt-2 space-y-2.5 rounded-(--radius-control) bg-(--color-muted) px-3 py-3">
-          <div>
-            <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">
-              걷은 돈을 들고 있는 사람
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {dues.members.map((m) => (
-                <Button
-                  key={m.userId}
-                  variant="tonal"
-                  size="sm"
-                  selected={toUser === m.userId}
-                  onClick={() => setToUser(m.userId)}
-                  className="text-caption"
-                >
-                  {nameOf.get(m.userId) ?? '?'}
-                  {m.userId === myUserId ? ' (나)' : ''}
-                </Button>
-              ))}
-            </div>
-            {dues.account.source !== 'member' && (
-              <p className="pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
-                {dues.account.source === 'pot' ? '모임통장' : '전용 계좌'}으로 걷었습니다.
-                통장은 사람이 아니라서, 그 돈을 <strong>실제로 들고 있는 사람</strong>을
-                골라 주세요. 그 사람이 지출을 결제하게 됩니다.
-              </p>
-            )}
-          </div>
-
-          {toUser && (
+          {/*
+            **통장으로 걷었으면 고를 것이 없다** (0019). 여기 있던 "걷은 돈을 들고 있는
+            사람" 선택이 공금을 한 사람의 개인 잔액에 넣던 입구였다.
+          */}
+          {toPot ? (
             <p className="text-caption leading-relaxed">
-              {targets.length}명 → <strong>{nameOf.get(toUser) ?? '?'}</strong>님에게{' '}
+              <Icon name="bank" size={14} className="inline" />{' '}
+              <strong>{pot?.label ?? '모임통장'}</strong>으로 걷은 회비입니다. 받는 쪽은
+              통장이고, <strong>누구의 개인 잔액에도 들어가지 않습니다.</strong>
+            </p>
+          ) : (
+            <div>
+              <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">
+                걷은 돈을 들고 있는 사람
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {dues.members.map((m) => (
+                  <Button
+                    key={m.userId}
+                    variant="tonal"
+                    size="sm"
+                    selected={toUser === m.userId}
+                    onClick={() => setToUser(m.userId)}
+                    className="text-caption"
+                  >
+                    {nameOf.get(m.userId) ?? '?'}
+                    {m.userId === myUserId ? ' (나)' : ''}
+                  </Button>
+                ))}
+              </div>
+              {dues.account.source === 'custom' && (
+                <p className="pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
+                  전용 계좌로 걷었습니다. 그 계좌는 앱에 등록된 통장이 아니라서, 돈을
+                  <strong> 실제로 들고 있는 사람</strong>을 골라 주세요. 통장처럼 따로
+                  관리하려면 <strong>모임통장</strong>으로 등록하는 편이 낫습니다.
+                </p>
+              )}
+            </div>
+          )}
+
+          {(toPot || toUser) && (
+            <p className="text-caption leading-relaxed">
+              {targets.length}명 →{' '}
+              <strong>{toPot ? (pot?.label ?? '모임통장') : (nameOf.get(toUser!) ?? '?')}</strong>
+              {toPot ? '으로 ' : '님에게 '}
               <Money minor={amount} currency={baseCurrency} className="font-semibold" /> 보낸
               것으로 기록합니다.
               {dues.appliedCount > 0 && ' 이미 반영된 사람은 건너뜁니다.'}
@@ -796,7 +821,7 @@ function ApplyToSettlement({
               block
               state={busy ? 'loading' : 'idle'}
               loadingLabel="반영 중…"
-              disabled={!toUser || targets.length === 0}
+              disabled={!ready || targets.length === 0}
               onClick={() => void apply()}
               className="text-meta"
             >
@@ -854,13 +879,26 @@ function PotForm({
   const [bankName, setBankName] = useState(pot?.bankName ?? '');
   const [accountNo, setAccountNo] = useState(pot?.accountNo ?? '');
   const [holderName, setHolderName] = useState(pot?.holderName ?? '');
-  /** 장부상 담당자 (0018). 기본은 나 — 보통 통장을 등록하는 사람이 관리한다 */
-  const [holderUserId, setHolderUserId] = useState(pot?.holderUserId ?? myUserId);
+  /**
+   * **통장의 주인** (0019) — 필수다. 기본은 나(보통 등록하는 사람이 관리한다).
+   *
+   * 주인이 나간 멤버로 남아 있으면 **고르지 않은 상태로 시작한다** — 그래야
+   * 저장 버튼이 꺼지고 다시 고르게 된다. 그냥 두면 저장이 서버에서 거부된다.
+   */
+  const [ownerUserId, setOwnerUserId] = useState<string | null>(() => {
+    if (!pot) return myUserId;
+    return pot.ownerLeft ? null : pot.ownerUserId;
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const digits = accountNo.replace(/\D/g, '');
-  const canSave = bankName.trim().length > 0 && digits.length >= 6 && holderName.trim().length > 0;
+  /** **주인 없이는 저장할 수 없다** — 공동 계좌에 책임자가 없는 상태를 만들지 않는다 */
+  const canSave =
+    bankName.trim().length > 0 &&
+    digits.length >= 6 &&
+    holderName.trim().length > 0 &&
+    ownerUserId !== null;
 
   async function save() {
     setBusy(true);
@@ -874,7 +912,7 @@ function PotForm({
           bankName,
           accountNo: digits,
           holderName,
-          holderUserId,
+          ownerUserId,
         }),
       });
       if (!res.ok) {
@@ -895,9 +933,20 @@ function PotForm({
     setBusy(true);
     setError(null);
     try {
-      await fetch(`/api/trips/${tripId}/pot`, { method: 'DELETE' });
+      const res = await fetch(`/api/trips/${tripId}/pot`, { method: 'DELETE' });
+      /**
+       * **실패를 삼키지 않는다** (0019). 거래 기록이 있는 통장은 서버가 거부한다 —
+       * 전에는 응답을 보지 않고 닫아 버려서, 지워지지 않았는데 지워진 것처럼 보였다.
+       */
+      if (!res.ok) {
+        const data = (await res.json()) as { error?: string };
+        setError(data.error ?? '지우지 못했습니다');
+        return;
+      }
       onDone();
       router.refresh();
+    } catch {
+      setError('네트워크 상태를 확인해 주세요');
     } finally {
       setBusy(false);
     }
@@ -944,19 +993,20 @@ function PotForm({
       </p>
 
       {/*
-        ── 장부상 담당자 (0018) ──
+        ── 통장 주인 (0019) ──
 
-        예금주와 **다른 것**이다. 예금주는 토스에 보이는 이름(사람이 아닐 수 있다)이고,
-        이건 통장 돈의 입출금을 **장부에서 대표하는 멤버**다.
+        **필수다.** 예금주(`holderName`)와도 다르고, 장부상 계정과도 다르다.
+         - 예금주: 토스에 보이는 이름. 사람이 아닐 수 있다("○○산악회")
+         - 주인: 실제 계좌에서 송금을 실행하고 통장 알림을 받는 **사람**
+         - 장부상 계정: 돈이 들어오고 나가는 자리. 사람이 아니고 화면에 고를 것이 없다
 
-        왜 필요한가: 통장은 사람이 아니라서 정산 장부의 결제자·수령자 자리에 들어갈 수
-        없다. 넣으면 순잔액 총합이 0 이 아니게 되고 금액이 조용히 왜곡된다. 그래서
-        통장에서 나간 돈은 이 사람이 낸 것으로 적고, 회비를 정산에 반영할 때도 이 사람이
-        받은 것으로 적는다 — **둘이 같은 사람이라서 서로 상쇄된다.**
+        `0018` 에서는 이 자리가 "장부상 담당자" 였고, 통장 돈이 그 사람의 개인 잔액에
+        적혔다. 그래서 담당자를 바꾸면 과거 기록과 현재 설정이 어긋났다. 지금은 주인을
+        바꿔도 **거래 기록이 한 줄도 바뀌지 않는다** — 돈은 통장 계정 앞으로 적혀 있다.
       */}
       <div className="border-t border-(--color-line) pt-3">
         <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">
-          통장 관리 멤버 (장부 기준)
+          통장 주인 <span className="text-(--color-minus)">*</span>
         </p>
         <div className="flex flex-wrap gap-1.5">
           {members.map((m) => (
@@ -964,8 +1014,8 @@ function PotForm({
               key={m.userId}
               variant="tonal"
               size="sm"
-              selected={holderUserId === m.userId}
-              onClick={() => setHolderUserId(m.userId)}
+              selected={ownerUserId === m.userId}
+              onClick={() => setOwnerUserId(m.userId)}
               className="text-caption"
             >
               {m.displayName}
@@ -974,9 +1024,17 @@ function PotForm({
           ))}
         </div>
         <p className="px-1 pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
-          예금주 이름과 다를 수 있습니다. 통장에서 결제한 지출과 정산에 반영한 회비가
-          <strong> 이 사람 앞으로 기록</strong>되고, 둘은 서로 상쇄됩니다.
+          계좌에서 실제로 송금하고 통장 알림을 받는 사람입니다.{' '}
+          <strong>통장 돈은 이 사람의 개인 잔액과 섞이지 않습니다</strong> — 나중에
+          주인을 바꿔도 지금까지의 통장 거래는 그대로입니다.
         </p>
+        {ownerUserId === null && (
+          <p className="px-1 pt-1 text-caption text-(--color-minus)">
+            {pot?.ownerLeft
+              ? '기존 주인이 여행에서 나갔습니다. 주인을 다시 지정해 주세요.'
+              : '주인을 한 명 지정해 주세요.'}
+          </p>
+        )}
       </div>
 
       {error && <p className="text-caption text-(--color-minus)">{error}</p>}
@@ -1005,7 +1063,8 @@ function PotForm({
       {pot && (
         <p className="text-caption leading-relaxed text-(--color-ink-soft)">
           지워도 <strong>이미 만든 회비는 그대로</strong>입니다 — 수령 계좌가 각 회비에
-          복사돼 있습니다.
+          복사돼 있습니다. 다만 <strong>통장 거래가 한 건이라도 있으면 지울 수 없습니다</strong>
+          {' '}— 통장 잔액이 뜻을 잃기 때문입니다. 계좌·주인·이름은 여기서 그대로 고칠 수 있습니다.
         </p>
       )}
     </Card>

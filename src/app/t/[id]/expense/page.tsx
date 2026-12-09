@@ -27,10 +27,13 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
       isOwner={ctx.role === 'owner'}
       myUserId={ctx.userId}
       /**
-       * 담당자가 없는 통장은 **고를 수 없다** — 장부에 누구 앞으로 적을지 정해지지
-       * 않은 상태다. 화면이 입구를 숨기고 서버도 `potPayer` 가 막는다.
+       * 통장이 등록돼 있으면 **항상 고를 수 있다** (0019).
+       *
+       * `0018` 에서는 "담당자가 지정된 통장" 만 내려보냈다 — 담당자가 곧 장부상
+       * 결제자였으니 비어 있으면 적을 곳이 없었다. 이제 장부는 통장 자신의 계정이
+       * 받으므로 주인과 무관하게 적을 수 있고, 주인은 애초에 비어 있을 수 없다.
        */
-      pot={pot && pot.holderUserId ? { label: pot.label, holderUserId: pot.holderUserId } : null}
+      pot={pot ? { label: pot.label } : null}
       members={trip.members.map((m) => ({
         userId: m.userId,
         displayName: m.displayName,

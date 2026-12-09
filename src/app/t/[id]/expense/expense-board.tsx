@@ -45,14 +45,14 @@ interface Expense {
 }
 
 /**
- * 결제자로 고를 수 있는 모임통장 (0018).
+ * 결제자로 고를 수 있는 모임통장 (0019).
  *
- * **담당자가 정해진 통장만 내려온다.** 통장은 사람이 아니라서 장부의 결제자 자리에
- * 들어갈 수 없고, 누구 앞으로 적을지 정해지지 않으면 고를 수 없다 (`page.tsx` 주석).
+ * **사람 id 를 들고 있지 않다.** `0018` 에서는 "장부에 누구 앞으로 적힐지" 를 화면이
+ * 알아야 했고(담당자), 그래서 결제자 선택이 통장과 사람 사이에서 어정쩡했다.
+ * 이제 통장은 자기 계정으로 적히므로 화면이 알아야 하는 것은 **이름 하나**뿐이다.
  */
 interface PotOption {
   label: string;
-  holderUserId: string;
 }
 
 const CATEGORIES = ['food', 'drink', 'stay', 'move', 'ticket', 'shop', 'etc'] as const;
@@ -250,14 +250,16 @@ export function ExpenseBoard({
                     : `결제: ${nameOf.get(detail.payerUserId) ?? '?'}`}
               </p>
               {/*
-                **장부에 누구 앞으로 적혔는지 숨기지 않는다.** 통장은 사람이 아니라서
-                정산 계산에는 담당자가 낸 것으로 들어간다 — 개인별 잔액에서 그 이름을
-                보게 되므로, 여기서 미리 말해 둬야 "왜 이 사람이?" 가 생기지 않는다.
+                **통장이 낸 것으로 들어간다** (0019). `0018` 에서는 여기에
+                "정산 계산에는 ○○님이 낸 것으로 들어갑니다 (통장 담당자)" 를 적어야
+                했다 — 사람 한 명의 잔액에 공금이 섞이는 것을 숨기지 않으려고 쓴
+                문장인데, 사용자가 그 사실을 받아들여야 했다는 점이 설계의 실패였다.
+                이제 설명할 것이 없다. 통장 잔액은 정산 화면의 통장 카드에서 본다.
               */}
               {detail.paidFromPot && (
                 <p className="pb-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
-                  정산 계산에는 <strong>{nameOf.get(detail.payerUserId) ?? '?'}</strong>님이 낸
-                  것으로 들어갑니다 (통장 담당자). 회비를 정산에 반영해 두면 상쇄됩니다.
+                  통장 자금에서 나간 돈입니다. 누구의 개인 잔액에도 들어가지 않고,
+                  남은 돈은 정산에서 <strong>통장 → 각자</strong> 환급으로 잡힙니다.
                 </p>
               )}
               <ul className="divide-y divide-(--color-line) rounded-(--radius-control) border border-(--color-line)">
@@ -372,8 +374,18 @@ function ExpenseSheet({
    * 적어야 했다.** 실제로 흔한 것은 "이 둘이 같이 냈어" 이고 그때 금액 칸을 채우게
    * 하면 사용자가 **나눗셈을 대신** 하게 된다 (사용자 지적).
    */
+  /**
+   * **통장 결제였던 지출의 "저장된 결제자" 는 사람이 아니다** (0019).
+   *
+   * 그대로 초기값에 넣으면 아래 결제자 칩이 아무것도 선택되지 않은 채로 보이고,
+   * 사용자가 통장 결제를 해제하는 순간 **통장 id 가 결제자로 전송된다** — 서버가
+   * "이 여행의 멤버가 아닌 사람" 으로 거부하고, 사용자는 이유를 알 수 없다.
+   * 통장 결제였으면 결제자 입력은 **비어 있는 상태로 시작한다**(기본값 = 나).
+   */
+  const savedPayers = expense?.paidFromPot ? [] : (expense?.payers ?? []);
+
   const [payMode, setPayMode] = useState<'names' | 'amounts'>(() => {
-    const payers = expense?.payers ?? [];
+    const payers = savedPayers;
     if (payers.length === 0) return 'names';
     /**
      * 저장된 금액만 보고 방식을 되살린다 — **DB 에 방식을 저장하지 않는다.**
@@ -385,14 +397,14 @@ function ExpenseSheet({
 
   /** 이름 선택 방식에서 고른 결제자. 한 명이 기본이고 그게 대부분이다. */
   const [payerIds, setPayerIds] = useState<string[]>(() => {
-    const payers = expense?.payers ?? [];
-    if (payers.length > 0) return payers.map((p) => p.userId);
-    return [expense?.payerUserId ?? myUserId];
+    if (savedPayers.length > 0) return savedPayers.map((p) => p.userId);
+    // 통장 결제였으면 `savedPayers` 가 비어 있다 → 나로 시작한다 (위 주석)
+    return [expense && !expense.paidFromPot ? expense.payerUserId : myUserId];
   });
 
   /** 사람별 낸 금액. 문자열로 들고 있다 — 지우는 중의 빈 칸을 0 으로 바꾸면 커서가 튄다. */
   const [paidText, setPaidText] = useState<Record<string, string>>(() =>
-    Object.fromEntries((expense?.payers ?? []).map((p) => [p.userId, String(p.paidAmount)])),
+    Object.fromEntries(savedPayers.map((p) => [p.userId, String(p.paidAmount)])),
   );
 
   const amount = Number(amountText.replace(/[^\d]/g, '')) || 0;
@@ -477,11 +489,12 @@ function ExpenseSheet({
     /** 두 방식의 결과를 **하나의 모양**으로 모은다 — 아래 본문이 방식을 몰라도 되게 */
     const resolved = payMode === 'names' ? (evenPayers ?? []) : typedPayers;
     /**
-     * 모임통장 결제면 결제자를 **보내지 않는다** — 서버가 통장 담당자로 정한다.
-     * `payerUserId` 는 스키마가 필수로 요구하므로 자리만 채운다(서버가 무시한다).
+     * 모임통장 결제면 결제자를 **아예 보내지 않는다** (0019). 서버가 통장의 장부상
+     * 계정으로 정한다 — 스키마도 그 경우 `payerUserId` 를 요구하지 않는다.
+     * (`0018` 에서는 필수라서 뜻 없는 자리채우기로 내 id 를 보냈다)
      */
     const payerPayload = fromPot
-      ? { payerUserId: pot?.holderUserId ?? myUserId, paidFromPot: true }
+      ? { paidFromPot: true }
       : resolved.length > 1
         ? { payerUserId: resolved[0]!.userId, payers: resolved, paidFromPot: false }
         : { payerUserId: resolved[0]?.userId ?? myUserId, paidFromPot: false };
@@ -623,19 +636,14 @@ function ExpenseSheet({
               </Button>
               {fromPot && (
                 /*
-                  **무엇이 기록되는지 숨기지 않는다.** 통장은 사람이 아니라서 장부의
-                  결제자 자리에 들어갈 수 없다 — 담당자가 낸 것으로 적힌다. 이걸 안
-                  적으면 사용자는 개인별 잔액에서 담당자 이름을 보고 놀란다.
+                  **무엇이 기록되는지 숨기지 않는다** — 다만 이제 설명이 짧다 (0019).
+                  통장이 자기 계정으로 낸 것으로 적히므로, 사람 이름이 끼지 않는다.
+                  `0018` 에서는 여기에 "담당자 ○○님이 낸 것으로 기록됩니다" 를 적어야
+                  했고 사용자는 왜 그 사람인지 받아들여야 했다.
                 */
                 <p className="px-1 pt-1.5 text-caption leading-relaxed text-(--color-ink-soft)">
-                  장부에는{' '}
-                  <strong>
-                    {members.find((m) => m.userId === pot.holderUserId)?.displayName ??
-                      '통장 담당자'}
-                  </strong>
-                  님이
-                  낸 것으로 기록됩니다. 회비를 <strong>정산에 반영</strong>해 두면 그만큼
-                  상쇄되어 서로 주고받을 돈이 남지 않습니다.
+                  <strong>{pot.label}</strong> 자금에서 나간 것으로 기록됩니다. 누구의 개인
+                  잔액에도 들어가지 않습니다.
                 </p>
               )}
             </div>

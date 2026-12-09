@@ -71,10 +71,18 @@ export async function deletionPreview(userId: string): Promise<DeletionPreview> 
     SELECT
       t.id AS trip_id, t.name, t.base_currency, m.role AS my_role,
       (SELECT count(*) FROM trip_members o
-        WHERE o.trip_id = t.id AND o.left_at IS NULL
+         JOIN users ou ON ou.id = o.user_id
+        WHERE o.trip_id = t.id AND o.left_at IS NULL AND ou.kind = 'person'
           AND o.role = 'owner' AND o.user_id <> ${userId})::text AS other_owners,
+      /*
+        **사람만 센다** (0019). 모임통장의 장부상 계정은 trip_members 에 행이 있어서
+        그냥 세면 "나 혼자인 여행" 이 영원히 1명 더로 보인다 → 통째로 지워야 할 여행이
+        "나가기" 로 분류되고, 내 데이터뿐인 여행이 빈 껍데기로 남는다.
+      */
       (SELECT count(*) FROM trip_members o
-        WHERE o.trip_id = t.id AND o.left_at IS NULL AND o.user_id <> ${userId})::text AS other_members,
+         JOIN users ou ON ou.id = o.user_id
+        WHERE o.trip_id = t.id AND o.left_at IS NULL AND ou.kind = 'person'
+          AND o.user_id <> ${userId})::text AS other_members,
       /*
         이 여행에 내가 남긴 재무 흔적 (하나라도 있으면 표시명을 지울 수 없다).
 
@@ -222,6 +230,25 @@ export async function deleteAccount(userId: string): Promise<{ deletedTrips: num
 
     // 2) 남는 여행: 재무 기록이 없으면 멤버 행을 지우고, 있으면 표시명을 남긴 채 나간 처리
     for (const trip of preview.tripsToLeave) {
+      /**
+       * **모임통장 주인이었으면 남은 총무에게 넘긴다** (0019).
+       *
+       * `trip_pots.owner_user_id` 는 NOT NULL 이라 비울 수 없고, 비워서도 안 된다 —
+       * 공동 계좌에 책임자가 없는 상태가 된다. 거래 기록은 통장의 장부상 계정 앞으로
+       * 적혀 있으므로 **한 줄도 바뀌지 않는다.** 여기 오는 여행에는 반드시 다른
+       * 총무가 있다 (`blockedTrips` 가 그걸 먼저 걸렀다).
+       */
+      await tx.execute(raw`
+        UPDATE trip_pots SET owner_user_id = (
+          SELECT m.user_id FROM trip_members m
+            JOIN users u ON u.id = m.user_id
+           WHERE m.trip_id = ${trip.id} AND m.left_at IS NULL
+             AND u.kind = 'person' AND m.role = 'owner' AND m.user_id <> ${userId}
+           ORDER BY m.joined_at LIMIT 1
+        ), updated_at = now()
+         WHERE trip_id = ${trip.id} AND owner_user_id = ${userId}
+      `);
+
       if (trip.keepsName) {
         await tx
           .update(tripMembers)

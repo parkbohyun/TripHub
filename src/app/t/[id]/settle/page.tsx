@@ -38,7 +38,29 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
   for (const s of settlement.snapshot) {
     if (s.fromUser === ctx.userId && s.status !== 'confirmed') owedTo.add(s.toUser);
   }
+  /**
+   * **통장이 보내는 쪽일 때는 주인이 송금을 실행한다** (0019). 그 사람에게도
+   * 받는 사람들의 계좌가 필요하다 — 없으면 "토스로 보내기" 가 안 뜨고, 환급을
+   * 계좌번호 없이 손으로 하게 된다.
+   */
+  const potLedger = settlement.potUserId;
+  const actsForPot = potLedger !== undefined && pot?.ownerUserId === ctx.userId;
+  if (actsForPot) {
+    for (const t of settlement.transfers) if (t.from === potLedger) owedTo.add(t.to);
+    for (const s of settlement.snapshot) {
+      if (s.fromUser === potLedger && s.status !== 'confirmed') owedTo.add(s.toUser);
+    }
+  }
   const accounts = await payoutAccountsFor(id, [...owedTo]);
+
+  /**
+   * 통장 계좌는 `users` 가 아니라 `trip_pots` 에 있다. 멤버에게 돈을 **통장으로**
+   * 보내야 하는 경우(회비를 덜 걷은 모임)에 같은 송금 카드가 쓰이므로, 같은 Map 에
+   * 통장의 계좌도 넣어 준다 — 그러면 `PayRow` 가 사람·통장을 구분하지 않아도 된다.
+   */
+  if (pot && [...owedTo, ...settlement.transfers.map((t) => t.to)].includes(pot.ledgerUserId)) {
+    accounts.set(pot.ledgerUserId, { bankName: pot.bankName, accountNo: pot.accountNo });
+  }
 
   return (
     <SettleBoard
@@ -75,6 +97,13 @@ export default async function SettlePage({ params }: { params: Promise<{ id: str
           : null,
       }))}
       pot={pot}
+      /**
+       * 통장의 장부상 계정 id (0019). 화면은 이것으로 "이 줄이 통장이다" 를 판단한다 —
+       * 잔액 목록·송금 경로·이름 찾기가 전부 이 한 값에 달려 있다.
+       */
+      potUserId={settlement.potUserId ?? null}
+      /** 내가 통장 주인인가 — 통장이 보내는 송금을 대신 표시할 수 있다 */
+      iAmPotOwner={actsForPot}
       /**
        * 오늘을 **서버에서 넘긴다.** 화면이 `new Date()` 로 만들면 기기 시간대에 따라
        * 마감 안내가 하루씩 어긋난다 (이 앱은 KST 고정으로 날짜를 다룬다).

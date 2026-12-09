@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, sql as raw } from 'drizzle-orm';
 import webpush from 'web-push';
 import { db } from '@/db';
-import { notificationPrefs, pushSubscriptions, tripMembers } from '@/db/schema';
+import { notificationPrefs, pushSubscriptions, tripMembers, users } from '@/db/schema';
 import { env } from './env';
 
 /**
@@ -213,10 +213,23 @@ export function notifyTrip(input: {
 }): void {
   void (async () => {
     try {
+      /**
+       * **모임통장은 대상이 아니다** (0019). 통장은 사람이 아니라서 구독이 없고,
+       * 그냥 보내도 조용히 사라진다 — 그래서 빼지 않아도 동작은 같다. 그런데
+       * 사람 수를 세는 코드가 여기서 통장을 세면 "N명에게 보냄" 로그가 틀어지고,
+       * 무엇보다 **통장이 사람으로 취급되는 자리가 하나 남는다.** 명시적으로 뺀다.
+       */
       const rows = await db
         .select({ userId: tripMembers.userId })
         .from(tripMembers)
-        .where(and(eq(tripMembers.tripId, input.tripId), isNull(tripMembers.leftAt)));
+        .innerJoin(users, eq(users.id, tripMembers.userId))
+        .where(
+          and(
+            eq(tripMembers.tripId, input.tripId),
+            isNull(tripMembers.leftAt),
+            eq(users.kind, 'person'),
+          ),
+        );
 
       let targets = rows
         .map((r) => r.userId)

@@ -19,7 +19,7 @@
  *    아무것도 보증하지 못한다 (`lib/dues.ts` 의 `canTransition`).
  * 4. **상태 판정은 `lib/dues.ts` 가 한다.** 화면과 서버가 같은 함수를 쓴다.
  */
-import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, sql as raw } from 'drizzle-orm';
 import { db } from '@/db';
 import { contributions, dues, duesMembers, tripMembers, tripPots, users } from '@/db/schema';
 import { todayInSeoul } from '@/lib/dates';
@@ -50,8 +50,19 @@ export interface TripPotView {
   bankName: string;
   accountNo: string;
   holderName: string;
-  /** 장부상 담당자 (0018). 떠난 멤버가 지정돼 있었으면 null 이 된다 */
-  holderUserId: string | null;
+  /**
+   * **통장의 주인** (0019) — 실제 계좌에서 송금을 실행하고 알림을 받는 사람.
+   * 필수라서 `null` 이 아니다. **통장 자금과는 무관하다** — 이 사람의 개인 잔액에는
+   * 자기 몫만 남는다.
+   */
+  ownerUserId: string;
+  /**
+   * **통장의 장부상 계정** (0019) — 사람이 아니다(`users.kind = 'pot'`).
+   * 회비·지출이 이 id 앞으로 적히고 잔액을 가진다. 주인이 바뀌어도 그대로다.
+   */
+  ledgerUserId: string;
+  /** 주인이 여행을 떠났는가 — 화면이 "주인을 다시 지정해 주세요" 를 띄운다 */
+  ownerLeft: boolean;
 }
 
 export async function getTripPot(tripId: string): Promise<TripPotView | null> {
@@ -61,20 +72,40 @@ export async function getTripPot(tripId: string): Promise<TripPotView | null> {
       bankName: tripPots.bankName,
       accountNo: tripPots.accountNo,
       holderName: tripPots.holderName,
-      holderUserId: tripPots.holderUserId,
+      ownerUserId: tripPots.ownerUserId,
+      ledgerUserId: tripPots.ledgerUserId,
+      ownerLeftAt: tripMembers.leftAt,
     })
     .from(tripPots)
+    .leftJoin(
+      tripMembers,
+      and(eq(tripMembers.tripId, tripPots.tripId), eq(tripMembers.userId, tripPots.ownerUserId)),
+    )
     .where(eq(tripPots.tripId, tripId))
     .limit(1);
 
-  return row ?? null;
+  if (!row) return null;
+  const { ownerLeftAt, ...rest } = row;
+  return { ...rest, ownerLeft: ownerLeftAt !== null };
 }
 
 /**
  * 모임통장 등록·수정·삭제. **총무만** 한다.
  *
- * `null` 을 넘기면 지운다. 지워도 **이미 만든 회비는 영향을 받지 않는다** —
- * 계좌가 그 회비 행에 복사돼 있다. 그게 스냅샷으로 둔 이유다.
+ * ## 주인은 **필수**다 (0019)
+ *
+ * `0018` 의 담당자는 비어도 됐다 — 그때는 담당자가 곧 장부상 결제자였고, 떠나면
+ * 적을 곳이 없으니 통장 결제를 막는 쪽이 맞았다. 이제 장부는 `ledgerUserId` 가
+ * 받으므로 주인이 비어도 돈 기록은 멀쩡하다. 그래서 반대로 **반드시 한 명을 두게**
+ * 한다: 공동 계좌에 책임자가 없는 상태가 실제 사고의 출발점이다.
+ *
+ * ## 장부상 계정은 **처음 등록할 때 한 번만** 만든다
+ *
+ * 이미 있으면 그대로 둔다 — 주인을 바꿔도, 은행·계좌번호를 고쳐도 바뀌지 않는다.
+ * 그게 **"통장 주인 변경 시 기존 거래 기록 유지"** 의 전부다: 과거 지출·회비는
+ * 이 계정 앞으로 적혀 있고, 그 id 가 그대로이므로 아무 행도 다시 쓰지 않는다.
+ * (`0018` 에서는 담당자를 바꾸면 기존 통장 지출의 결제자가 따라오지 않아 통장 돈이
+ *  두 사람에게 쪼개졌다 — 그 증상이 구조적으로 사라진다.)
  */
 export async function saveTripPot(
   ctx: TripContext,
@@ -83,21 +114,14 @@ export async function saveTripPot(
     bankName: string;
     accountNo: string;
     holderName: string;
-    /** 장부상 담당자 (0018). 안 넘기면 등록하는 사람(총무) */
-    holderUserId?: string | null;
+    /** **통장의 주인** (필수). 안 넘기면 등록하는 사람(총무)으로 본다 */
+    ownerUserId?: string | null;
   } | null,
 ): Promise<TripPotView | null> {
   if (ctx.role !== 'owner') throw forbidden('모임통장은 총무만 등록할 수 있습니다');
 
   if (input === null) {
-    await db.delete(tripPots).where(eq(tripPots.tripId, ctx.tripId));
-    await audit({
-      tripId: ctx.tripId,
-      actor: ctx.userId,
-      action: 'pot.delete',
-      targetType: 'pot',
-      // 계좌번호는 감사 로그에 남기지 않는다 (`payout.ts` 와 같은 규칙)
-    });
+    await deleteTripPot(ctx);
     return null;
   }
 
@@ -112,43 +136,176 @@ export async function saveTripPot(
   if (label.length > 30) throw badRequest('통장 이름이 너무 깁니다');
 
   /**
-   * 담당자는 **이 여행의 멤버**여야 한다. 지출의 결제자·회비 반영의 수령자로 들어가는
-   * 자리라서, 멤버가 아니면 `assertMembers` 가 나중에 막고 그때는 원인이 멀어진다.
+   * 주인은 **이 여행에 참여 중인 사람**이어야 한다. 나간 멤버를 주인으로 두면
+   * 알림도 송금 실행도 아무도 하지 않는 상태가 된다 — 통장 거래 기록을 참조하는
+   * 다른 자리들과 달리, 이건 **지금부터 할 일**을 맡는 자리다.
    */
-  const holderUserId = input.holderUserId ?? ctx.userId;
-  await assertMembers(ctx.tripId, [holderUserId]);
+  const ownerUserId = input.ownerUserId ?? ctx.userId;
+  await assertActivePerson(ctx.tripId, ownerUserId);
 
+  const existing = await getTripPot(ctx.tripId);
   const now = new Date();
-  await db
-    .insert(tripPots)
-    .values({
-      tripId: ctx.tripId,
-      label,
-      bankName,
-      accountNo,
-      holderName,
-      holderUserId,
-      createdBy: ctx.userId,
-      updatedAt: now,
-    })
+
+  if (existing) {
+    /** 장부상 계정은 건드리지 않는다 — 위 주석(거래 기록 유지)의 핵심이다 */
+    await db
+      .update(tripPots)
+      .set({ label, bankName, accountNo, holderName, ownerUserId, updatedAt: now })
+      .where(eq(tripPots.tripId, ctx.tripId));
+
     /**
-     * 여행당 하나라서 **덮어쓴다.** 별도 수정 경로를 두면 "없으면 만들고 있으면 고치는"
-     * 분기를 화면이 알아야 한다 — 화면은 그냥 저장만 하면 되게 둔다.
+     * 통장 이름이 바뀌면 **장부상 계정의 표시명도 따라간다.** 정산 화면의 송금 카드가
+     * `trip_members.display_name` 으로 이름을 그리므로, 안 바꾸면 통장 카드에는
+     * 새 이름이 뜨고 송금 줄에는 옛 이름이 남는다.
      */
-    .onConflictDoUpdate({
-      target: tripPots.tripId,
-      set: { label, bankName, accountNo, holderName, holderUserId, updatedAt: now },
+    if (existing.label !== label) {
+      await db
+        .update(tripMembers)
+        .set({ displayName: label })
+        .where(
+          and(
+            eq(tripMembers.tripId, ctx.tripId),
+            eq(tripMembers.userId, existing.ledgerUserId),
+          ),
+        );
+      await db.update(users).set({ nickname: label }).where(eq(users.id, existing.ledgerUserId));
+    }
+  } else {
+    /**
+     * 처음 등록 — 장부상 계정과 통장 등록을 **한 트랜잭션**에 만든다.
+     * 중간에 실패해서 계정만 남으면 아무 통장도 가리키지 않는 유령 사용자가 생긴다.
+     */
+    await db.transaction(async (tx) => {
+      const [ledger] = await tx
+        .insert(users)
+        // 로그인 수단을 **하나도 넣지 않는다** — DB CHECK 가 그걸 강제한다 (`0019`)
+        .values({ nickname: label, kind: 'pot' })
+        .returning({ id: users.id });
+
+      if (!ledger) throw new Error('모임통장 계정 생성 실패');
+
+      await tx.insert(tripMembers).values({
+        tripId: ctx.tripId,
+        userId: ledger.id,
+        // 권한을 가질 주체가 아니다 — `owner` 로 두면 "마지막 총무" 판정이 통장을 센다
+        role: 'viewer',
+        displayName: label,
+      });
+
+      await tx.insert(tripPots).values({
+        tripId: ctx.tripId,
+        label,
+        bankName,
+        accountNo,
+        holderName,
+        ownerUserId,
+        ledgerUserId: ledger.id,
+        createdBy: ctx.userId,
+        updatedAt: now,
+      });
     });
+  }
 
   await audit({
     tripId: ctx.tripId,
     actor: ctx.userId,
     action: 'pot.save',
     targetType: 'pot',
-    diff: { label, bankName, holderUserId },
+    // 계좌번호는 감사 로그에 남기지 않는다 (`payout.ts` 와 같은 규칙)
+    diff: { label, bankName, ownerUserId },
   });
 
-  return { label, bankName, accountNo, holderName, holderUserId };
+  const saved = await getTripPot(ctx.tripId);
+  if (!saved) throw new Error('저장한 모임통장을 읽지 못했습니다');
+  return saved;
+}
+
+/**
+ * 모임통장 삭제.
+ *
+ * **거래 기록이 있으면 막는다** (0019). `0018` 까지는 지워도 안전했다 — 통장은
+ * 표시용이고 돈은 담당자 앞으로 적혀 있었다. 이제는 통장 계정이 **잔액을 가진다.**
+ * 등록을 지우면 그 계정이 어느 통장인지 알 수 없어지고, 정산 화면에 이름도 뜻도
+ * 없는 잔액 한 줄이 남는다.
+ *
+ * 그래서 "통장을 비우고 다시 등록" 이 아니라 **고치는 쪽으로 보낸다** — 계좌·주인·
+ * 이름은 전부 수정할 수 있다. 쓰지 않은 통장(거래 0건)은 그대로 지울 수 있다.
+ */
+export async function deleteTripPot(ctx: TripContext): Promise<void> {
+  if (ctx.role !== 'owner') throw forbidden('모임통장은 총무만 지울 수 있습니다');
+
+  const pot = await getTripPot(ctx.tripId);
+  if (!pot) return;
+
+  const [used] = await db.execute<{ expenses: string; transfers: string }>(raw`
+    SELECT
+      (SELECT count(*) FROM expenses
+        WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL AND paid_from_pot)::text AS expenses,
+      (SELECT count(*) FROM contributions
+        WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL
+          AND (from_user = ${pot.ledgerUserId} OR to_user = ${pot.ledgerUserId}))::text AS transfers
+  `);
+
+  const expenseCount = Number(used?.expenses ?? 0);
+  const transferCount = Number(used?.transfers ?? 0);
+  if (expenseCount + transferCount > 0) {
+    throw conflict(
+      `통장에 거래 기록이 있어 지울 수 없습니다 (통장 결제 ${expenseCount}건 · 오간 돈 ${transferCount}건). ` +
+        '계좌·주인·이름은 그대로 고칠 수 있습니다.',
+    );
+  }
+
+  await db.transaction(async (tx) => {
+    await tx.delete(tripPots).where(eq(tripPots.tripId, ctx.tripId));
+    await tx
+      .delete(tripMembers)
+      .where(and(eq(tripMembers.tripId, ctx.tripId), eq(tripMembers.userId, pot.ledgerUserId)));
+    /**
+     * 장부상 계정 행도 지운다. 거래가 0건임을 위에서 확인했으므로 참조가 없다 —
+     * 남겨두면 아무 통장도 가리키지 않는 사용자 행이 쌓인다.
+     */
+    await tx.delete(users).where(eq(users.id, pot.ledgerUserId));
+  });
+
+  await audit({
+    tripId: ctx.tripId,
+    actor: ctx.userId,
+    action: 'pot.delete',
+    targetType: 'pot',
+    diff: { label: pot.label },
+  });
+}
+
+/**
+ * 통장 주인이 **참여 중인 사람 멤버**인지. 통장 계정 자신은 당연히 안 된다
+ * (DB CHECK `trip_pots_owner_not_ledger_chk` 가 마지막 방어선이다).
+ */
+async function assertActivePerson(tripId: string, userId: string): Promise<void> {
+  const [row] = await db
+    .select({ leftAt: tripMembers.leftAt, kind: users.kind })
+    .from(tripMembers)
+    .innerJoin(users, eq(users.id, tripMembers.userId))
+    .where(and(eq(tripMembers.tripId, tripId), eq(tripMembers.userId, userId)))
+    .limit(1);
+
+  if (!row || row.kind !== 'person') throw badRequest('통장 주인은 이 여행의 멤버여야 합니다');
+  if (row.leftAt) throw badRequest('여행에서 나간 멤버는 통장 주인이 될 수 없습니다');
+}
+
+/**
+ * 통장 주인을 다른 멤버에게 넘긴다 — **주인이 여행을 떠날 때** 쓴다 (0019).
+ *
+ * 거래 기록은 한 줄도 바뀌지 않는다. 바뀌는 것은 "누가 송금을 실행하고 알림을
+ * 받는가" 뿐이다. 그게 주인과 자금을 분리한 이유다.
+ */
+export async function reassignPotOwner(
+  tripId: string,
+  nextOwnerUserId: string,
+): Promise<void> {
+  await db
+    .update(tripPots)
+    .set({ ownerUserId: nextOwnerUserId, updatedAt: new Date() })
+    .where(eq(tripPots.tripId, tripId));
 }
 
 /* ────────────────────────────── 회비 모으기 ───────────────────────────── */
@@ -802,16 +959,20 @@ export interface ApplyDuesResult {
  * ## 이것이 하는 일은 "대신 적어 주기" 뿐이다
  *
  * 정산 엔진도 `settlements` 도 건드리지 않는다. 총무가 손으로 적던 줄
- * (멤버 → 돈을 들고 있는 사람)을 버튼 한 번으로 적을 뿐이고, 엔진은 그것이 회비에서
- * 왔는지 모른 채 늘 하던 계산을 한다. `0016` 이 피한 "사람 또는 통장" 개념은
- * 여전히 들어오지 않는다. 이유는 `0017` 마이그레이션 주석에 있다.
+ * (멤버 → 돈을 들고 있는 쪽)을 버튼 한 번으로 적을 뿐이고, 엔진은 그것이 회비에서
+ * 왔는지 모른 채 늘 하던 계산을 한다.
  *
- * ## 받는 사람을 **호출부가 넘긴다**
+ * ## 모임통장으로 걷었으면 **받는 쪽을 묻지 않는다** (0019)
  *
- * 수령 계좌가 모임통장·전용 계좌면 받는 쪽이 사람이 아니다. 그런데 `contributions`
- * 는 사람끼리의 기록이므로, **그 돈을 실제로 들고 있는 사람**을 지정해야 한다.
- * 앱은 그걸 알 수 없다 — 통장 명의자가 총무가 아닐 수도 있다. 그래서 총무에게
- * 고르게 하고, 멤버 계좌로 걷은 경우에만 기본값(`payeeUserId`)을 제안한다.
+ * `0017`·`0018` 에서는 총무에게 "그 돈을 실제로 들고 있는 사람" 을 고르게 했다.
+ * 통장이 장부에 없었으니 사람을 지정할 수밖에 없었고, 그 결과 **고른 사람의 개인
+ * 잔액에 공금이 들어갔다** — 운영 데이터에서 한 사람이 −560,670 으로 보인 원인이다.
+ *
+ * 이제 통장이 장부의 참여자이므로 받는 쪽은 **통장 자신**이다. 고를 것이 없고,
+ * 잘못 고를 수도 없다. 그게 "통장 주인과 통장 자금의 완전한 분리" 다.
+ *
+ * 멤버 개인 계좌·전용 계좌로 걷은 경우에는 여전히 사람을 지정한다 — 그 돈은 실제로
+ * 그 사람 통장에 있다.
  *
  * ## 중복은 **DB 가 막는다**
  *
@@ -823,14 +984,35 @@ export interface ApplyDuesResult {
 export async function applyDuesToSettlement(
   ctx: TripContext,
   duesId: string,
-  toUserId: string,
+  /**
+   * 걷은 돈을 들고 있는 **사람**. 모임통장으로 걷은 회비에서는 **무시된다** —
+   * 받는 쪽이 통장으로 정해져 있다.
+   */
+  toUserId?: string | null,
 ): Promise<ApplyDuesResult> {
   if (ctx.role !== 'owner') throw forbidden('정산 반영은 총무만 할 수 있습니다');
 
   const view = await requireView(ctx, duesId);
-  await assertMembers(ctx.tripId, [toUserId]);
 
-  const targets = duesContributionTargets(view.members, toUserId);
+  let recipient: string;
+  if (view.account.source === 'pot') {
+    const pot = await getTripPot(ctx.tripId);
+    if (!pot) {
+      /**
+       * 통장으로 걷었는데 통장 등록이 없다 — 지울 수 없게 막았으므로(`deleteTripPot`)
+       * 거래가 생긴 뒤에는 일어나지 않는다. 걷기만 하고 아직 반영하지 않은 통장을
+       * 지운 경우가 유일한 경로다.
+       */
+      throw badRequest('모임통장이 등록되어 있지 않습니다. 먼저 등록해 주세요.');
+    }
+    recipient = pot.ledgerUserId;
+  } else {
+    if (!toUserId) throw badRequest('걷은 돈을 들고 있는 사람을 골라 주세요');
+    await assertMembers(ctx.tripId, [toUserId]);
+    recipient = toUserId;
+  }
+
+  const targets = duesContributionTargets(view.members, recipient);
   if (targets.length === 0) {
     throw badRequest('반영할 납부가 없습니다. 입금 확인된 사람이 있어야 합니다.');
   }
@@ -847,7 +1029,7 @@ export async function applyDuesToSettlement(
       targets.map((t) => ({
         tripId: ctx.tripId,
         fromUser: t.fromUser,
-        toUser: toUserId,
+        toUser: recipient,
         amount: t.amount,
         memo,
         createdBy: ctx.userId,
@@ -865,7 +1047,7 @@ export async function applyDuesToSettlement(
     action: 'dues.apply',
     targetType: 'dues',
     targetId: duesId,
-    diff: { toUser: toUserId, added: inserted.length, amount },
+    diff: { toUser: recipient, added: inserted.length, amount },
   });
 
   /**
@@ -879,7 +1061,7 @@ export async function applyDuesToSettlement(
       targets.map((t) => t.fromUser).filter((u) => u !== ctx.userId),
       {
         title: '회비가 정산에 반영됐어요',
-        body: `${view.title} · ${names.get(toUserId) ?? '총무'}님에게 보낸 것으로 기록 (${formatAmount(view.amount, baseCurrency)}원)`,
+        body: `${view.title} · ${names.get(recipient) ?? '총무'}에게 보낸 것으로 기록 (${formatAmount(view.amount, baseCurrency)}원)`,
         url: `/t/${ctx.tripId}/settle`,
         tag: `settle-${ctx.tripId}`,
       },
@@ -890,7 +1072,7 @@ export async function applyDuesToSettlement(
     added: inserted.length,
     skipped: targets.length - inserted.length,
     amount,
-    toUser: toUserId,
+    toUser: recipient,
   };
 }
 
@@ -900,12 +1082,20 @@ async function requireView(ctx: TripContext, id: string): Promise<DuesView> {
   return view;
 }
 
-/** 이 여행의 멤버인지 — 나간 멤버도 허용한다 (과거 회비가 남아 있다) */
+/**
+ * 이 여행의 **사람** 멤버인지 — 나간 멤버도 허용한다 (과거 회비가 남아 있다).
+ *
+ * 모임통장의 장부상 계정은 거부한다 (0019). 회비를 내는 것도, 걷은 돈을 들고 있는
+ * 것도 사람의 일이다 — 통장이 받는 경우는 `applyDuesToSettlement` 가 통장 자신을
+ * 직접 고르므로 이 검사를 지나지 않는다. DB 트리거(`trg_dues_members_person`)가
+ * 마지막 방어선이지만, 거기서 걸리면 사용자는 500 을 본다.
+ */
 async function assertMembers(tripId: string, userIds: string[]): Promise<void> {
   const rows = await db
     .select({ userId: tripMembers.userId })
     .from(tripMembers)
-    .where(eq(tripMembers.tripId, tripId));
+    .innerJoin(users, eq(users.id, tripMembers.userId))
+    .where(and(eq(tripMembers.tripId, tripId), eq(users.kind, 'person')));
   const known = new Set(rows.map((r) => r.userId));
   if (userIds.some((id) => !known.has(id))) {
     throw badRequest('이 여행의 멤버가 아닌 사람이 포함되어 있습니다');

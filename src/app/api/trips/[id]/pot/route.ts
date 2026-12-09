@@ -1,7 +1,7 @@
 import { handler, json } from '@/lib/errors';
 import { parseBody, tripPotSchema } from '@/lib/validators';
 import { requireMember, requireVerifiedUser } from '@/server/auth';
-import { getTripPot, saveTripPot } from '@/server/repo/dues';
+import { deleteTripPot, getTripPot, saveTripPot } from '@/server/repo/dues';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,13 +38,16 @@ export const PUT = handler(async (req: Request, { params }: Params) => {
 /**
  * 모임통장 삭제.
  *
- * 지워도 **이미 만든 회비는 영향을 받지 않는다** — 수령 계좌가 그 회비 행에 복사돼
- * 있다(스냅샷). 그래서 "쓰는 회비가 있으면 못 지운다" 는 제약을 두지 않는다.
+ * 이미 만든 회비는 영향을 받지 않는다 — 수령 계좌가 그 회비 행에 복사돼 있다(스냅샷).
+ *
+ * 다만 **거래 기록이 있으면 거부한다** (0019). 통장의 장부상 계정이 잔액을 가지므로,
+ * 등록을 지우면 정산 화면에 이름도 뜻도 없는 잔액 한 줄이 남는다. 계좌·주인·이름은
+ * `PUT` 으로 전부 고칠 수 있으니 고치는 쪽으로 보낸다 (`deleteTripPot` 주석).
  */
 export const DELETE = handler(async (_req: Request, { params }: Params) => {
   const { id } = await params;
   await requireVerifiedUser();
   const ctx = await requireMember(id, 'owner');
-  await saveTripPot(ctx, null);
+  await deleteTripPot(ctx);
   return json({ ok: true, pot: null });
 });

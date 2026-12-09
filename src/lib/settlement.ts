@@ -528,8 +528,9 @@ export interface MemberSummary {
 
 export interface SettlementSummary {
   total: Minor;
+  /** **사람 수.** 모임통장은 세지 않는다 (`potUserId` 참고) */
   memberCount: number;
-  /** 총액 ÷ 인원 (표시용 참고값) */
+  /** 총액 ÷ 사람 수 (표시용 참고값) */
   average: Minor;
   members: MemberSummary[];
   transfers: Transfer[];
@@ -539,6 +540,14 @@ export interface SettlementSummary {
   transferMode: 'minimal' | 'via';
   /** `via` 일 때 모아주는 사람 */
   payeeUserId?: UserId;
+  /**
+   * 모임통장의 장부상 계정 (0019). 등록된 통장이 없으면 없다.
+   *
+   * `members` 에는 **들어 있다** — 통장도 잔액을 가지므로 그 줄이 있어야
+   * `sum(순잔액) == 0` 을 사람이 눈으로 확인할 수 있다. 다만 사람이 아니므로
+   * `memberCount`·`average` 에서는 빠지고, 화면은 이 id 로 그 줄을 통장으로 그린다.
+   */
+  potUserId?: UserId;
 }
 
 export function summarize(input: {
@@ -553,6 +562,15 @@ export function summarize(input: {
    * 지정한 사람이 아닌 다른 경로로 돈이 흐르면 그건 사용자가 고른 것이 아니다.
    */
   payeeUserId?: UserId;
+  /**
+   * 모임통장의 장부상 계정 (0019). **`members` 에 포함해서 넘긴다** —
+   * 통장은 장부의 참여자이고 잔액을 가진다.
+   *
+   * 이 값이 하는 일은 하나다: **인원수에서 통장을 뺀다.** 안 빼면 6명 모임의
+   * 1인 평균이 7로 나뉘어, 화면의 모든 평균이 조용히 틀어진다
+   * (`docs/settle-pot-ledger-plan-2026-12-09.md` §7 의 검증 기준).
+   */
+  potUserId?: UserId;
 }): SettlementSummary {
   const paid = new Map<UserId, Minor>();
   const owed = new Map<UserId, Minor>();
@@ -583,7 +601,11 @@ export function summarize(input: {
     ? transfersVia(net, input.payeeUserId, unit)
     : minimalTransfers(net, unit);
   const total = input.expenses.reduce((a, e) => a + e.amountBase, 0);
-  const memberCount = input.members.length;
+  /**
+   * **통장은 인원수에 들어가지 않는다** (0019). 통장은 돈을 보관하는 자리이고
+   * 비용을 나눠 가지는 주체가 아니다 — 세면 1인 평균이 한 명분만큼 작아진다.
+   */
+  const memberCount = input.members.filter((m) => m !== input.potUserId).length;
 
   const members: MemberSummary[] = [
     ...new Set([...input.members, ...paid.keys(), ...owed.keys(), ...sent.keys(), ...received.keys()]),
@@ -607,5 +629,6 @@ export function summarize(input: {
     settled: transfers.length === 0,
     transferMode: input.payeeUserId ? 'via' : 'minimal',
     ...(input.payeeUserId ? { payeeUserId: input.payeeUserId } : {}),
+    ...(input.potUserId ? { potUserId: input.potUserId } : {}),
   };
 }
