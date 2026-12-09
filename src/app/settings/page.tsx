@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { InstallButton } from '@/components/install';
 import { DeleteAccount } from '@/components/delete-account';
 import { LoginMethods } from '@/components/login-methods';
+import { NativePushToggle } from '@/components/native-push';
 import { NotifyPrefs } from '@/components/notify-prefs';
 import { PayoutAccount } from '@/components/payout-account';
 import { PushToggle } from '@/components/push-toggle';
@@ -39,9 +40,9 @@ export default async function SettingsPage({
   if (!user) redirect('/login?next=/settings');
 
   /**
-   * iOS 앱 1.0 은 알림이 없다 (`docs/appstore-release.md` 3-1 의 A 안 — APNs 는 다음 버전).
-   * WKWebView 에서 웹 푸시는 아무 일도 하지 않아서, 토글을 두면 눌러도 반응 없는 스위치가
-   * 된다 — 심사에서 2.1(기능 미완성)로 지적받는다. 그래서 알림 두 섹션과 "홈 화면에 추가" 를 숨긴다.
+   * iOS 앱에서는 알림을 **APNs 로** 받는다 (`components/native-push.tsx`, 0021).
+   * WKWebView 에서 웹 푸시는 아무 일도 하지 않으므로 웹 토글 대신 앱 토글을 둔다.
+   * "홈 화면에 추가" 는 앱에서 의미가 없어 숨긴다. 받을 알림 종류는 웹과 같은 설정을 쓴다.
    */
   const iosApp = isIOSAppUA((await headers()).get('user-agent'));
 
@@ -117,13 +118,9 @@ export default async function SettingsPage({
           </Card>
         </section>
 
-        {!iosApp && (
-        <>
         <section className="pb-6">
           <SectionTitle>알림</SectionTitle>
-          <Card>
-            <PushToggle />
-          </Card>
+          <Card>{iosApp ? <NativePushToggle /> : <PushToggle />}</Card>
         </section>
 
         <section className="pb-6">
@@ -133,6 +130,8 @@ export default async function SettingsPage({
           </Card>
         </section>
 
+        {!iosApp && (
+        <>
         <section className="pb-6">
           <SectionTitle>앱으로 쓰기</SectionTitle>
           <Card className="space-y-2">

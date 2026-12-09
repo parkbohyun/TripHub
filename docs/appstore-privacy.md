@@ -98,11 +98,10 @@ App Store Connect → **앱 개인정보(App Privacy)** 에 그대로 옮겨 넣
 | 애플 유형 | 수집 | 목적 | 비고 |
 |---|---|---|---|
 | **사용자 ID (User ID)** | ✅ | 앱 기능 | 카카오 회원번호(`users.kakao_id`) · Apple 사용자 식별자(`users.apple_sub`, 0020) · 내부 UUID(`users.id`) |
-| **기기 ID (Device ID)** | ✅ (알림 구현 시) | 앱 기능 | 푸시 구독 정보. 웹 푸시는 엔드포인트 + 키 + `User-Agent`, APNs 를 붙이면 기기 토큰 (`push_subscriptions`) |
+| **기기 ID (Device ID)** | ✅ | 앱 기능 | 알림 기기 정보. iOS 앱은 APNs 기기 토큰(`apns_devices`, 0021), 웹은 푸시 구독 엔드포인트 + 키 + `User-Agent` (`push_subscriptions`) |
 
-> **기기 ID 는 알림을 켠 이용자에게만** 생긴다. iOS 1.0 에서 알림을 넣지 않기로 하면
-> ([`appstore-release.md`](./appstore-release.md) 3-1) 이 행을 **신고하지 않는다** —
-> 다음 버전에 APNs 를 붙일 때 추가한다. **광고 식별자(IDFA)는 어느 경우에도 수집하지 않는다.**
+> **기기 ID 는 알림을 켠 이용자에게만** 생긴다. iOS 앱은 1.0 부터 APNs 알림이 있으므로 **신고한다.**
+> 로그아웃·알림 끄기·탈퇴 시 그 기기 토큰을 지운다. **광고 식별자(IDFA)는 어느 경우에도 수집하지 않는다.**
 
 ### 위치 (Location)
 

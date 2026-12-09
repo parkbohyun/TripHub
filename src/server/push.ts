@@ -1,7 +1,8 @@
 import { and, eq, inArray, isNull, sql as raw } from 'drizzle-orm';
 import webpush from 'web-push';
 import { db } from '@/db';
-import { notificationPrefs, pushSubscriptions, tripMembers, users } from '@/db/schema';
+import { apnsDevices, notificationPrefs, pushSubscriptions, tripMembers, users } from '@/db/schema';
+import { apnsConfigured, sendApns } from './apns';
 import { env } from './env';
 
 /**
@@ -63,8 +64,20 @@ export async function pushToUsers(
   const result: PushResult = { sent: 0, pruned: 0, failed: 0 };
   const targets = [...new Set(userIds)];
   if (targets.length === 0) return result;
+
+  // iOS 앱(APNs)과 웹 푸시는 서로 독립이다 — 한쪽 키가 없어도 다른 쪽은 나간다
+  const [web, ios] = await Promise.all([pushWeb(targets, payload), pushApns(targets, payload)]);
+  return {
+    sent: web.sent + ios.sent,
+    pruned: web.pruned + ios.pruned,
+    failed: web.failed + ios.failed,
+  };
+}
+
+async function pushWeb(targets: string[], payload: PushPayload): Promise<PushResult> {
+  const result: PushResult = { sent: 0, pruned: 0, failed: 0 };
   if (!configure()) {
-    console.warn('[push] VAPID 키가 없어 발송을 건너뜁니다');
+    console.warn('[push] VAPID 키가 없어 웹 푸시를 건너뜁니다');
     return result;
   }
 
@@ -116,6 +129,45 @@ export async function pushToUsers(
     .delete(pushSubscriptions)
     .where(raw`${pushSubscriptions.failCount} >= 8`);
 
+  return result;
+}
+
+/** iOS 앱 기기로 보낸다 (`server/apns.ts`). 규칙은 웹 푸시와 같다 — 만료는 지우고 실패는 센다 */
+async function pushApns(targets: string[], payload: PushPayload): Promise<PushResult> {
+  const result: PushResult = { sent: 0, pruned: 0, failed: 0 };
+  const devices = await db.select().from(apnsDevices).where(inArray(apnsDevices.userId, targets));
+  if (devices.length === 0) return result;
+  if (!apnsConfigured()) {
+    console.warn('[push] APNS 키가 없어 iOS 앱 알림을 건너뜁니다');
+    return result;
+  }
+
+  await Promise.all(
+    devices.map(async (d) => {
+      const outcome = await sendApns(d.token, payload, d.environment);
+      if (outcome.kind === 'sent') {
+        result.sent += 1;
+        await db
+          .update(apnsDevices)
+          .set({ lastSentAt: new Date(), failCount: 0, environment: outcome.environment })
+          .where(eq(apnsDevices.id, d.id));
+        return;
+      }
+      if (outcome.kind === 'gone') {
+        await db.delete(apnsDevices).where(eq(apnsDevices.id, d.id));
+        result.pruned += 1;
+        return;
+      }
+      result.failed += 1;
+      await db
+        .update(apnsDevices)
+        .set({ failCount: d.failCount + 1 })
+        .where(eq(apnsDevices.id, d.id));
+      console.error('[push] APNs 실패', outcome.status, outcome.reason ?? '');
+    }),
+  );
+
+  await db.delete(apnsDevices).where(raw`${apnsDevices.failCount} >= 8`);
   return result;
 }
 
@@ -315,9 +367,40 @@ export async function removeSubscription(userId: string, endpoint: string): Prom
     .where(raw`${pushSubscriptions.endpoint} = ${endpoint} AND ${pushSubscriptions.userId} = ${userId}`);
 }
 
+/** 웹 푸시 구독 + iOS 앱 기기를 함께 센다 — 설정 화면의 "등록된 기기 N대" 와 테스트 발송 조건 */
 export async function countSubscriptions(userId: string): Promise<number> {
   const [row] = await db.execute<{ n: string }>(raw`
-    SELECT count(*)::text AS n FROM push_subscriptions WHERE user_id = ${userId}
+    SELECT ((SELECT count(*) FROM push_subscriptions WHERE user_id = ${userId})
+          + (SELECT count(*) FROM apns_devices WHERE user_id = ${userId}))::text AS n
   `);
   return Number(row?.n ?? 0);
+}
+
+/* ────────────────────────── iOS 앱 기기 (0021) ────────────────────────── */
+
+/** 이 기기의 APNs 토큰을 담는 httpOnly 쿠키 — 로그아웃 때 서버가 기기를 알아본다 */
+export const APNS_COOKIE = 'th_apns';
+
+/**
+ * 기기 토큰 등록. **같은 기기에서 다른 계정으로 로그인하면 소유자가 넘어간다** —
+ * 안 넘기면 앞 사람의 정산 알림(금액·이름)이 다음 사람 폰에 뜬다.
+ * 환경은 다시 알아낸다 — 같은 토큰이 개발 빌드에서 스토어 빌드로 바뀌는 일은 없지만,
+ * 소유자가 바뀌는 순간 지난 기록을 믿을 이유도 없다.
+ */
+export async function saveApnsDevice(userId: string, token: string): Promise<void> {
+  await db
+    .insert(apnsDevices)
+    .values({ userId, token })
+    .onConflictDoUpdate({
+      target: apnsDevices.token,
+      set: { userId, failCount: 0 },
+    });
+}
+
+/**
+ * 기기 토큰 해제. **로그인 없이도 부른다** — 로그아웃한 기기가 앞 계정의 알림을 계속 받지
+ * 않게 하려면, 세션이 이미 없는 상태에서 지울 수 있어야 한다. 토큰은 그 기기만 아는 값이다.
+ */
+export async function removeApnsDevice(token: string): Promise<void> {
+  await db.delete(apnsDevices).where(eq(apnsDevices.token, token));
 }

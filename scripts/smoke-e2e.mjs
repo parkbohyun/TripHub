@@ -2602,6 +2602,20 @@ try {
   check('  └ 세션 쿠키를 주지 않는다',
     !(appleForged.headers.get('set-cookie') ?? '').includes('th_session='));
 
+  /** iOS 앱 알림 기기 등록 (0021) — 로그인 없이 등록할 수 없고, 모양이 틀린 토큰은 받지 않는다 */
+  const apnsAnon = await fetch(`${BASE}/api/push/apns`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'a'.repeat(64) }),
+  });
+  check('push/apns 는 로그인 없이 등록하지 않는다', apnsAnon.status === 401, `status=${apnsAnon.status}`);
+  const apnsBad = await fetch(`${BASE}/api/push/apns`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: 'not-a-token' }),
+  });
+  check('push/apns 는 모양이 틀린 토큰을 거부한다', apnsBad.status === 400, `status=${apnsBad.status}`);
+
   const settingsAnon = await page('', '/settings');
   check(
     '비로그인은 로그인 화면으로 보낸다',

@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql as raw } from 'drizzle-orm';
 import { db } from '@/db';
 import {
+  apnsDevices,
   emailVerifications,
   notificationPrefs,
   passwordResets,
@@ -171,7 +172,8 @@ export async function deletionPreview(userId: string): Promise<DeletionPreview> 
   preview.hasPayoutAccount = Boolean(me?.bankName);
 
   const [devices] = await db.execute<{ n: string }>(raw`
-    SELECT count(*)::text AS n FROM push_subscriptions WHERE user_id = ${userId}
+    SELECT ((SELECT count(*) FROM push_subscriptions WHERE user_id = ${userId})
+          + (SELECT count(*) FROM apns_devices WHERE user_id = ${userId}))::text AS n
   `);
   preview.devices = Number(devices?.n ?? 0);
 
@@ -264,6 +266,7 @@ export async function deleteAccount(userId: string): Promise<{ deletedTrips: num
 
     // 3) 알림 관련은 전부 지운다 (남겨두면 지운 계정으로 알림이 계속 간다)
     await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
+    await tx.delete(apnsDevices).where(eq(apnsDevices.userId, userId));
     await tx.delete(notificationPrefs).where(eq(notificationPrefs.userId, userId));
 
     /**

@@ -556,6 +556,26 @@ export const pushSubscriptions = pgTable(
   (t) => [index('push_subscriptions_user_idx').on(t.userId)],
 );
 
+/**
+ * iOS 앱 알림 기기 (0021). 웹 푸시(`push_subscriptions`)와 나눈 이유는 마이그레이션 주석.
+ * `environment` 는 서버가 처음 보낼 때 알아내 기록한다 (`server/apns.ts`).
+ */
+export const apnsDevices = pgTable(
+  'apns_devices',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    token: text('token').notNull().unique(),
+    environment: text('environment').$type<'production' | 'sandbox'>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+    failCount: integer('fail_count').notNull().default(0),
+  },
+  (t) => [index('apns_devices_user_idx').on(t.userId)],
+);
+
 /* ────────────────────────── 모임통장 · 회비 모으기 (0016) ───────────────────────── */
 
 /**

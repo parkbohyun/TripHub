@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { installPromptScript } from '@/components/install';
+import { NativePushBoot } from '@/components/native-push';
 import { SnackbarProvider } from '@/components/snackbar';
 import { ServiceWorkerRegister } from '@/components/sw-register';
 import { themeInitScript } from '@/components/theme';
@@ -81,6 +82,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         */}
         <SnackbarProvider>{children}</SnackbarProvider>
         <ServiceWorkerRegister />
+        {/* iOS 앱에서만 동작한다 — 알림 눌림 처리·토큰 갱신 (웹에서는 아무것도 안 한다) */}
+        <NativePushBoot />
       </body>
     </html>
   );

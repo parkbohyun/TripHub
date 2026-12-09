@@ -45,6 +45,16 @@ const config: CapacitorConfig = {
      */
     limitsNavigationsToAppBoundDomains: true,
   },
+  plugins: {
+    PushNotifications: {
+      /**
+       * 앱을 보고 있는 중에 온 알림도 배너로 띄운다. 비워 두면 iOS 는 **앞에 떠 있는 앱의 알림을
+       * 조용히 삼킨다** — 같은 여행을 보고 있는 다른 멤버가 정산 확정을 놓친다.
+       * 배지는 쓰지 않는다 — 읽음 처리를 만들지 않았으니 숫자가 쌓이기만 한다.
+       */
+      presentationOptions: ['alert', 'sound'],
+    },
+  },
 };
 
 export default config;

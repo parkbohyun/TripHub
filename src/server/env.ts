@@ -77,6 +77,18 @@ export const env = {
     if (!teamId || !keyId || !privateKey) return null;
     return { teamId, keyId, privateKey };
   },
+  /**
+   * iOS 앱 알림(APNs) 키 — 포털 Keys 에서 **APNs 로 만든 키** (`.p8`).
+   * 셋 중 하나라도 비면 꺼진 것으로 다룬다 — 웹 푸시는 그대로 나간다.
+   * 줄바꿈은 `APPLE_SIWA_PRIVATE_KEY` 와 같이 `\n` 으로 쓴다.
+   */
+  get apnsKey(): { teamId: string; keyId: string; privateKey: string } | null {
+    const teamId = process.env.APPLE_TEAM_ID?.trim();
+    const keyId = process.env.APNS_KEY_ID?.trim();
+    const privateKey = process.env.APNS_PRIVATE_KEY?.replace(/\\n/g, '\n').trim();
+    if (!teamId || !keyId || !privateKey) return null;
+    return { teamId, keyId, privateKey };
+  },
   get reviewLogin(): { id: string; hash: string } | null {
     const id = process.env.REVIEW_LOGIN_ID;
     const hash = process.env.REVIEW_LOGIN_HASH;

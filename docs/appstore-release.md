@@ -167,8 +167,19 @@ iOS 웹 푸시는 홈 화면에 추가한 PWA 에서만 동작하고, 앱 안의
 | A | **iOS 1.0 은 알림 없이 낸다** — 알림 토글을 iOS 에서 숨기고, 알림 설정 화면에 안내를 둔다 | 적음 |
 | B | **APNs 를 붙인다** — 네이티브에서 토큰을 받아 서버에 등록, `src/server/push.ts` 가 VAPID 와 APNs 두 갈래로 보낸다 | 서버 변경 포함 1주 |
 
-A 로 내고 B 를 다음 버전에 넣는 것이 현실적이다. **다만 토글을 그냥 두면 안 된다** —
-눌러도 아무 일이 없는 스위치는 심사에서 2.1(기능 미완성)로 지적받는다.
+**B 로 갔다 (2026-12-09).** 앱 설정의 알림 칸이 APNs 토글이 되고(`src/components/native-push.tsx`),
+`pushToUsers` 가 웹 푸시와 APNs 로 함께 보낸다(`src/server/apns.ts`, `drizzle/0021`).
+
+| | |
+|---|---|
+| 서버 키 | NAS `.env` 의 `APNS_KEY_ID` · `APNS_PRIVATE_KEY` (+ `APPLE_TEAM_ID`). 없으면 iOS 알림만 안 나간다 |
+| sandbox / production | 개발 빌드 토큰은 sandbox 에서만 통한다. 서버가 production 을 먼저 시도하고 `BadDeviceToken` 이면 sandbox 로 보낸 뒤 맞은 쪽을 기록한다 |
+| 로그아웃 | 이 기기 토큰을 지운다 (`th_apns` 쿠키) — 앞 계정의 정산 알림이 남의 폰에 뜨지 않게 |
+| 알림 누르기 | 그 화면(정산·지출…)으로 간다. 앱이 꺼져 있었어도 같다 |
+| 엔타이틀먼트 | `aps-environment = development`. 아카이브 후 배포 프로파일이 production 으로 바꾼다 |
+
+**토글을 그냥 두면 안 된다** — 눌러도 아무 일이 없는 스위치는 심사에서 2.1(기능 미완성)로 지적받는다.
+키를 NAS 에 넣기 전에는 "테스트 알림" 이 `보낼 기기 0` 이 아니라 **실패**로 나온다 — 제출 전에 반드시 한 번 받아 본다.
 
 ### 3-2. 로그인 — Sign in with Apple 을 넣을 것인가
 

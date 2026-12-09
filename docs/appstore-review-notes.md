@@ -209,4 +209,5 @@ ssh … "cd /volume1/docker/triphub/current && \
 - [ ] 연락처 전화번호에 **국가번호**가 붙어 있는지
 - [ ] NAS `.env` 에 `APPLE_SIWA_KEY_ID` · `APPLE_SIWA_PRIVATE_KEY` 가 있는지 (탈퇴 시 애플 revoke)
 - [ ] 앱에서 **`Apple로 계속하기`** 로 실제 로그인 → 설정에 "Apple 연결됨" 이 보이는지
+- [ ] NAS `.env` 에 `APNS_KEY_ID` · `APNS_PRIVATE_KEY` 가 있고, 앱 설정 → 알림 → **테스트 알림이 실제로 오는지** (TestFlight 빌드로)
 - [ ] 심사 기간에 **서버 배포를 예정하지 않았는지** — 심사 중 배포가 실패하면 그 순간이 2.1 이 된다
