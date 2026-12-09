@@ -1,0 +1,13 @@
+# 마이그레이션 SQL 은 **LF 로 고정한다.**
+#
+# Windows 체크아웃에서 `core.autocrlf` 가 CRLF 로 바꿔 놓으면, 파일을 한 글자도
+# 고치지 않았는데 배포 시점의 바이트가 달라진다. `migrate.mjs` 가 줄바꿈을 정규화해
+# 해시하므로 그것만으로도 막히지만, **올리는 바이트 자체를 안정시켜 두는 편이 낫다** —
+# NAS 에 올라간 파일과 저장소의 파일이 바이트 단위로 같아야 "같은 것이 돌았나" 를
+# 비교할 수 있다.
+drizzle/*.sql text eol=lf
+
+# NAS 에서 `/bin/sh` 가 실행하는 스크립트. CRLF 가 섞이면
+# `\r` 이 명령 이름에 붙어 "command not found" 가 된다.
+deploy/nas/*.sh text eol=lf
+*.mjs text eol=lf

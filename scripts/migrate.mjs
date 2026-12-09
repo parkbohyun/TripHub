@@ -66,7 +66,21 @@ if (files.length === 0) {
 
 const sql = postgres(url, { max: 1, idle_timeout: 5, connect_timeout: 15, prepare: false });
 
-const hashOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
+/**
+ * 적용 기록용 해시.
+ *
+ * **줄바꿈을 LF 로 맞춘 뒤 해시한다.** 그냥 바이트를 해시하면 Windows 체크아웃에서
+ * `core.autocrlf` 가 CRLF 로 바꿔 놓는 순간 **내용이 같은데 해시가 달라진다.**
+ * 실제로 겪었다: `0018` 을 한 글자도 고치지 않았는데 "적용 후 내용이 변경됨" 경고가
+ * 떴고, 그 경고가 `exitCode = 2` 를 만들어 **배포 전체가 멈췄다**(`deploy.sh` 는
+ * 마이그레이션 실패를 교체 중단으로 본다). SQL 의 의미는 줄바꿈 종류와 무관하므로,
+ * 여기서 정규화하는 것이 맞다.
+ */
+const hashOf = (text) =>
+  createHash('sha256').update(String(text).replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
+
+/** 정규화 전(바이트 그대로) 해시 — 옛 기록과 맞춰 보는 데만 쓴다 */
+const legacyHashOf = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
 try {
   await sql`
@@ -91,6 +105,20 @@ try {
 
     if (prev) {
       if (prev !== hash) {
+        /**
+         * **줄바꿈만 다른 경우는 드리프트가 아니다.** 옛 기록은 바이트를 그대로
+         * 해시했으므로, 같은 파일이 CRLF 로 체크아웃되면 값이 달라진다. 그때는
+         * 기록을 새 방식으로 **다시 적고** 넘어간다 — 내용은 한 글자도 다르지 않다.
+         */
+        if (prev === legacyHashOf(body)) {
+          if (mode === 'apply') {
+            await sql`UPDATE __migrations SET hash = ${hash} WHERE name = ${name}`;
+            console.log(`✓ ${name} (줄바꿈만 달라 기록 해시를 갱신했습니다)`);
+          } else {
+            console.log(`✓ ${name} (기록 해시가 옛 방식 — 적용 시 갱신됩니다)`);
+          }
+          continue;
+        }
         // 이미 적용한 파일을 나중에 고친 경우 — 되돌릴 수 없으므로 경고만 하고 건너뛴다.
         console.warn(`⚠ ${name}: 적용 후 내용이 변경됨 (DB=${prev} 파일=${hash}).`);
         console.warn('  이미 적용된 마이그레이션은 수정하지 말고 새 파일을 추가하세요.');
