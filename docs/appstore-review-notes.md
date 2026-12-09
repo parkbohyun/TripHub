@@ -59,14 +59,18 @@ The UI is Korean only. Please use the reviewer sign-in below, not Kakao
 login - Kakao requires a Korean Kakao account and may ask for extra SMS
 verification from your location.
 
-1. Launch the app. On the first screen, tap the underlined link "로그인"
-   (below the two large buttons).
+1. Launch the app. The first screen has three buttons ("Apple로 계속하기",
+   "카카오로 시작하기", "이메일로 가입"); below them, tap the underlined
+   link "로그인".
 2. On the sign-in screen, scroll to the bottom and tap the small underlined
    link "심사용 로그인" (Reviewer sign-in).
 3. Enter the User Name and Password provided above, then tap "로그인".
-   Do not tap "카카오로 계속하기" on that screen.
 
 This account is pre-provisioned with two demo trips and has no feature limits.
+
+Testing "Apple로 계속하기" is welcome - it signs in to a NEW, EMPTY account,
+the normal first-run state. To return to the demo data, use "설정" ->
+"이 기기에서 로그아웃" and sign in as the reviewer again.
 
 == WHERE THINGS ARE ==
 Bottom tabs, left to right: Home / Itinerary / Map / Expenses / Settlement.
@@ -110,9 +114,8 @@ installed. Amounts shown in the app are expense records typed in by users.
 The app never requests location permission; there is no location usage string
 in Info.plist. Stored coordinates come only from places the user searched for
 and picked, and from geocoding the trip destination name. The app does not
-access the camera or the photo library. There is no advertising SDK, no
-analytics SDK, and no tracking: we do not use IDFA or the AppTrackingTransparency
-framework.
+access the camera or the photo library. There is no advertising or analytics
+SDK and no tracking: we do not use IDFA or AppTrackingTransparency.
 
 Bank account numbers are optional and user-entered. A personal account number
 is shown only to the members of the same trip who owe that person money.
@@ -137,9 +140,22 @@ day and can provide a video walkthrough in English.
 > **"카카오를 쓰지 말라"** 가 함께 읽혀서, 처음부터 밑줄 링크 `로그인` 으로 안내한다.
 > `심사용 로그인` 은 `/login` 맨 아래에 있다(`src/app/login/review-login.tsx`).
 >
+> ⚠ **애플 로그인이 생기면서 첫 화면의 버튼이 둘에서 셋이 됐다** (`src/app/page.tsx` 206~219행).
+> 메모가 "두 버튼 아래" 라고 말하던 때가 있었는데, 심사자는 적힌 대로 세어 보고 다르면
+> **"안내가 틀렸다" 가 아니라 "앱이 설명과 다르다"** 로 읽는다. 랜딩 버튼을 더하거나 뺄 때
+> 이 문단을 같이 고친다.
+>
 > **4.8 문단은 Sign in with Apple 기준이다.** 애플 버튼은 iOS 앱에서만 보인다
-> (`src/components/apple-sign-in.tsx`). 탈퇴 시 revoke 는 서버 키(`APPLE_SIWA_*`)가 있어야
+> (`src/components/apple-sign-in.tsx`). 메모의 "이메일을 받지 않는다" 는
+> `AppleAuthPlugin.swift` 의 `requestedScopes = [.fullName]` 에 근거한다 — 스코프에 `.email` 을
+> 더하는 순간 그 문장이 거짓이 된다. 탈퇴 시 revoke 는 서버 키(`APPLE_SIWA_*`)가 있어야
 > 동작하므로 **제출 전에 NAS `.env` 에 키를 넣었는지** 확인한다 — 없으면 메모의 revoke 문장이 거짓이 된다.
+>
+> **"애플로 로그인해 보라" 고 권하되 빈 계정이 된다는 것을 먼저 적는다.** 4.8 을 확인하려고
+> 심사자가 그 버튼을 누르는 것은 자연스럽고, 막으면 오히려 확인을 못 해 문제가 된다.
+> 다만 그렇게 들어가면 **여행이 하나도 없는 새 계정**이라 "아무것도 없는 앱" 으로 보이고,
+> 그것이 2.1 거부로 이어진다. 그래서 그 상태가 정상이라는 것과 데모로 돌아오는 길
+> (`설정` → `이 기기에서 로그아웃`)을 메모에 적어 뒀다.
 
 ### 첨부파일 (Attachment)
 
@@ -185,6 +201,7 @@ ssh … "cd /volume1/docker/triphub/current && \
 | 통지 | 먼저 할 일 | 답변 |
 |---|---|---|
 | **2.1** "demo account did not work" | **직접 로그인해 본다.** 비밀번호를 바꿨는지, 심사 로그인이 꺼졌는지(`--show`) | 위 2번의 3단계를 다시 적고, **스크린샷을 첨부**한다 |
+| **2.1** "앱이 비어 있다 / 아무것도 없다" | 자격증명은 맞는데 화면이 비었다면 **심사자가 `Apple로 계속하기` 로 들어갔을 가능성**이 크다 — 새 계정이라 여행이 없다 | 그 상태가 정상적인 첫 실행임을 적고, `설정` → `이 기기에서 로그아웃` → 심사용 로그인 경로를 **스크린샷과 함께** 다시 안내한다 |
 | **4.2** "minimum functionality" | 네이티브 기능이 실제로 몇 개 들어가 있는지 센다 | 2번의 4.2 문단 + 네이티브 기능 목록. **없는 기능을 적지 않는다** — 없으면 넣고 새 바이너리를 올린다 |
 | **4.8** "must offer Sign in with Apple" | 앱 랜딩·로그인 화면에 **`Apple로 계속하기` 가 보이는지** | 2번의 4.8 문단 + 그 화면 스크린샷 |
 | **3.1.1** "external purchase" | | 2번의 3.1.1 문단. 개인 간 송금이고 디지털 상품 판매가 없음을 분명히 |
@@ -203,7 +220,8 @@ ssh … "cd /volume1/docker/triphub/current && \
 - [ ] 심사용 로그인이 **켜져 있는지** — `node scripts/set-review-login.mjs --show`
 - [ ] 그 아이디·비밀번호로 **실제로 로그인되는지** (App Store Connect 에 넣은 값과 같은지)
 - [ ] 로그인 후 **`[데모]` 여행 2건이 보이는지**
-- [ ] 메모에 적은 화면 문구가 **실제 화면과 같은지** (`로그인` · `심사용 로그인` · `이메일로 가입` · `계정 삭제`)
+- [ ] 메모에 적은 화면 문구가 **실제 화면과 같은지** (`Apple로 계속하기` · `카카오로 시작하기` · `이메일로 가입` · `로그인` · `심사용 로그인` · `이 기기에서 로그아웃` · `계정 삭제`)
+- [ ] 첫 화면 버튼이 **셋인지** — 메모가 "three buttons" 라고 적어 두었다 (앱에서 직접 센다)
 - [ ] `https://trip.d-hub.kr/support` 가 **로그인 없이 열리는지**
 - [ ] `https://trip.d-hub.kr/privacy` · `/delete-account` 가 로그인 없이 열리는지
 - [ ] 연락처 전화번호에 **국가번호**가 붙어 있는지
