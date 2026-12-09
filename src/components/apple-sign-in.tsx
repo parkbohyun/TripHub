@@ -22,19 +22,22 @@ interface AppleResult {
 }
 
 type CapacitorGlobal = {
-  Plugins?: { AppleAuth?: { signIn(o: { nonce: string }): Promise<AppleResult> } };
+  isPluginAvailable?: (name: string) => boolean;
   nativePromise?: (plugin: string, method: string, options: object) => Promise<AppleResult>;
 };
 
 /**
- * 앱 타깃 안의 플러그인은 npm 플러그인과 달리 JS 쪽 등록이 없을 수 있다.
- * `Plugins.AppleAuth` 가 없으면 브리지의 `nativePromise` 로 직접 부른다.
+ * **플러그인이 있는지 먼저 확인한다.** 없는 플러그인을 `nativePromise` 로 부르면 Capacitor 브리지가
+ * 로그만 남기고 **응답하지 않는다** (`CapacitorBridge.swift` 의 `Error loading plugin`) — 약속이 영원히
+ * 끝나지 않아 버튼이 "확인 중…" 에 멈춘다. 애플 로그인이 들어가기 전에 설치한 앱이 그 경우다.
+ *
+ * 앱 타깃 안의 플러그인은 JS 쪽 `registerPlugin` 이 없어서 `Plugins.AppleAuth` 로는 못 부른다.
+ * 브리지가 주입한 플러그인 목록(`isPluginAvailable`)으로 확인한 뒤 `nativePromise` 로 직접 부른다.
  */
 function signInNative(nonce: string): Promise<AppleResult> | null {
   const cap = (window as { Capacitor?: CapacitorGlobal }).Capacitor;
-  if (cap?.Plugins?.AppleAuth) return cap.Plugins.AppleAuth.signIn({ nonce });
-  if (cap?.nativePromise) return cap.nativePromise('AppleAuth', 'signIn', { nonce });
-  return null;
+  if (!cap?.nativePromise || !cap.isPluginAvailable?.('AppleAuth')) return null;
+  return cap.nativePromise('AppleAuth', 'signIn', { nonce });
 }
 
 export function AppleSignIn({ next }: { next?: string }) {
@@ -52,7 +55,7 @@ export function AppleSignIn({ next }: { next?: string }) {
 
       const pending = signInNative(nonce);
       if (!pending) {
-        setError('이 버전의 앱에서는 Apple 로그인을 쓸 수 없습니다. 앱을 업데이트해 주세요');
+        setError('이 버전의 앱에서는 Apple 로그인을 쓸 수 없습니다. 앱을 최신 버전으로 업데이트해 주세요');
         return;
       }
 

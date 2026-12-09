@@ -24,6 +24,8 @@ public class AppleAuthPlugin: CAPPlugin, CAPBridgedPlugin,
 
     /// 창이 떠 있는 동안의 호출 — 연타하면 두 번째는 거절한다
     private var pending: CAPPluginCall?
+    /// 창이 끝날 때까지 잡아 둔다 — 지역 변수로 두면 풀려서 대리자가 불리지 않을 수 있다
+    private var controller: ASAuthorizationController?
 
     @objc func signIn(_ call: CAPPluginCall) {
         guard let nonce = call.getString("nonce"), !nonce.isEmpty else {
@@ -41,10 +43,12 @@ public class AppleAuthPlugin: CAPPlugin, CAPBridgedPlugin,
         request.requestedScopes = [.fullName]
         request.nonce = Self.sha256Hex(nonce)
 
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             let controller = ASAuthorizationController(authorizationRequests: [request])
             controller.delegate = self
             controller.presentationContextProvider = self
+            self.controller = controller
             controller.performRequests()
         }
     }
@@ -57,6 +61,7 @@ public class AppleAuthPlugin: CAPPlugin, CAPBridgedPlugin,
                                         didCompleteWithAuthorization authorization: ASAuthorization) {
         guard let call = pending else { return }
         pending = nil
+        self.controller = nil
 
         guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
               let tokenData = credential.identityToken,
@@ -79,6 +84,7 @@ public class AppleAuthPlugin: CAPPlugin, CAPBridgedPlugin,
                                         didCompleteWithError error: Error) {
         guard let call = pending else { return }
         pending = nil
+        self.controller = nil
 
         if let authError = error as? ASAuthorizationError, authError.code == .canceled {
             call.reject("사용자가 취소했다", "CANCELED")
