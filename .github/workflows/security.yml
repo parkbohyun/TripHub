@@ -51,7 +51,7 @@ jobs:
     name: 히스토리 시크릿 스캔
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # gitleaks 는 **히스토리 전체**를 본다. 기본값(depth 1)이면 최신 커밋만 보고
           # "깨끗함" 이라고 답한다 — 그건 검사하지 않은 것과 같다.
@@ -67,7 +67,7 @@ jobs:
     name: 의존성 취약점
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -87,7 +87,7 @@ jobs:
     name: 타입 검사 · 테스트 · 빌드
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
