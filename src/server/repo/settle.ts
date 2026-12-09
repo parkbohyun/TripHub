@@ -420,29 +420,81 @@ export async function finalizeSettlement(
   return getSettlement(ctx);
 }
 
-/** 확정 취소 — 스냅샷은 지우지 않고 canceled 로 남긴다 (이력 보존) */
+/**
+ * 확정 취소 — 스냅샷은 지우지 않고 canceled 로 남긴다 (이력 보존)
+ *
+ * ## 완료된 뒤에도 취소할 수 있다
+ *
+ * 전에는 `pending`·`sent` 만 취소했다. 그래서 **전원이 `받았어요` 를 누른 뒤에는
+ * 취소할 방법이 없었다** — 취소할 행이 없으니 `취소할 정산이 없습니다` 가 떴고,
+ * 화면에서도 버튼이 사라졌다. 그런데 정산을 다시 해야 하는 상황은 보통 그 **다음에**
+ * 온다: 늦게 올라온 영수증, 빠진 지출, 잘못 넣은 분담자. 그때 총무가 할 수 있는 일이
+ * 없으면 여행 하나가 통째로 막힌다.
+ *
+ * ## 완료된 송금은 **`contributions` 로 옮긴다** (이게 핵심이다)
+ *
+ * `confirmed` 를 그냥 `canceled` 로 바꾸면 그 돈이 `confirmedTransfers` 에서
+ * 빠진다 (`settlementInputs`) — **이미 실제로 오간 돈이 장부에서 사라지고 갚은
+ * 빚이 되살아난다.** 받은 사람이 돈을 토해내야 하는 계산이 조용히 만들어지는 셈이다.
+ *
+ * 그래서 같은 트랜잭션에서 `contributions` 에 한 줄씩 옮겨 적는다. 그쪽은 정의가
+ * **"이미 오간 돈"** 이고 (`addContribution` 주석) 같은 `confirmedTransfers` 에
+ * 합쳐지므로, **취소 전후로 전원의 순잔액이 한 푼도 달라지지 않는다.** 바뀌는 것은
+ * "합의된 결과" 라는 지위뿐이다 — 그걸 내려놓는 것이 확정 취소의 뜻이다.
+ *
+ * 부분 취소(일부만 완료된 상태)도 같은 규칙을 쓴다. 규칙이 두 벌이면 완료된 송금이
+ * `확정된 송금` 섹션에 남아 **취소 버튼 없는 상태로 굳는다** — 위에 적은 그 막힘이다.
+ */
 export async function cancelSettlement(ctx: TripContext): Promise<void> {
   if (ctx.role !== 'owner') throw forbidden('여행 만든 사람만 취소할 수 있습니다');
 
   const rows = await db
-    .update(settlements)
-    .set({ status: 'canceled' })
+    .select()
+    .from(settlements)
     .where(
-      and(
-        eq(settlements.tripId, ctx.tripId),
-        raw`${settlements.status} IN ('pending','sent')`,
-      ),
-    )
-    .returning({ id: settlements.id });
+      and(eq(settlements.tripId, ctx.tripId), raw`${settlements.status} <> 'canceled'`),
+    );
 
   if (rows.length === 0) throw badRequest('취소할 정산이 없습니다');
+
+  /** 실제로 돈이 오간 줄. 이 줄들은 잔액에 반영돼 있으므로 **잃어버리면 안 된다** */
+  const moved = rows.filter((r) => r.status === 'confirmed');
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(settlements)
+      .set({ status: 'canceled' })
+      .where(
+        and(eq(settlements.tripId, ctx.tripId), raw`${settlements.status} <> 'canceled'`),
+      );
+
+    if (moved.length > 0) {
+      await tx.insert(contributions).values(
+        moved.map((r) => ({
+          tripId: ctx.tripId,
+          fromUser: r.fromUser,
+          toUser: r.toUser,
+          amount: r.amount,
+          /**
+           * 왜 이 줄이 생겼는지 적는다 — 금액만 남으면 나중에 아무도 설명할 수 없다
+           * (`contributions.memo` 주석). 보낸 사람이 남긴 메모가 있으면 함께 보존한다.
+           */
+          memo: r.memo?.trim()
+            ? `확정 취소로 이관된 정산 송금 · ${r.memo.trim()}`
+            : '확정 취소로 이관된 정산 송금',
+          createdBy: ctx.userId,
+        })),
+      );
+    }
+  });
 
   await audit({
     tripId: ctx.tripId,
     actor: ctx.userId,
     action: 'settlement.cancel',
     targetType: 'settlement',
-    diff: { canceled: rows.length },
+    // 완료분을 몇 줄 옮겼는지 남긴다 — "잔액이 왜 그대로인가" 의 답이 여기 있다
+    diff: { canceled: rows.length, movedToContributions: moved.length },
   });
 }
 

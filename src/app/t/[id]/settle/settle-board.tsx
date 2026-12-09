@@ -121,7 +121,8 @@ export function SettleBoard({
   }, [members, potUserId, pot]);
 
   const finalized = summary.snapshot.length > 0;
-  const pending = summary.snapshot.filter((s) => s.status !== 'confirmed');
+  /** 이미 완료된 송금 건수 — 확정 취소 시트가 "이 돈은 어디로 가는지" 를 적는 데 쓴다 */
+  const doneCount = summary.snapshot.filter((s) => s.status === 'confirmed').length;
   const maxAbs = Math.max(1, ...summary.balances.map((b) => Math.abs(b.net)));
   const active = useMemo(() => members.filter((m) => !m.left), [members]);
   /** 내 결론 카드와 잔액 목록이 **같은 값**을 쓰게 한 번만 찾는다 */
@@ -276,9 +277,18 @@ export function SettleBoard({
           {/* 확정된 송금이 있으면 그걸 먼저 보여준다 — 합의된 결과가 우선이다 */}
           {finalized && (
             <section className="pb-6" aria-label="확정된 송금">
+              {/*
+                **전원이 완료한 뒤에도 취소 버튼을 남긴다.**
+
+                전에는 `아직 완료되지 않은 줄이 있을 때` 만 보여줬다. 그래서 정산이
+                끝난 뒤 늦은 영수증이 올라오면 총무가 할 수 있는 일이 없었다 — 다시
+                확정할 방법도, 지금 확정을 내려놓을 방법도 없었다. 완료된 송금은
+                서버가 `이미 주고받은 돈` 으로 옮겨 적으므로 잔액은 그대로다
+                (`cancelSettlement` 주석).
+              */}
               <SectionTitle
                 action={
-                  isOwner && pending.length > 0 ? (
+                  isOwner ? (
                     <Button
                       variant="danger"
                       size="sm"
@@ -609,10 +619,20 @@ export function SettleBoard({
 
       {cancelOpen && (
         <Sheet title="정산 확정을 취소할까요?" onClose={() => setCancelOpen(false)}>
+          {/*
+            **완료된 돈이 어디로 가는지 적는다.** 전에는 "이력은 남습니다" 였는데,
+            전원이 완료한 뒤에도 취소할 수 있게 된 지금은 그 한 줄이 가장 큰 질문의
+            답이 되어야 한다 — "이미 받은 돈을 다시 보내야 하나?" 아니다.
+          */}
           <p className="pb-4 text-body leading-relaxed text-(--color-ink-soft)">
             확정된 송금 목록이 사라지고 최신 지출 기준으로 다시 계산됩니다.
-            이미 <strong className="font-semibold">받았어요</strong> 로 확인된 송금 이력은
-            남습니다.
+            {doneCount > 0 ? (
+              <>
+                {' '}이미 완료된 송금 <strong className="font-semibold">{doneCount}건</strong>은{' '}
+                <strong className="font-semibold">이미 주고받은 돈</strong>으로 옮겨 적히므로,
+                각자의 잔액은 그대로입니다.
+              </>
+            ) : null}
           </p>
           <div className="flex gap-2">
             <Button
