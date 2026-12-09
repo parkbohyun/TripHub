@@ -58,4 +58,13 @@ for (const t of targets) {
   console.log(`${t.file}  ${t.size}×${t.size}  ${(png.length / 1024).toFixed(1)}KB`);
 }
 
-console.log('\npublic/ 에 생성 완료');
+// iOS 앱 아이콘 — 1024 한 장. **모서리를 깎지 않고(rx 0) 알파도 없앤다.**
+// 애플이 마스크를 씌우므로 깎아서 넣으면 이중으로 잘리고, 알파가 있으면 업로드가 거부된다.
+const iosIcon = join(root, 'ios', 'App', 'App', 'Assets.xcassets', 'AppIcon.appiconset', 'AppIcon-512@2x.png');
+const iosSvg = art(BRAND, WHITE, GOLD, 0).replace('rx="112"', 'rx="0"');
+const iosPng = await sharp(Buffer.from(iosSvg), { density: 300 })
+  .resize(1024, 1024).flatten({ background: BRAND }).png().toBuffer();
+writeFileSync(iosIcon, iosPng);
+console.log(`AppIcon (iOS)  1024×1024  ${(iosPng.length / 1024).toFixed(1)}KB`);
+
+console.log('\npublic/ · ios/ 에 생성 완료');
