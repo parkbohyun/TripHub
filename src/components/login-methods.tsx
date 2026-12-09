@@ -2,6 +2,8 @@
 
 import { Icon, type IconName } from '@/components/icons';
 import { useEffect, useId, useState } from 'react';
+import { isIOSApp } from '@/lib/native-app';
+import { runAppleSignIn } from './apple-sign-in';
 import { passwordStrength } from '@/lib/password-strength';
 import { PasswordField } from './password-field';
 import { Button, Card, INPUT_CLASS, INPUT_CLASS_ERROR } from './ui';
@@ -23,9 +25,26 @@ interface Methods {
  * 어떤 상태인지" 와 함께 보여주지 않으면 알 수가 없고, 알게 되는 시점은 보통
  * 이미 들어올 수 없게 된 뒤다.
  */
-export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) {
+export function LoginMethods({
+  kakaoLinkResult,
+  appleLinkResult,
+}: {
+  kakaoLinkResult?: string;
+  appleLinkResult?: string;
+}) {
   const [methods, setMethods] = useState<Methods | null>(null);
   const [open, setOpen] = useState(false);
+  /** Apple 연결은 iOS 앱에서만 된다 — 마운트 뒤에 판단한다 (서버 렌더와 어긋나지 않게) */
+  const [inApp, setInApp] = useState(false);
+  const [appleBusy, setAppleBusy] = useState(false);
+  const [appleError, setAppleError] = useState<string | null>(null);
+
+  async function linkApple() {
+    setAppleBusy(true);
+    setAppleError(null);
+    setAppleError(await runAppleSignIn('/settings'));
+    setAppleBusy(false);
+  }
 
   const load = () =>
     fetch('/api/me/password', { cache: 'no-store' })
@@ -35,6 +54,7 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
 
   useEffect(() => {
     void load();
+    setInApp(isIOSApp());
   }, []);
 
   /** 카카오 연결 결과는 콜백이 쿼리로 돌려준다 (`?kakao=linked|already|taken`) */
@@ -50,7 +70,18 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
                 '그 카카오 계정은 이미 다른 TripHub 계정에 연결돼 있습니다. ' +
                 '두 계정을 합치지는 않습니다 — 지출·정산 기록이 섞이면 남의 정산 근거가 바뀝니다.',
             }
-          : null;
+          : appleLinkResult === 'linked'
+            ? { tone: 'ok' as const, text: 'Apple 을 연결했습니다. 이제 Apple 로도 로그인할 수 있습니다.' }
+            : appleLinkResult === 'already'
+              ? { tone: 'ok' as const, text: '이미 연결된 Apple 계정입니다.' }
+              : appleLinkResult === 'taken'
+                ? {
+                    tone: 'error' as const,
+                    text:
+                      '그 Apple 계정은 이미 다른 TripHub 계정에 연결돼 있습니다. ' +
+                      '두 계정을 합치지는 않습니다 — 지출·정산 기록이 섞이면 남의 정산 근거가 바뀝니다.',
+                  }
+                : null;
 
   return (
     <Card className="space-y-3">
@@ -91,11 +122,31 @@ export function LoginMethods({ kakaoLinkResult }: { kakaoLinkResult?: string }) 
             }
           />
           {/*
-            애플은 **연결돼 있을 때만** 줄을 보인다. 연결 버튼을 두지 않는 이유: 애플 로그인은
-            iOS 앱의 로그인 화면에만 있고(`api/auth/apple/native`), 로그인한 상태에서
-            기존 계정에 붙이는 흐름은 만들지 않았다.
+            Apple 은 **iOS 앱에서만** 연결할 수 있다 (웹에는 애플 로그인이 없다). 그래서 앱 밖에서는
+            연결돼 있을 때만 줄을 보이고, 앱 안에서는 "연결" 버튼을 둔다 — 누르면 애플 창이 뜨고
+            서버가 지금 계정에 붙인다 (`api/auth/apple/native`, `repo/link-apple.ts`).
           */}
-          {methods.apple && <Row icon="lock" title="Apple" value="연결됨" on action={null} />}
+          {(methods.apple || inApp) && (
+            <Row
+              icon="lock"
+              title="Apple"
+              value={methods.apple ? '연결됨' : '연결 안 됨'}
+              on={methods.apple}
+              action={
+                methods.apple ? null : (
+                  <button
+                    type="button"
+                    onClick={linkApple}
+                    disabled={appleBusy}
+                    className="shrink-0 rounded-(--radius-control) bg-black px-3 py-2 text-caption font-semibold text-white disabled:opacity-60"
+                  >
+                    {appleBusy ? '확인 중…' : '연결'}
+                  </button>
+                )
+              }
+            />
+          )}
+          {appleError && <p className="text-caption text-(--color-minus)">{appleError}</p>}
           <Row
             icon="key"
             title="비밀번호"

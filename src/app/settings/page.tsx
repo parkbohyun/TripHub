@@ -33,9 +33,9 @@ export default async function SettingsPage({
   searchParams,
 }: {
   /** 카카오 연결 결과 — 콜백이 `?kakao=linked|already|taken` 으로 돌려준다 */
-  searchParams: Promise<{ kakao?: string }>;
+  searchParams: Promise<{ kakao?: string; apple?: string }>;
 }) {
-  const { kakao } = await searchParams;
+  const { kakao, apple } = await searchParams;
   const user = await getCurrentUser();
   if (!user) redirect('/login?next=/settings');
 
@@ -98,7 +98,10 @@ export default async function SettingsPage({
         */}
         <section className="pb-6">
           <SectionTitle>로그인 수단</SectionTitle>
-          <LoginMethods {...(kakao ? { kakaoLinkResult: kakao } : {})} />
+          <LoginMethods
+            {...(kakao ? { kakaoLinkResult: kakao } : {})}
+            {...(apple ? { appleLinkResult: apple } : {})}
+          />
         </section>
 
         <section className="pb-6">

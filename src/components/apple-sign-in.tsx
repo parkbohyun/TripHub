@@ -40,6 +40,46 @@ function signInNative(nonce: string): Promise<AppleResult> | null {
   return cap.nativePromise('AppleAuth', 'signIn', { nonce });
 }
 
+/**
+ * 애플 로그인 한 번 — **로그인 버튼과 설정의 "연결" 버튼이 함께 쓴다.**
+ * 로그인한 상태면 서버가 새 계정 대신 지금 계정에 연결한다 (`api/auth/apple/native`).
+ * 성공하면 페이지를 옮기고, 실패하면 보여줄 문구를 돌려준다 (취소는 `null`).
+ */
+export async function runAppleSignIn(next?: string): Promise<string | null> {
+  try {
+    const nonceRes = await fetch('/api/auth/apple/nonce', { method: 'POST' });
+    if (!nonceRes.ok) throw new Error('nonce');
+    const { nonce } = (await nonceRes.json()) as { nonce: string };
+
+    const pending = signInNative(nonce);
+    if (!pending) {
+      return '이 버전의 앱에서는 Apple 로그인을 쓸 수 없습니다. 앱을 최신 버전으로 업데이트해 주세요';
+    }
+
+    let result: AppleResult;
+    try {
+      result = await pending;
+    } catch (e) {
+      // 사용자가 창을 닫은 것은 오류가 아니다 — 아무 말 없이 돌아간다
+      const code = (e as { code?: string }).code;
+      return code === 'CANCELED' ? null : 'Apple 로그인을 완료하지 못했습니다. 다시 시도해 주세요';
+    }
+
+    const res = await fetch('/api/auth/apple/native', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...result, ...(next ? { next } : {}) }),
+    });
+    const data = (await res.json().catch(() => null)) as { next?: string; error?: string } | null;
+    if (!res.ok) return data?.error ?? 'Apple 로그인에 실패했습니다';
+    // 세션 쿠키는 서버가 심었다. 서버 컴포넌트가 다시 그려지도록 전체 이동한다.
+    window.location.assign(data?.next ?? '/');
+    return null;
+  } catch {
+    return '네트워크 오류입니다. 잠시 후 다시 시도해 주세요';
+  }
+}
+
 export function AppleSignIn({ next }: { next?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,44 +88,8 @@ export function AppleSignIn({ next }: { next?: string }) {
     if (busy) return;
     setBusy(true);
     setError(null);
-    try {
-      const nonceRes = await fetch('/api/auth/apple/nonce', { method: 'POST' });
-      if (!nonceRes.ok) throw new Error('nonce');
-      const { nonce } = (await nonceRes.json()) as { nonce: string };
-
-      const pending = signInNative(nonce);
-      if (!pending) {
-        setError('이 버전의 앱에서는 Apple 로그인을 쓸 수 없습니다. 앱을 최신 버전으로 업데이트해 주세요');
-        return;
-      }
-
-      let result: AppleResult;
-      try {
-        result = await pending;
-      } catch (e) {
-        // 사용자가 창을 닫은 것은 오류가 아니다 — 아무 말 없이 돌아간다
-        const code = (e as { code?: string }).code;
-        if (code !== 'CANCELED') setError('Apple 로그인을 완료하지 못했습니다. 다시 시도해 주세요');
-        return;
-      }
-
-      const res = await fetch('/api/auth/apple/native', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...result, ...(next ? { next } : {}) }),
-      });
-      const data = (await res.json().catch(() => null)) as { next?: string; error?: string } | null;
-      if (!res.ok) {
-        setError(data?.error ?? 'Apple 로그인에 실패했습니다');
-        return;
-      }
-      // 세션 쿠키는 서버가 심었다. 서버 컴포넌트가 다시 그려지도록 전체 이동한다.
-      window.location.assign(data?.next ?? '/');
-    } catch {
-      setError('네트워크 오류입니다. 잠시 후 다시 시도해 주세요');
-    } finally {
-      setBusy(false);
-    }
+    setError(await runAppleSignIn(next));
+    setBusy(false);
   }
 
   return (

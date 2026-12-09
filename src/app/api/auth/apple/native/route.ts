@@ -7,7 +7,9 @@ import {
   exchangeAppleCode,
   verifyIdentityToken,
 } from '@/server/apple';
+import { getCurrentUser } from '@/server/auth';
 import { safeReturnTo } from '@/server/kakao-login';
+import { linkAppleToUser } from '@/server/repo/link-apple';
 import { upsertUserByApple } from '@/server/repo/members';
 import { setSessionCookie, takeAppleNonce } from '@/server/session';
 
@@ -27,7 +29,9 @@ const bodySchema = z.object({
  * 앱 웹뷰가 **같은 출처로 fetch** 하므로 쿠키는 웹뷰 저장소에 바로 들어간다
  * (카카오처럼 시스템 창과 웹뷰 사이를 잇는 핸드오프가 필요 없다).
  *
- * **이미 로그인한 상태의 "연결" 은 하지 않는다.** 애플 버튼은 로그인 화면에만 있다.
+ * **이미 로그인한 상태면 새 계정을 만들지 않고 연결한다** — 카카오와 같은 규칙
+ * (`kakao-login.ts` 의 `finishKakaoLogin`). 설정의 로그인 수단에서 "연결" 을 누른 경우다.
+ * 연결 결과는 `/settings?apple=linked|already|taken` 으로 돌려준다.
  */
 export const POST = handler(async (req: Request) => {
   const body = await parseBody(req, bodySchema);
@@ -49,6 +53,15 @@ export const POST = handler(async (req: Request) => {
   const refreshToken = body.authorizationCode
     ? await exchangeAppleCode(body.authorizationCode)
     : null;
+
+  const current = await getCurrentUser();
+  if (current) {
+    const result = await linkAppleToUser(current.id, sub, refreshToken);
+    return Response.json(
+      { ok: true, linked: result.kind, next: `/settings?apple=${result.kind}` },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
 
   const user = await upsertUserByApple({
     appleSub: sub,
