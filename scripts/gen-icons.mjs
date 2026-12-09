@@ -67,4 +67,17 @@ const iosPng = await sharp(Buffer.from(iosSvg), { density: 300 })
 writeFileSync(iosIcon, iosPng);
 console.log(`AppIcon (iOS)  1024×1024  ${(iosPng.length / 1024).toFixed(1)}KB`);
 
+// iOS 실행 화면(LaunchScreen.storyboard 의 `Splash`). 전에는 **Capacitor 기본 로고**가 그대로
+// 들어 있어서, 앱을 켤 때마다 남의 로고가 먼저 떴다. 정사각 2732 한 장을 세 배율에 같이 쓴다.
+// 스토리보드가 `scaleAspectFill` 이라 세로 화면에서는 **가운데 세로 띠만** 보인다 —
+// 그래서 그림을 가운데에 작게(한 변의 약 16%) 두고 나머지는 브랜드 색으로 채운다.
+const splashSvg = art(BRAND, WHITE, GOLD, 215);
+const splashPng = await sharp(Buffer.from(splashSvg), { density: 300 })
+  .resize(2732, 2732).flatten({ background: BRAND }).png().toBuffer();
+const splashDir = join(root, 'ios', 'App', 'App', 'Assets.xcassets', 'Splash.imageset');
+for (const f of ['splash-2732x2732.png', 'splash-2732x2732-1.png', 'splash-2732x2732-2.png']) {
+  writeFileSync(join(splashDir, f), splashPng);
+}
+console.log(`Splash (iOS)  2732×2732  ${(splashPng.length / 1024).toFixed(1)}KB ×3`);
+
 console.log('\npublic/ · ios/ 에 생성 완료');
