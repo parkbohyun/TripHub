@@ -1433,37 +1433,62 @@ try {
     await api(A, 'PATCH', memberUrl(dApplyId, b.id), { status: 'paid' });
     await api(C, 'PATCH', memberUrl(dApplyId, c.id), { status: 'sent' });
 
-    const notOwner = await api(B, 'POST', applyUrl(dApplyId), { toUserId: owner.id });
+    const notOwner = await api(B, 'POST', applyUrl(dApplyId), {});
     check('비총무의 정산 반영은 403', notOwner.status === 403, notOwner.body.error);
 
     const netBefore = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
-    const netOfA = (r) => r.body.members.find((m) => m.userId === owner.id)?.net ?? 0;
+    const netIn = (r, id) => r.body.members.find((m) => m.userId === id)?.net ?? 0;
+    /** 모임통장으로 걷은 회비라서 받는 쪽은 **통장 자신**이다 (0019) */
+    const potLedgerId = netBefore.body.potUserId;
+    check('정산 요약이 통장의 장부상 계정을 알려준다',
+      typeof potLedgerId === 'string', String(potLedgerId));
 
-    const applied = await api(A, 'POST', applyUrl(dApplyId), { toUserId: owner.id });
+    /**
+     * **받는 사람을 보내지 않는다** (0019). 모임통장으로 걷은 회비는 받는 쪽이
+     * 통장 자신이라 서버가 정한다 — 전에는 사람을 골라야 했고, 그 선택이 공금을
+     * 한 사람의 개인 잔액에 넣던 입구였다.
+     */
+    const applied = await api(A, 'POST', applyUrl(dApplyId), {});
     check('★ 정산 반영 200 · 확인된 납부 1건만 들어간다 ("보냈어요" 는 제외)',
       applied.status === 200 && applied.body.added === 1 && applied.body.amount === 20_000,
       JSON.stringify(applied.body));
+    check('★ 받는 쪽은 통장이다 (사람을 고르지 않는다)',
+      applied.body.toUser === potLedgerId,
+      `toUser=${applied.body.toUser} ledger=${potLedgerId}`);
 
     /**
      * **같은 버튼을 두 번 눌러도 두 번 반영되지 않는다.** 서버 코드가 아니라 DB 의
      * 부분 유니크 인덱스가 막는다 (`0017`). 코드로 막으면 동시 요청 두 개가
      * 조회를 둘 다 통과한다.
      */
-    const again = await api(A, 'POST', applyUrl(dApplyId), { toUserId: owner.id });
+    const again = await api(A, 'POST', applyUrl(dApplyId), {});
     check('★ 두 번 눌러도 중복 반영되지 않는다 (added=0)',
       again.status === 200 && again.body.added === 0 && again.body.skipped === 1,
       JSON.stringify(again.body));
 
     const netAfter = await api(A, 'GET', `/api/trips/${tripId}/settlement`);
-    check('반영하면 정산 잔액이 실제로 움직인다 (총무가 받을 돈이 20,000 줄어든다)',
-      netOfA(netBefore) - netOfA(netAfter) === 20_000,
-      `before=${netOfA(netBefore)} after=${netOfA(netAfter)}`);
+    /**
+     * **움직이는 것은 통장의 잔액이다** (0019).
+     *
+     * `0018` 까지는 이 자리에서 "총무가 받을 돈이 20,000 줄어든다" 를 봤다 — 걷은 돈이
+     * 총무 앞으로 적혔기 때문이고, 그게 담당자 잔액에 공금이 섞이던 바로 그 경로다.
+     * 이제 통장이 받으므로 **총무의 개인 잔액은 움직이지 않는다.**
+     */
+    check('★ 반영하면 통장이 받은 돈으로 20,000 이 잡힌다',
+      netIn(netBefore, potLedgerId) - netIn(netAfter, potLedgerId) === 20_000,
+      `pot before=${netIn(netBefore, potLedgerId)} after=${netIn(netAfter, potLedgerId)}`);
+    check('★ 총무의 개인 잔액은 움직이지 않는다 (공금이 섞이지 않는다)',
+      netIn(netBefore, owner.id) === netIn(netAfter, owner.id),
+      `owner before=${netIn(netBefore, owner.id)} after=${netIn(netAfter, owner.id)}`);
+    check('  └ 낸 사람(b)의 받을 돈이 20,000 늘어난다',
+      netIn(netAfter, b.id) - netIn(netBefore, b.id) === 20_000,
+      `b before=${netIn(netBefore, b.id)} after=${netIn(netAfter, b.id)}`);
     check('  └ 반영 뒤에도 순잔액 총합은 여전히 0',
       netAfter.body.members.reduce((s, m) => s + m.net, 0) === 0);
 
     // 뒤늦게 c 의 입금을 확인하면, 같은 버튼이 **그 사람만** 추가로 반영한다
     await api(A, 'PATCH', memberUrl(dApplyId, c.id), { status: 'paid' });
-    const third = await api(A, 'POST', applyUrl(dApplyId), { toUserId: owner.id });
+    const third = await api(A, 'POST', applyUrl(dApplyId), {});
     check('나중에 확인된 사람만 추가로 반영된다 (added=1)',
       third.status === 200 && third.body.added === 1 && third.body.skipped === 1,
       JSON.stringify(third.body));
@@ -1790,17 +1815,43 @@ try {
       findDues(afterPotEdit.body, d1Id)?.account.accountNo === '3333027654321',
       String(findDues(afterPotEdit.body, d1Id)?.account.accountNo));
 
-    const potDeleted = await api(A, 'DELETE', potUrl);
-    check('모임통장 삭제 200', potDeleted.status === 200 && potDeleted.body.pot === null,
-      potDeleted.body.error);
+    /**
+     * **거래 기록이 있는 통장은 지울 수 없다** (0019).
+     *
+     * `0018` 까지는 지워도 안전했다 — 통장은 표시용이고 돈은 담당자 앞으로 적혀
+     * 있었다. 이제 통장 계정이 **잔액을 가진다.** 등록을 지우면 그 계정이 어느
+     * 통장인지 알 수 없어지고, 정산 화면에 이름도 뜻도 없는 잔액 한 줄이 남는다.
+     * 이 여행에는 위에서 회비를 반영한 `contributions` 가 있으므로 거부돼야 한다.
+     */
+    const potDeleteBlocked = await api(A, 'DELETE', potUrl);
+    check('★ 거래 기록이 있는 모임통장은 지울 수 없다 409',
+      potDeleteBlocked.status === 409, `${potDeleteBlocked.status} ${potDeleteBlocked.body.error}`);
+    check('  └ 왜 못 지우는지와 대안(고치기)을 함께 말한다',
+      /거래 기록/.test(potDeleteBlocked.body.error ?? '') &&
+        /고칠 수 있습니다/.test(potDeleteBlocked.body.error ?? ''),
+      potDeleteBlocked.body.error);
+
+    /**
+     * 쓰지 않은 통장은 그대로 지워진다 — 제약이 "등록을 되돌릴 수 없다" 로 번지면
+     * 잘못 등록한 사람이 갇힌다. 거래가 없는 다른 여행에서 확인한다.
+     */
+    if (drinkTripId) {
+      const sidePotUrl = `/api/trips/${drinkTripId}/pot`;
+      await api(A, 'PUT', sidePotUrl, {
+        label: '임시 통장', bankName: '토스뱅크', accountNo: '1000123456',
+        holderName: '스모크임시',
+      });
+      const sideDeleted = await api(A, 'DELETE', sidePotUrl);
+      check('거래 없는 모임통장은 지울 수 있다 200',
+        sideDeleted.status === 200 && sideDeleted.body.pot === null, sideDeleted.body.error);
+      const [sideLeft] = await sql`
+        SELECT count(*)::int n FROM trip_pots WHERE trip_id = ${drinkTripId}`;
+      check('  └ 등록도 장부상 계정도 함께 정리된다', sideLeft.n === 0, `${sideLeft.n}건`);
+    }
+
     const afterPotDelete = await api(A, 'GET', duesUrl);
-    check('  └ 지워도 이미 만든 회비는 영향받지 않는다',
+    check('  └ 통장을 손대도 이미 만든 회비의 수령 계좌는 그대로 (스냅샷)',
       findDues(afterPotDelete.body, d1Id)?.account.accountNo === '3333027654321');
-    // 다시 등록해 둔다 — 정리 검사가 `trip_pots` 의 CASCADE 를 실제로 확인하게 한다
-    await api(A, 'PUT', potUrl, {
-      label: '산악회 통장', bankName: '카카오뱅크', accountNo: '3333-02-1111111',
-      holderName: '스모크산악회',
-    });
 
     /* ── 화면 렌더 ── */
     const settlePage = await page(A, `/t/${tripId}/settle`);

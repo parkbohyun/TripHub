@@ -834,9 +834,7 @@ await scenario(async (tx, ids) => {
   else bad('회비 삭제 시 배정도 삭제 (CASCADE)', `남은 배정 ${left.n}개`);
 });
 await scenario(async (tx, ids) => {
-  await tx`
-    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
-    VALUES (${ids.tripId}, '카카오뱅크', '3333011234567', '산악회', ${ids.a})`;
+  await insertPot(tx, ids.tripId, ids.a);
   const [d] = await insertDues(tx, ids.tripId, ids.a);
   await tx`INSERT INTO dues_members (dues_id, user_id, amount) VALUES (${d.id}, ${ids.a}, 30000)`;
   // 여행을 지우면 모임통장·회비·배정이 전부 사라진다
