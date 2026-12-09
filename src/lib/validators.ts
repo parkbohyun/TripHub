@@ -135,7 +135,13 @@ const expenseBase = z.object({
   fxRate: z.number().positive().optional(),
   category: z.enum(['food', 'drink', 'stay', 'move', 'ticket', 'shop', 'etc']).optional(),
   occurredAt: z.string().datetime().optional(),
-  payerUserId: z.string().uuid(),
+  /**
+   * 결제자 한 명. **`paidFromPot` 이면 생략할 수 있다** (0019) — 결제자는 통장의
+   * 장부상 계정이고 서버가 정한다. 필수로 두었을 때는 화면이 뜻 없는 자리채우기로
+   * 자기 id 를 보냈고, 그게 무시된다는 사실이 주석에만 있었다.
+   * (사람 결제인데 비어 있으면 서버가 거부한다 — `createExpense`)
+   */
+  payerUserId: z.string().uuid().optional(),
   /**
    * 여러 사람이 나눠 결제한 경우. **기준 통화** 금액이다(입력 통화가 아니다).
    * 합계가 총액과 같은지는 정산 엔진(`resolvePayers`)과 DB 트리거가 각각 한 번 더 본다 —
@@ -162,11 +168,11 @@ const expenseBase = z.object({
     .min(1, '분담할 사람을 한 명 이상 선택해 주세요'),
   memo: z.string().max(2000).nullable().optional(),
   /**
-   * 모임통장에서 나간 지출인가 (0018).
+   * 모임통장에서 나간 지출인가 (0018 · 0019 에서 뜻이 바뀌었다).
    *
-   * `true` 면 서버가 결제자를 **통장 담당자로 덮어쓴다** — 위의 `payerUserId`·`payers`
-   * 는 무시된다. 통장은 사람이 아니라서 결제자 자리에 넣을 수 없고, 넣으면
-   * `sum(순잔액) == 0` 이 깨진다 (`repo/expenses.ts` 의 `potPayer` 주석).
+   * `true` 면 서버가 결제자를 **통장의 장부상 계정으로 덮어쓴다** — 위의
+   * `payerUserId`·`payers` 는 무시된다. `0018` 에서는 통장 담당자(사람)로 덮어썼고,
+   * 그래서 그 사람의 개인 잔액에 공금이 섞였다 (`repo/expenses.ts` 의 `potPayer` 주석).
    */
   paidFromPot: z.boolean().optional(),
   /** 오프라인 큐 멱등키 — 같은 키로 두 번 오면 서버가 중복 저장을 막는다 */
@@ -318,10 +324,18 @@ export const tripPotSchema = z.object({
   accountNo,
   holderName,
   /**
-   * 장부상 담당자 (0018) — 예금주 이름과 다른 것이다. 통장 돈의 입출금을 장부에서
-   * 대표하는 **멤버**이고, 멤버인지는 서버가 검사한다. 안 보내면 등록하는 사람.
+   * **통장의 주인** (0019) — 예금주 이름(`holderName`)과 다른 것이다.
+   *
+   * 실제 계좌에서 송금을 실행하고 통장 알림을 받는 **멤버**이고, 참여 중인 사람인지는
+   * 서버가 검사한다. 안 보내면 등록하는 사람(총무)이 주인이 된다 — 그래서
+   * `nullable` 을 **빼 두었다**: `null` 은 "주인 없음" 으로 읽히는데 그 상태는
+   * 존재할 수 없다 (`trip_pots.owner_user_id` 는 NOT NULL).
+   *
+   * **장부상 계정(`ledgerUserId`)은 받지 않는다.** 서버가 처음 등록할 때 만들고,
+   * 그 뒤로는 바뀌지 않는다 — 클라이언트가 보낼 수 있게 두면 주인을 바꾸면서
+   * 장부를 갈아끼울 수 있고, 그러면 과거 거래가 떠돌게 된다.
    */
-  holderUserId: z.string().uuid().nullable().optional(),
+  ownerUserId: z.string().uuid().optional(),
 });
 
 /** `YYYY-MM-DD` (KST 날짜). 시각은 의미가 없어 받지 않는다. */
@@ -380,14 +394,15 @@ export const duesPaymentSchema = z.object({
 });
 
 /**
- * 회비를 지출 정산에 반영 (0017).
+ * 회비를 지출 정산에 반영 (0017 · 0019).
  *
- * `toUserId` 를 **화면이 보낸다.** 수령 계좌가 모임통장이면 받는 쪽이 사람이 아니고,
- * 그 돈을 실제로 들고 있는 사람은 앱이 알 수 없다 (`applyDuesToSettlement` 주석).
- * 여행 멤버인지는 서버가 검사한다 — 스키마는 모양만 본다.
+ * `toUserId` 는 **선택**이다. 모임통장으로 걷은 회비는 받는 쪽이 통장 자신이므로
+ * 서버가 정하고 이 값을 무시한다 (0019) — 전에는 사람을 고르게 했고, 고른 사람의
+ * 개인 잔액에 공금이 들어갔다. 멤버 개인 계좌·전용 계좌로 걷었으면 여전히
+ * 필요하다(그 돈은 실제로 그 사람 통장에 있다). 멤버인지는 서버가 검사한다.
  */
 export const applyDuesSchema = z.object({
-  toUserId: z.string().uuid(),
+  toUserId: z.string().uuid().nullable().optional(),
 });
 
 /* ── 준비물 (Phase 5) ── */

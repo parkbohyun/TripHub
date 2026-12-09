@@ -71,9 +71,11 @@ export async function runOnce(): Promise<{ scanned: number; notified: number }> 
     const minutes = Number(row.minutes_until);
 
     // 이 여행 멤버 중 "지금이 자기 리드 타임"인 사람만 고른다
+    /* 모임통장은 사람이 아니다 — 알림 대상에서 뺀다 (0019) */
     const members = await db.execute<{ user_id: string }>(raw`
-      SELECT user_id FROM trip_members
-       WHERE trip_id = ${row.trip_id} AND left_at IS NULL
+      SELECT m.user_id FROM trip_members m
+        JOIN users u ON u.id = m.user_id
+       WHERE m.trip_id = ${row.trip_id} AND m.left_at IS NULL AND u.kind = 'person'
     `);
 
     const targets: string[] = [];

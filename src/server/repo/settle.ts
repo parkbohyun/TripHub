@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull, sql as raw } from 'drizzle-orm';
 import { db } from '@/db';
-import { contributions, settlements, tripMembers } from '@/db/schema';
+import { contributions, settlements, tripMembers, tripPots } from '@/db/schema';
 import { badRequest, conflict, forbidden, notFound } from '@/lib/errors';
 import { summarize, type SettlementSummary } from '@/lib/settlement';
 import type { TripContext } from '../auth';
@@ -9,6 +9,30 @@ import { pushFireAndForget } from '../push';
 import { audit } from './audit';
 import { displayNames, settlementInputs } from './trips';
 import { assertUndoable } from './undo';
+
+/**
+ * 모임통장을 **대신 조작할 수 있는가** (0019).
+ *
+ * 통장은 로그인할 수 없으므로 "보냈어요"·"받았어요" 를 누를 수 없다. 그 일은
+ * **주인(`ownerUserId`)** 이 한다 — 실제 계좌에 접근하는 사람이기 때문이다.
+ * 총무도 허용한다: 주인이 앱을 안 보는 모임에서 정산이 영원히 멈추는 것보다,
+ * 총무가 대신 표시하고 감사 로그에 누가 눌렀는지 남는 편이 낫다.
+ */
+async function potActor(
+  ctx: TripContext,
+): Promise<{ ledgerUserId: string; canAct: boolean } | null> {
+  const [pot] = await db
+    .select({ ledgerUserId: tripPots.ledgerUserId, ownerUserId: tripPots.ownerUserId })
+    .from(tripPots)
+    .where(eq(tripPots.tripId, ctx.tripId))
+    .limit(1);
+
+  if (!pot) return null;
+  return {
+    ledgerUserId: pot.ledgerUserId,
+    canAct: pot.ownerUserId === ctx.userId || ctx.role === 'owner',
+  };
+}
 
 export interface SettlementView extends SettlementSummary {
   /** owner 가 [정산 확정] 을 눌러 스냅샷한 송금 목록 */
@@ -122,8 +146,24 @@ export async function addContribution(
     throw badRequest('금액은 0보다 큰 정수여야 합니다');
   }
 
+  /**
+   * **모임통장이 한쪽이면 주인(또는 총무)만 적을 수 있다** (0019).
+   *
+   * 통장은 로그인하지 않으므로 "당사자" 가 누를 수 없다. 그 돈을 실제로 움직이는
+   * 사람이 주인이고, 그 사람이 적는 것이 근거 있는 기록이다. 이 경로가 필요한
+   * 이유: 여행 중에 통장에서 누군가에게 미리 돌려주는 일이 실제로 있다 — 그걸
+   * 적을 자리가 없으면 정산 확정 때 금액이 겹친다.
+   */
+  const pot = await potActor(ctx);
+  const potIsParty =
+    pot !== null && (pot.ledgerUserId === input.fromUser || pot.ledgerUserId === input.toUser);
+
+  if (potIsParty && !pot!.canAct) {
+    throw forbidden('모임통장이 주고받은 돈은 통장 주인이나 총무만 적을 수 있습니다');
+  }
+
   const involved = ctx.userId === input.fromUser || ctx.userId === input.toUser;
-  if (!involved && ctx.role !== 'owner') {
+  if (!involved && !potIsParty && ctx.role !== 'owner') {
     throw forbidden('내가 주고받은 돈이거나 총무일 때만 적을 수 있습니다');
   }
 
@@ -159,9 +199,15 @@ export async function addContribution(
   /**
    * 받은 사람에게 알린다 — 내 잔액이 바뀌는 사건이다.
    * 내가 적은 것이면 나에게 보내지 않는다(`pushFireAndForget` 대상에서 제외).
+   *
+   * **통장은 대상이 아니다** (0019) — 구독이 없어 조용히 실패하겠지만, 사람이 아닌
+   * 계정에 알림을 보내려 하는 코드는 읽는 사람을 헷갈리게 한다. 통장 쪽 소식이
+   * 필요한 사람은 주인이고, 그 사람은 보통 이 기록을 적는 당사자다.
    */
   pushFireAndForget(
-    [input.fromUser, input.toUser].filter((u) => u !== ctx.userId),
+    [input.fromUser, input.toUser].filter(
+      (u) => u !== ctx.userId && u !== pot?.ledgerUserId,
+    ),
     {
       title: '보낸 돈이 기록됐어요',
       body: `${names.get(input.fromUser) ?? '상대'} → ${names.get(input.toUser) ?? '상대'} ${money}`,
@@ -197,8 +243,16 @@ export async function deleteContribution(ctx: TripContext, id: string): Promise<
 
   if (!row || row.deletedAt) throw notFound('보낸 돈 기록을 찾을 수 없습니다');
 
+  /** 통장이 한쪽이면 주인(또는 총무)만 — `addContribution` 과 같은 규칙 (0019) */
+  const pot = await potActor(ctx);
+  const potIsParty =
+    pot !== null && (pot.ledgerUserId === row.fromUser || pot.ledgerUserId === row.toUser);
+  if (potIsParty && !pot!.canAct) {
+    throw forbidden('모임통장이 주고받은 돈은 통장 주인이나 총무만 지울 수 있습니다');
+  }
+
   const involved = ctx.userId === row.fromUser || ctx.userId === row.toUser;
-  if (!involved && ctx.role !== 'owner') {
+  if (!involved && !potIsParty && ctx.role !== 'owner') {
     throw forbidden('내가 주고받은 돈이거나 총무일 때만 지울 수 있습니다');
   }
 
@@ -224,8 +278,16 @@ export async function restoreContribution(ctx: TripContext, id: string): Promise
 
   if (!row) throw notFound('보낸 돈 기록을 찾을 수 없습니다');
 
+  /** 통장이 한쪽이면 주인(또는 총무)만 — `addContribution` 과 같은 규칙 (0019) */
+  const pot = await potActor(ctx);
+  const potIsParty =
+    pot !== null && (pot.ledgerUserId === row.fromUser || pot.ledgerUserId === row.toUser);
+  if (potIsParty && !pot!.canAct) {
+    throw forbidden('모임통장이 주고받은 돈은 통장 주인이나 총무만 되돌릴 수 있습니다');
+  }
+
   const involved = ctx.userId === row.fromUser || ctx.userId === row.toUser;
-  if (!involved && ctx.role !== 'owner') {
+  if (!involved && !potIsParty && ctx.role !== 'owner') {
     throw forbidden('내가 주고받은 돈이거나 총무일 때만 되돌릴 수 있습니다');
   }
   assertUndoable(row.deletedAt, '삭제된 보낸 돈 기록');
@@ -242,7 +304,13 @@ export async function restoreContribution(ctx: TripContext, id: string): Promise
   });
 }
 
-/** 두 사람이 이 여행의 멤버인지 — 나간 멤버도 허용한다(과거 송금이 남아 있다) */
+/**
+ * 두 쪽이 이 여행의 멤버인지 — 나간 멤버도 허용한다(과거 송금이 남아 있다).
+ *
+ * **모임통장도 통과한다** (0019). 통장은 `trip_members` 에 행이 있고, 오간 돈의
+ * 한쪽이 될 수 있다 (회비 반영·여행 중 선환급). 누가 적을 수 있는지는
+ * 위에서 이미 걸렀다 (`potActor`).
+ */
 async function assertTripMembers(tripId: string, userIds: string[]): Promise<void> {
   const rows = await db
     .select({ userId: tripMembers.userId })
@@ -277,6 +345,15 @@ export async function finalizeSettlement(
   if (payeeUserId && !inputs.members.includes(payeeUserId)) {
     throw badRequest('정산을 모아줄 사람이 이 여행의 멤버가 아닙니다');
   }
+  /**
+   * **통장에게 모아줄 수는 없다** (0019). `transfersVia` 는 "전원이 이 사람에게
+   * 보내고 이 사람이 다시 보낸다" 인데, 통장은 받은 돈을 다시 보내는 주체가 아니라
+   * 이미 그 돈을 들고 있는 자리다. 지정하면 통장이 자기 돈을 자기에게 보내는
+   * 경로가 생긴다.
+   */
+  if (payeeUserId && payeeUserId === inputs.potUserId) {
+    throw badRequest('모임통장은 정산을 모아주는 대상이 될 수 없습니다');
+  }
   const summary = summarize({ ...inputs, ...(payeeUserId ? { payeeUserId } : {}) });
 
   if (summary.transfers.length === 0) {
@@ -309,14 +386,32 @@ export async function finalizeSettlement(
     diff: { transfers: summary.transfers.length, total: summary.total },
   });
 
-  // 보낼 돈이 있는 사람에게만 알린다. 받을 사람은 상대가 "보냈어요" 할 때 알림을 받는다.
+  /**
+   * 보낼 돈이 있는 사람에게만 알린다. 받을 사람은 상대가 "보냈어요" 할 때 알림을 받는다.
+   *
+   * **통장이 보내는 줄은 주인에게 보낸다** (0019). 통장은 알림을 받을 수 없고,
+   * 그 송금을 실제로 실행하는 사람이 주인이다 — 그 사람이 모르면 환급이 멈춘다.
+   */
   const names = await displayNames(ctx.tripId);
   const currency = inputs.baseCurrency;
+  const pot = await potActor(ctx);
+  const [potOwner] = pot
+    ? await db
+        .select({ ownerUserId: tripPots.ownerUserId })
+        .from(tripPots)
+        .where(eq(tripPots.tripId, ctx.tripId))
+        .limit(1)
+    : [];
+
   for (const t of summary.transfers) {
-    if (t.from === ctx.userId) continue; // 확정을 누른 본인에게는 보내지 않는다
-    pushFireAndForget([t.from], {
+    const isPot = pot !== null && t.from === pot.ledgerUserId;
+    const notifyTo = isPot ? potOwner?.ownerUserId : t.from;
+    if (!notifyTo || notifyTo === ctx.userId) continue; // 확정을 누른 본인에게는 보내지 않는다
+    pushFireAndForget([notifyTo], {
       title: '정산이 확정됐어요',
-      body: `${names.get(t.to) ?? '상대'}님에게 ${formatAmount(t.amount, currency)}원 보내기`,
+      body: isPot
+        ? `${names.get(t.from) ?? '모임통장'}에서 ${names.get(t.to) ?? '상대'}님에게 ${formatAmount(t.amount, currency)}원 보내기`
+        : `${names.get(t.to) ?? '상대'}님에게 ${formatAmount(t.amount, currency)}원 보내기`,
       url: `/t/${ctx.tripId}/settle`,
       tag: `settle-${ctx.tripId}`,
     });
@@ -365,8 +460,15 @@ export async function cancelSettlement(ctx: TripContext): Promise<void> {
  */
 export async function markSent(ctx: TripContext, id: string, memo?: string): Promise<void> {
   const row = await getOwned(ctx, id);
-  const isSender = row.fromUser === ctx.userId;
-  const isReceiver = row.toUser === ctx.userId;
+  /**
+   * **통장 쪽은 주인이 대신 누른다** (0019). 통장은 로그인할 수 없으므로 당사자
+   * 판정에 걸리지 않는다 — 그러면 "모임통장 → 나" 환급이 영원히 보내기 대기로
+   * 남는다. 실제로 그 이체를 하는 사람이 주인이고, 그 사람이 당사자다.
+   */
+  const pot = await potActor(ctx);
+  const potSide = pot !== null && pot.canAct;
+  const isSender = row.fromUser === ctx.userId || (potSide && row.fromUser === pot!.ledgerUserId);
+  const isReceiver = row.toUser === ctx.userId || (potSide && row.toUser === pot!.ledgerUserId);
   if (!isSender && !isReceiver) {
     throw forbidden('이 송금의 당사자만 표시할 수 있습니다');
   }
@@ -397,15 +499,18 @@ export async function markSent(ctx: TripContext, id: string, memo?: string): Pro
    *  - 보낸 사람이 표시 → 받는 사람에게 "확인해 주세요" (이 알림이 없으면 며칠씩 멈춘다)
    *  - 받는 사람이 표시 → 보낸 사람에게 "상대가 확인 중" (내 표시를 잊고 또 보내는 일을 막는다)
    */
+  /** 통장 쪽으로 가야 하는 알림은 **주인에게** 보낸다 (0019) */
+  const reroute = await potNotifyTarget(ctx);
+
   if (isSender) {
-    pushFireAndForget([row.toUser], {
+    pushFireAndForget(reroute(row.toUser), {
       title: '입금 확인이 필요해요',
       body: `${names.get(row.fromUser) ?? '상대'}님이 ${money}을 보냈다고 표시했습니다`,
       url: `/t/${ctx.tripId}/settle`,
       tag: `settle-${ctx.tripId}`,
     });
   } else {
-    pushFireAndForget([row.fromUser], {
+    pushFireAndForget(reroute(row.fromUser), {
       title: '보냄으로 표시됐어요',
       body: `${names.get(row.toUser) ?? '상대'}님이 ${money} 보낸 것으로 표시했습니다`,
       url: `/t/${ctx.tripId}/settle`,
@@ -415,12 +520,37 @@ export async function markSent(ctx: TripContext, id: string, memo?: string): Pro
 }
 
 /**
+ * 알림 대상이 모임통장이면 **주인으로 바꿔 준다** (0019).
+ *
+ * 통장은 구독이 없으니 그냥 보내도 조용히 사라진다 — 그게 문제다. "입금 확인이
+ * 필요해요" 가 아무에게도 가지 않으면 정산이 며칠씩 멈춘다. 행동해야 하는 사람은
+ * 통장 주인이다. 자기가 누른 일은 자기에게 보내지 않는 규칙도 함께 지킨다.
+ */
+async function potNotifyTarget(ctx: TripContext): Promise<(userId: string) => string[]> {
+  const [pot] = await db
+    .select({ ledgerUserId: tripPots.ledgerUserId, ownerUserId: tripPots.ownerUserId })
+    .from(tripPots)
+    .where(eq(tripPots.tripId, ctx.tripId))
+    .limit(1);
+
+  return (userId: string) => {
+    const target = pot && userId === pot.ledgerUserId ? pot.ownerUserId : userId;
+    return target === ctx.userId ? [] : [target];
+  };
+}
+
+/**
  * 받은 사람이 "확인". **이 시점에만** 순잔액 계산에 반영된다.
  * 보냈다는 표시만으로 잔액을 지우면 착오·분쟁이 생긴다 — 받은 쪽 확인이 진실의 기준이다.
  */
 export async function confirmReceived(ctx: TripContext, id: string): Promise<void> {
   const row = await getOwned(ctx, id);
-  if (row.toUser !== ctx.userId) throw forbidden('받는 사람만 확인할 수 있습니다');
+  /** 받는 쪽이 통장이면 주인이 확인한다 — 통장에 돈이 들어온 것을 아는 사람이다 (0019) */
+  const pot = await potActor(ctx);
+  const mine =
+    row.toUser === ctx.userId ||
+    (pot !== null && pot.canAct && row.toUser === pot.ledgerUserId);
+  if (!mine) throw forbidden('받는 사람만 확인할 수 있습니다');
   if (row.status === 'confirmed') throw conflict('이미 확인했습니다');
   if (row.status === 'canceled') throw conflict('취소된 정산입니다');
 
@@ -440,7 +570,8 @@ export async function confirmReceived(ctx: TripContext, id: string): Promise<voi
 
   const names = await displayNames(ctx.tripId);
   const { baseCurrency } = await settlementInputs(ctx);
-  pushFireAndForget([row.fromUser], {
+  const reroute = await potNotifyTarget(ctx);
+  pushFireAndForget(reroute(row.fromUser), {
     title: '입금이 확인됐어요',
     body: `${names.get(row.toUser) ?? '상대'}님이 ${formatAmount(row.amount, baseCurrency)}원 수령을 확인했습니다`,
     url: `/t/${ctx.tripId}/settle`,

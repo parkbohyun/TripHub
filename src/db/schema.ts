@@ -57,6 +57,19 @@ export const bookingKind = pgEnum('booking_kind', [
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
   /**
+   * `person` 사람 · `pot` 모임통장의 장부상 계정 (0019).
+   *
+   * **`pot` 은 사람이 아니다.** 로그인 수단이 전부 NULL 이고 DB CHECK 가 그걸
+   * 강제하므로 영원히 로그인할 수 없다. 멤버 수·1인 평균·초대·권한·알림·분담자·
+   * 회비 대상자에서 전부 빠진다 (앱은 `getTrip` 한 곳에서 걸러내고, DB 는 분담·회비
+   * 대상에 통장이 들어오면 트리거로 거부한다).
+   *
+   * 왜 별도 테이블이 아닌가: **19개 컬럼이 `users.id` 를 참조한다.** 통장을 다른
+   * 테이블에 두면 지출의 결제자·보낸 돈의 수령자가 "사람 또는 통장" 이 되고, 그게
+   * `0016`·`0018` 이 두 번 피한 수정이다 — 금액 불변식이 그 위에 서 있다.
+   */
+  kind: text('kind').notNull().default('person'),
+  /**
    * **탈퇴하면 NULL 이 된다.** 로그인은 `WHERE kakao_id = $1` 로 찾으므로 NULL 은 영원히
    * 매칭되지 않고, UNIQUE 는 NULL 을 여러 개 허용한다. 같은 카카오로 다시 로그인하면
    * 새 계정이 만들어진다 — 지운 계정이 되살아나지 않는다 (마이그레이션 `0010` 주석 참고).
@@ -265,11 +278,12 @@ export const expenses = pgTable(
       .references(() => users.id),
     splitMethod: splitMethod('split_method').notNull().default('equal'),
     /**
-     * 모임통장에서 나간 지출인가 (0018).
+     * 모임통장에서 나간 지출인가 (0018 · 뜻이 0019 에서 강해졌다).
      *
-     * **금액 계산에 쓰이지 않는다.** `payerUserId` 에는 통장 담당자가 들어가므로
-     * 이 값이 무엇이든 정산 결과는 같다 — 화면이 "결제: 모임통장" 으로 보여주기
-     * 위한 표시다. 불변식이 이 칸에 의존하지 않는 것이 중요하다 (`0018` 주석).
+     * `true` 면 `payerUserId` 는 **그 여행 통장의 장부상 계정**(`trip_pots.ledgerUserId`)
+     * 이다 — 사람이 아니다. DB 트리거(`trg_expense_payers_pot`)가 그 짝을 강제한다:
+     * 통장이 결제자인 지출은 반드시 `paid_from_pot = true` 이고 **그 여행의** 통장이어야
+     * 한다. 0018 에서는 이 칸이 표시용이었고 결제자는 사람(담당자)이었다.
      */
     paidFromPot: boolean('paid_from_pot').notNull().default(false),
     memo: text('memo'),
@@ -544,6 +558,16 @@ export const pushSubscriptions = pgTable(
  *
  * `users.bankName`/`accountNo`(개인 계좌)와 **따로 둔다** — 그건 계정에 딸린 값이고
  * 이건 여행에 딸린 값이다. 여행이 지워지면 함께 사라진다.
+ *
+ * ## 역할이 **둘**이다 (0019)
+ *
+ * | 칸 | 하는 일 | 사람인가 |
+ * |---|---|---|
+ * | `ownerUserId` | 실제 계좌에서 송금을 실행하고 알림을 받는다. **잔액에 영향 없음** | 사람 (필수) |
+ * | `ledgerUserId` | 회비가 들어오고 지출이 나가는 자리. **잔액을 가진다** | 아님 (`kind='pot'`) |
+ *
+ * 둘을 한 칸에 뭉쳐 두었던 것이 `0018` 의 오류다 — 담당자 한 사람의 잔액에
+ * "내 몫" 과 "내가 들고 있는 공금" 이 섞였다. 근거는 `0019` 마이그레이션 주석.
  */
 export const tripPots = pgTable('trip_pots', {
   tripId: uuid('trip_id')
@@ -560,14 +584,31 @@ export const tripPots = pgTable('trip_pots', {
    */
   holderName: text('holder_name').notNull(),
   /**
-   * **장부상 담당자** (0018) — `holderName`(예금주 텍스트)과 다른 것이다.
+   * **통장의 주인(관리자)** — 0018 의 `holderUserId` 를 0019 가 이름과 뜻을 함께 바꿨다.
    *
-   * 예금주는 "○○산악회" 처럼 사람이 아닐 수 있고 멤버가 아닐 수도 있다. 이 칸은
-   * 통장 돈의 입출금을 **장부에서 대표하는 멤버**를 가리킨다: 회비를 정산에 반영할
-   * 때 받는 쪽이 되고(0017), 통장에서 결제한 지출의 결제자가 된다(0018).
-   * 둘이 같은 사람이어야 반영과 지출이 서로 상쇄된다.
+   * 하는 일은 하나다: **실제 계좌에 접근해 송금을 실행하고 통장 알림을 받는다.**
+   * 장부에서 통장을 대신하지 **않는다** — 그건 `ledgerUserId` 가 한다. 그래서
+   * **이 사람의 개인 잔액에는 자기 몫만 남는다** (0018 에서는 공금이 섞였다).
+   *
+   * **필수다** (`NOT NULL`). 공동 계좌에 책임자가 없는 상태가 실제 사고의 출발점이다.
+   * 비어도 되게 두었던 `0018` 은 담당자가 곧 장부상 결제자였기 때문인데, 이제 장부는
+   * 따로 있으므로 주인이 바뀌어도 **과거 거래 기록이 그대로 유지된다.**
    */
-  holderUserId: uuid('holder_user_id').references(() => users.id, { onDelete: 'set null' }),
+  ownerUserId: uuid('owner_user_id')
+    .notNull()
+    .references(() => users.id),
+  /**
+   * **통장의 장부상 계정** (0019) — `users.kind = 'pot'` 인 행.
+   *
+   * 회비가 들어오고 지출이 나가는 자리이며 **잔액을 가진다.** 통장이 장부의 참여자가
+   * 되므로 정산 엔진은 통장을 모르고도 `sum(순잔액) == 0` 을 유지한다.
+   *
+   * **주인이 바뀌어도 이 값은 바뀌지 않는다.** 그게 "주인 변경 시 기존 거래 기록
+   * 유지" 의 전부다 — 과거 지출·회비는 이 계정 앞으로 적혀 있다.
+   */
+  ledgerUserId: uuid('ledger_user_id')
+    .notNull()
+    .references(() => users.id),
   createdBy: uuid('created_by')
     .notNull()
     .references(() => users.id),

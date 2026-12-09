@@ -1,11 +1,12 @@
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { db } from '@/db';
-import { bookings, links, tripMembers } from '@/db/schema';
+import { bookings, links } from '@/db/schema';
 import { badRequest, conflict, forbidden, notFound, requireChanges } from '@/lib/errors';
 import { canEditOwn, type TripContext } from '../auth';
 import { notifyTrip } from '../push';
 import { audit } from './audit';
 import { createExpense } from './expenses';
+import { activeMemberIds } from './trips';
 import { assertUndoable } from './undo';
 
 /**
@@ -256,10 +257,8 @@ export async function promoteBooking(
   if (!booking.amount || booking.amount <= 0) throw badRequest('예약 금액을 먼저 입력해 주세요');
   if (!booking.payerUserId) throw badRequest('결제한 사람을 먼저 지정해 주세요');
 
-  const members = await db
-    .select({ userId: tripMembers.userId })
-    .from(tripMembers)
-    .where(and(eq(tripMembers.tripId, ctx.tripId), isNull(tripMembers.leftAt)));
+  /** 통장은 분담하지 않는다 (0019) — `activeMemberIds` 가 사람만 돌려준다 */
+  const members = await activeMemberIds(ctx.tripId);
 
   const created = await createExpense(ctx, {
     title: booking.name,
@@ -269,7 +268,7 @@ export async function promoteBooking(
     occurredAt: (booking.checkIn ?? new Date()).toISOString(),
     payerUserId: booking.payerUserId,
     splitMethod: 'equal',
-    participants: members.map((m) => ({ userId: m.userId })),
+    participants: members.map((userId) => ({ userId })),
     memo: booking.confirmNo ? `예약번호 ${booking.confirmNo}` : null,
   });
 

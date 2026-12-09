@@ -1,4 +1,5 @@
 import { formatAmount } from '@/lib/money';
+import { potBalance } from '@/lib/pot';
 import type { TripContext } from './auth';
 import { listExpenses } from './repo/expenses';
 import { listItems } from './repo/itinerary';
@@ -45,7 +46,12 @@ export async function shareText(
   appOrigin: string,
 ): Promise<string> {
   const trip = await getTrip(ctx);
+  /**
+   * **모임통장도 이름이 있어야 한다** (0019). `trip.members` 는 사람만 담고 있는데
+   * 송금 경로에는 통장 줄이 나온다 — 안 넣으면 카톡에 붙는 텍스트가 `? → 박보현` 이 된다.
+   */
   const nameOf = new Map(trip.members.map((m) => [m.userId, m.displayName]));
+  if (trip.pot) nameOf.set(trip.pot.ledgerUserId, trip.pot.label);
   const cur = trip.baseCurrency;
 
   const lines: string[] = [];
@@ -90,6 +96,20 @@ export async function shareText(
       const collected = settlement.contributions.reduce((s, c) => s + c.amount, 0);
       lines.push(
         `  이미 보낸 돈 ${formatAmount(collected, cur)} 반영됨 (${settlement.contributions.length}건)`,
+      );
+    }
+
+    /**
+     * **통장에 남은 돈을 적는다** (0019). 아래 송금 목록에 `모임통장 → 각자` 줄이
+     * 나오는데, 그 돈이 어디서 나오는지 적어 두지 않으면 카톡방에서 "누가 내는
+     * 돈이지" 가 된다. 사람 수는 통장을 세지 않으므로 위의 1인 평균과도 맞는다.
+     */
+    const left = potBalance(settlement.members, settlement.potUserId);
+    if (left !== 0 && trip.pot) {
+      lines.push(
+        left > 0
+          ? `  ${trip.pot.label} 잔액 ${formatAmount(left, cur)} (아래 환급의 재원)`
+          : `  ${trip.pot.label} 부족 ${formatAmount(-left, cur)} (더 걷어야 함)`,
       );
     }
 

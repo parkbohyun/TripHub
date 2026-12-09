@@ -17,6 +17,7 @@ import {
   SettlementSummary,
 } from '@/components/ui';
 import type { PayoutAccount } from '@/lib/toss';
+import { potBalance, splitPotTransfers } from '@/lib/pot';
 import { ShareButton } from '../share-button';
 
 interface Member {
@@ -69,12 +70,15 @@ export function SettleBoard({
   isOwner,
   dues,
   pot,
+  potUserId,
+  iAmPotOwner,
   today,
   myAccountRegistered,
 }: {
   tripId: string;
   baseCurrency: string;
   roundingUnit: number;
+  /** **사람 멤버만.** 통장은 `pot`·`potUserId` 로 따로 온다 (0019) */
   members: Member[];
   summary: Summary;
   contributions: Contribution[];
@@ -88,6 +92,13 @@ export function SettleBoard({
   /* ── 회비 모으기 (0016) — 지출 정산과 **다른 장부**다 (`repo/dues.ts` 주석) ── */
   dues: DuesRow[];
   pot: PotView | null;
+  /**
+   * 통장의 장부상 계정 id (0019). `summary.balances`·`summary.transfers` 안에서
+   * 이 id 를 가진 줄이 통장이다 — 사람처럼 생긴 줄이지만 사람이 아니다.
+   */
+  potUserId: string | null;
+  /** 내가 통장 주인인가 — 통장이 보내는 송금을 대신 표시할 수 있다 */
+  iAmPotOwner: boolean;
   /** KST 오늘. 마감 안내를 서버와 같은 기준으로 그린다 */
   today: string;
   /** 내 송금받을 계좌가 등록돼 있는가 — 회비 수령 방식 안내에 쓴다 */
@@ -96,7 +107,18 @@ export function SettleBoard({
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const nameOf = useMemo(() => new Map(members.map((m) => [m.userId, m.displayName])), [members]);
+  /**
+   * 이름 찾기 — **통장도 들어간다** (0019).
+   *
+   * `members` 에는 사람만 있는데(통장을 멤버 칩·분담자·대상자 목록에 넣을 수 없다),
+   * 송금 경로와 잔액 목록에는 통장 줄이 나온다. 여기 넣지 않으면 그 줄이 `?` 가 된다.
+   * 넣는 곳을 이 한 줄로 고정하고, 통장을 사람처럼 쓰는 자리는 늘리지 않는다.
+   */
+  const nameOf = useMemo(() => {
+    const map = new Map(members.map((m) => [m.userId, m.displayName]));
+    if (potUserId && pot) map.set(potUserId, pot.label);
+    return map;
+  }, [members, potUserId, pot]);
 
   const finalized = summary.snapshot.length > 0;
   const pending = summary.snapshot.filter((s) => s.status !== 'confirmed');
@@ -104,6 +126,30 @@ export function SettleBoard({
   const active = useMemo(() => members.filter((m) => !m.left), [members]);
   /** 내 결론 카드와 잔액 목록이 **같은 값**을 쓰게 한 번만 찾는다 */
   const myBalance = summary.balances.find((b) => b.userId === myUserId);
+
+  /**
+   * 통장이 끼어 있는 송금과 사람끼리의 송금을 가른다 (`lib/pot.ts`).
+   * 서버도 같은 함수를 쓸 수 있게 순수 함수로 빼 두었다 — 두 곳이 다른 말을 하면
+   * 화면의 금액과 확정되는 금액이 어긋난다.
+   */
+  const potSplit = useMemo(
+    () => splitPotTransfers(summary.transfers, potUserId ?? undefined),
+    [summary.transfers, potUserId],
+  );
+  const potLeft = potBalance(summary.balances, potUserId ?? undefined);
+
+  /**
+   * **내가 대신 조작할 수 있는 쪽인가** (0019).
+   *
+   * 통장은 로그인하지 않으므로 "보냈어요"·"받았어요" 를 스스로 누를 수 없다.
+   * 그 일은 주인이 한다 — 실제 계좌에 접근하는 사람이기 때문이다. 서버도 같은
+   * 규칙으로 허용한다(`potActor`). 화면이 더 좁게 막으면 **버튼이 없어서 환급이
+   * 멈추고**, 더 넓게 열면 눌렀는데 거부되는 버튼이 생긴다.
+   */
+  const actsFor = (userId: string) =>
+    userId === myUserId || (iAmPotOwner && userId === potUserId);
+  /** 통장을 대신해 누르는 것이면 버튼 문구에 적는다 — 내 돈이 아니다 */
+  const onBehalfOfPot = (userId: string) => userId !== myUserId && userId === potUserId;
 
   /**
    * 정산을 모아줄 사람. `null` = 지정 안 함(송금 건수 최소 경로).
@@ -171,6 +217,31 @@ export function SettleBoard({
             note={roundingUnit > 1 ? `${roundingUnit}원 단위로 맞춤` : undefined}
           />
         </div>
+      )}
+
+      {/*
+        모임통장 현황 — **회비 섹션보다 위에 둔다** (0019).
+
+        회비는 "걷는 일" 이고 이건 "지금 통장에 얼마가 있고 누가 얼마를 돌려받는가" 다.
+        후자가 사용자가 통장을 보는 이유이고, 회비 카드들 아래에 두면 회비가 여러 건인
+        모임에서는 스크롤 끝으로 밀린다.
+
+        `summary.total === 0` 분기 밖이다 — 지출이 없어도 걷은 돈은 통장에 있다.
+      */}
+      {pot && potUserId && (
+        <PotCard
+          baseCurrency={baseCurrency}
+          label={pot.label}
+          ownerName={nameOf.get(pot.ownerUserId) ?? '?'}
+          ownerLeft={pot.ownerLeft}
+          balance={potLeft}
+          refunds={potSplit.refunds}
+          topUps={potSplit.topUps}
+          nameOf={nameOf}
+          myUserId={myUserId}
+          /** 확정 전이면 아직 **예상** 환급액이다 — 지출이 하나 더 들어오면 바뀐다 */
+          finalized={finalized}
+        />
       )}
 
       {/*
@@ -245,15 +316,21 @@ export function SettleBoard({
                       currency={baseCurrency}
                       status={s.status}
                       pay={
-                        s.status === 'pending' && s.fromUser === myUserId ? (
+                        s.status === 'pending' && actsFor(s.fromUser) ? (
                           <PayRow
                             toName={nameOf.get(s.toUser) ?? '상대'}
                             account={accounts[s.toUser]}
                             amount={s.amount}
                             currency={baseCurrency}
+                            /* 통장에서 보내는 줄이면 주인이 통장 계좌에서 실행한다 (0019) */
+                            askLabel={
+                              onBehalfOfPot(s.fromUser)
+                                ? `${nameOf.get(s.toUser) ?? '상대'}님에게 (통장에서)`
+                                : undefined
+                            }
                             onMarkSent={() => call(s.id, `/api/settlements/${s.id}/sent`)}
                           />
-                        ) : s.status === 'pending' && s.toUser === myUserId ? (
+                        ) : s.status === 'pending' && actsFor(s.toUser) ? (
                           /**
                            * 받는 사람도 "보냄" 을 표시할 수 있다 — 상대가 보냈다고 말했지만
                            * 내 통장에서 아직 확인하지 못한 상태를 기록하는 자리다.
@@ -261,8 +338,9 @@ export function SettleBoard({
                            */
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-caption leading-relaxed text-(--color-ink-soft)">
-                              {nameOf.get(s.fromUser) ?? '상대'}님이 보냈다고 했지만 아직 확인하지
-                              못했다면
+                              {nameOf.get(s.fromUser) ?? '상대'}님이 보냈다고 했지만{' '}
+                              {onBehalfOfPot(s.toUser) ? '통장에서' : '내 통장에서'} 아직
+                              확인하지 못했다면
                             </p>
                             <Button
                               size="sm"
@@ -285,20 +363,22 @@ export function SettleBoard({
                        * 보낸 것만 먼저 기록하고 싶으면 위의 `아직 확인 못 함` 을 쓴다.
                        */
                       action={
-                        s.status === 'confirmed' || s.status === 'canceled' ? undefined : s
-                            .toUser === myUserId ? (
+                        s.status === 'confirmed' || s.status === 'canceled'
+                          ? undefined
+                          : actsFor(s.toUser) ? (
                           <ActionButton
                             busy={busy === s.id}
                             onClick={() => call(s.id, `/api/settlements/${s.id}/confirm`)}
                           >
-                            받았어요
+                            {/* 통장이 받는 줄이면 주인이 통장 입금을 확인한다 (0019) */}
+                            {onBehalfOfPot(s.toUser) ? '통장에 들어왔어요' : '받았어요'}
                           </ActionButton>
-                        ) : s.status === 'pending' && s.fromUser === myUserId ? (
+                        ) : s.status === 'pending' && actsFor(s.fromUser) ? (
                           <ActionButton
                             busy={busy === s.id}
                             onClick={() => call(s.id, `/api/settlements/${s.id}/sent`)}
                           >
-                            보냈어요
+                            {onBehalfOfPot(s.fromUser) ? '통장에서 보냈어요' : '보냈어요'}
                           </ActionButton>
                         ) : undefined
                       }
@@ -318,16 +398,28 @@ export function SettleBoard({
           */}
           <section className="pb-6" aria-label={finalized ? '최신 계산' : '송금 경로'}>
             <SectionTitle>{finalized ? '최신 계산 (미확정)' : '송금 경로'}</SectionTitle>
-            {summary.transfers.length === 0 ? (
+            {potSplit.between.length === 0 ? (
               <Card>
                 <p className="flex items-center justify-center gap-1.5 py-2 text-center text-body font-semibold text-(--color-plus)">
                   <Icon name="check" size={18} strokeWidth={2.25} />
-                  정산 완료
+                  {summary.transfers.length === 0 ? '정산 완료' : '사람끼리 오갈 돈 없음'}
                 </p>
+                {summary.transfers.length > 0 && (
+                  /* 통장 환급만 남은 상태 — "정산 완료" 로 적으면 거짓이 된다 */
+                  <p className="pt-1 text-center text-caption text-(--color-ink-soft)">
+                    남은 것은 모임통장에서 각자에게 돌려줄 돈입니다 (위 통장 카드).
+                  </p>
+                )}
               </Card>
             ) : (
               <TransferGroups
-                transfers={summary.transfers}
+                /**
+                 * **통장이 보내는 환급은 여기서 뺀다** (0019) — 위의 통장 카드가
+                 * 그 목록을 "예상 환급액" 으로 이미 보여줬다. 두 곳에 같은 줄을 깔면
+                 * 한 화면에 같은 금액이 두 번 서고, 한쪽은 예상이고 한쪽은 할 일처럼
+                 * 보인다. 통장으로 더 걷을 돈(`topUps`)도 같은 이유로 통장 카드에 있다.
+                 */
+                transfers={potSplit.between}
                 nameOf={nameOf}
                 myUserId={myUserId}
                 accounts={accounts}
@@ -378,6 +470,17 @@ export function SettleBoard({
             myUserId={myUserId}
             isOwner={isOwner}
             rows={contributions}
+            /**
+             * **모임통장도 한쪽이 될 수 있다** (0019) — 여행 중에 통장에서 누군가에게
+             * 미리 돌려주는 일이 실제로 있다. 적을 자리가 없으면 정산 확정 때 금액이
+             * 겹친다. 다만 통장을 대신 적을 수 있는 사람은 주인과 총무뿐이다(서버도
+             * 같은 규칙) — 그래서 그 두 사람에게만 칩을 보여준다.
+             */
+            potParty={
+              pot && potUserId && (iAmPotOwner || isOwner)
+                ? { userId: potUserId, label: pot.label }
+                : null
+            }
           />
 
           {/*
@@ -409,6 +512,14 @@ export function SettleBoard({
               </div>
               {summary.balances.map((b) => {
                 const isMe = b.userId === myUserId;
+                /**
+                 * **통장 줄은 사람 줄과 다르게 읽혀야 한다** (0019).
+                 *
+                 * 여기 서는 줄 하나는 사람이 아니다. 아이콘과 "통장" 표시 없이 두면
+                 * 멤버가 한 명 늘어난 것처럼 보이고, 그게 `0018` 의 증상과 똑같이
+                 * 읽힌다 — 그때는 실제로 사람의 잔액이었다는 점만 달랐다.
+                 */
+                const isPot = b.userId === potUserId;
                 return (
                 /* 내 줄은 **바탕으로** 구분한다 — 이름 옆 12px "나" 하나로는 네 줄 중에서 찾기 어렵다 */
                 <div
@@ -417,10 +528,16 @@ export function SettleBoard({
                 >
                   <div className="flex items-baseline justify-between text-body">
                     <span className={isMe ? 'font-semibold' : ''}>
+                      {isPot && <Icon name="bank" size={14} className="mr-1 inline" />}
                       {nameOf.get(b.userId) ?? '?'}
                       {isMe && (
                         <span className="pl-1 text-caption font-normal text-(--color-ink-soft)">
                           나
+                        </span>
+                      )}
+                      {isPot && (
+                        <span className="pl-1 text-caption font-normal text-(--color-ink-soft)">
+                          통장 · 사람 수에 안 들어감
                         </span>
                       )}
                     </span>
@@ -459,6 +576,10 @@ export function SettleBoard({
                   <p className="pt-1 text-meta text-(--color-ink-soft)">
                     낸 돈 <Money minor={b.paid} currency={baseCurrency} /> · 부담{' '}
                     <Money minor={b.owed} currency={baseCurrency} />
+                    {/* 통장의 부담은 항상 0 이다 — 왜 0 인지 한 번 말해 둔다 (0019) */}
+                    {isPot && b.owed === 0 && (
+                      <span> (통장은 분담하지 않습니다)</span>
+                    )}
                     {b.sent > 0 && (
                       <>
                         {' · 보냄 '}
@@ -513,6 +634,189 @@ export function SettleBoard({
         </Sheet>
       )}
     </>
+  );
+}
+
+/* ────────────────────────── 모임통장 현황 ────────────────────────── */
+
+/**
+ * 모임통장 카드 (0019) — **이 화면에서 통장이 말을 하는 유일한 자리.**
+ *
+ * ## 왜 필요한가
+ *
+ * `0018` 까지 통장은 화면에 없었다. 통장 돈은 담당자 한 명의 잔액에 섞여 있었고,
+ * 사용자가 본 것은 그 사람의 −560,670 하나뿐이었다 — 통장에 얼마가 남았는지,
+ * 누가 얼마를 돌려받는지 어디에도 없었다. 그 질문이 통장을 쓰는 이유다.
+ *
+ * ## 진행 중에는 **예상 환급액**이다 (요청 항목)
+ *
+ * 확정 전의 금액은 지출이 하나 들어오면 바뀐다. 그걸 "보낼 돈" 으로 적으면 주인이
+ * 그 금액을 실제로 보내 버리고, 다음 지출에서 금액이 어긋난다. 그래서 확정 전에는
+ * **예상**이라고 쓰고 송금 버튼을 달지 않는다 — 실제 송금 경로는 정산을 확정할 때
+ * `settlements` 스냅샷으로 만들어지고, 그때부터 `확정된 송금` 섹션이 행동을 받는다.
+ *
+ * 숨기지 않고 보여주는 이유: 금액을 모르면 "지금 걷은 돈으로 충분한가" 를 판단할 수
+ * 없고, 그 판단이 여행 중에 필요하다.
+ */
+function PotCard({
+  baseCurrency,
+  label,
+  ownerName,
+  ownerLeft,
+  balance,
+  refunds,
+  topUps,
+  nameOf,
+  myUserId,
+  finalized,
+}: {
+  baseCurrency: string;
+  label: string;
+  ownerName: string;
+  ownerLeft: boolean;
+  /** 통장에 남아 있는 돈. 음수면 통장이 받을 돈이 있다 (회비를 덜 걷은 경우) */
+  balance: number;
+  refunds: { from: string; to: string; amount: number }[];
+  topUps: { from: string; to: string; amount: number }[];
+  nameOf: Map<string, string>;
+  myUserId: string;
+  finalized: boolean;
+}) {
+  const mine =
+    refunds.find((t) => t.to === myUserId)?.amount ??
+    (topUps.find((t) => t.from === myUserId)?.amount ?? 0) * -1;
+
+  return (
+    <section className="pb-6" aria-label="모임통장">
+      <SectionTitle>모임통장</SectionTitle>
+      <Card className="space-y-3">
+        <div className="flex items-baseline justify-between gap-2">
+          <p className="min-w-0 text-body">
+            <Icon name="bank" size={16} className="inline" />{' '}
+            <strong className="font-semibold">{label}</strong>
+            <span className="pl-1.5 text-caption text-(--color-ink-soft)">
+              주인 {ownerName}
+            </span>
+          </p>
+          <p className="shrink-0 text-right">
+            <span className="block text-caption text-(--color-ink-soft)">
+              {balance >= 0 ? '남은 돈' : '모자란 돈'}
+            </span>
+            <Money minor={Math.abs(balance)} currency={baseCurrency} size="list" />
+          </p>
+        </div>
+
+        {/*
+          주인이 여행을 떠났으면 **말해준다.** 거래 기록은 멀쩡하지만(통장 계정 앞으로
+          적혀 있다) 실제 송금을 실행할 사람이 없는 상태다.
+        */}
+        {ownerLeft && (
+          <p className="rounded-(--radius-control) bg-(--color-muted) px-3.5 py-2.5 text-meta leading-relaxed">
+            통장 주인이 여행에서 나갔습니다. <strong>회비 모으기 → 모임통장</strong>에서
+            주인을 다시 지정해 주세요. 거래 기록은 그대로입니다.
+          </p>
+        )}
+
+        {/*
+          **내 몫을 먼저 적는다.** 이 카드에서 사람들이 찾는 것은 "통장에서 내가 얼마를
+          받나" 다. 전원 목록은 그 아래에 접어 둔다 (개인별 잔액 섹션과 같은 처방).
+        */}
+        {mine !== 0 && (
+          <p className="text-body">
+            {mine > 0 ? (
+              <>
+                {finalized ? '내가 받을 돈' : '내 예상 환급액'}{' '}
+                <Money
+                  minor={mine}
+                  currency={baseCurrency}
+                  size="list"
+                  className="font-semibold text-(--color-plus)"
+                />
+              </>
+            ) : (
+              <>
+                통장에 더 보낼 돈{' '}
+                <Money
+                  minor={-mine}
+                  currency={baseCurrency}
+                  size="list"
+                  className="font-semibold text-(--color-minus)"
+                />
+              </>
+            )}
+          </p>
+        )}
+
+        {refunds.length > 0 && (
+          <div>
+            <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">
+              {finalized ? `환급 ${refunds.length}건` : `예상 환급액 ${refunds.length}건`}
+            </p>
+            <ul className="divide-y divide-(--color-line) rounded-(--radius-control) border border-(--color-line)">
+              {refunds.map((t) => (
+                <li key={t.to} className="flex items-center justify-between px-3.5 py-2 text-meta">
+                  <span className="min-w-0 truncate">
+                    {nameOf.get(t.to) ?? '?'}
+                    {t.to === myUserId && (
+                      <span className="pl-1 text-caption text-(--color-ink-soft)">나</span>
+                    )}
+                  </span>
+                  <Money minor={t.amount} currency={baseCurrency} className="shrink-0" />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {topUps.length > 0 && (
+          <div>
+            <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">
+              통장으로 더 걷을 돈 {topUps.length}건
+            </p>
+            <ul className="divide-y divide-(--color-line) rounded-(--radius-control) border border-(--color-line)">
+              {topUps.map((t) => (
+                <li
+                  key={t.from}
+                  className="flex items-center justify-between px-3.5 py-2 text-meta"
+                >
+                  <span className="min-w-0 truncate">
+                    {nameOf.get(t.from) ?? '?'}
+                    {t.from === myUserId && (
+                      <span className="pl-1 text-caption text-(--color-ink-soft)">나</span>
+                    )}
+                  </span>
+                  <Money minor={t.amount} currency={baseCurrency} className="shrink-0" />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/*
+          **지금 숫자가 무엇인지 적는다.** 확정 전후로 뜻이 다르다 — 같은 카드가 같은
+          모양으로 두 가지를 보여주면 주인이 예상 금액을 실제로 보내 버린다.
+        */}
+        <p className="text-caption leading-relaxed text-(--color-ink-soft)">
+          {finalized ? (
+            <>
+              정산이 확정됐습니다. 실제 송금은 아래 <strong>확정된 송금</strong>에서
+              하고, 통장 쪽 송금은 주인({ownerName})이 표시합니다.
+            </>
+          ) : (
+            <>
+              모임이 진행 중이라 <strong>예상 금액</strong>입니다 — 지출이 추가되면
+              달라집니다. <strong>정산을 확정</strong>하면 실제 송금 경로가 만들어집니다.
+            </>
+          )}
+        </p>
+
+        {/* 통장 돈은 누구의 개인 잔액에도 섞이지 않는다 — 이 설계의 요점을 한 줄로 */}
+        <p className="text-caption leading-relaxed text-(--color-ink-soft)">
+          통장 돈은 주인의 개인 잔액과 <strong>완전히 분리</strong>되어 있습니다. 주인을
+          바꿔도 지금까지의 통장 거래는 그대로입니다.
+        </p>
+      </Card>
+    </section>
   );
 }
 
@@ -701,6 +1005,7 @@ function ContributionSection({
   myUserId,
   isOwner,
   rows,
+  potParty,
 }: {
   tripId: string;
   baseCurrency: string;
@@ -709,6 +1014,8 @@ function ContributionSection({
   myUserId: string;
   isOwner: boolean;
   rows: Contribution[];
+  /** 모임통장을 보낸/받은 쪽으로 고를 수 있으면 그 통장 (0019) */
+  potParty: { userId: string; label: string } | null;
 }) {
   const router = useRouter();
   const deleteWithUndo = useUndoableDelete();
@@ -722,8 +1029,22 @@ function ContributionSection({
 
   const amount = Number(amountText.replace(/[^\d]/g, '')) || 0;
   const total = rows.reduce((s, r) => s + r.amount, 0);
-  /** 제3자의 송금은 총무만 적을 수 있다 — 서버도 같은 규칙으로 막는다 */
-  const mayRecord = isOwner || from === myUserId || to === myUserId;
+  /**
+   * 제3자의 송금은 총무만 적을 수 있다 — 서버도 같은 규칙으로 막는다.
+   * 통장이 한쪽이면 `potParty` 가 내려온 것 자체가 권한 확인이다 (0019).
+   */
+  const potIsParty = potParty !== null && (from === potParty.userId || to === potParty.userId);
+  const mayRecord = isOwner || potIsParty || from === myUserId || to === myUserId;
+
+  /** 보낸/받은 쪽으로 고를 수 있는 목록 — 사람 + (허용되면) 통장 */
+  const parties: { userId: string; label: string; isPot: boolean }[] = [
+    ...members.map((m) => ({
+      userId: m.userId,
+      label: `${m.displayName}${m.userId === myUserId ? ' (나)' : ''}`,
+      isPot: false,
+    })),
+    ...(potParty ? [{ userId: potParty.userId, label: potParty.label, isPot: true }] : []),
+  ];
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -853,40 +1174,44 @@ function ContributionSection({
             </p>
 
             <div>
-              <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">보낸 사람</p>
+              <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">보낸 쪽</p>
               <div className="flex flex-wrap gap-1.5">
-                {members.map((m) => (
+                {parties.map((party) => (
                   <Button
-                    key={m.userId}
+                    key={party.userId}
                     variant="tonal"
                     size="sm"
-                    selected={from === m.userId}
-                    onClick={() => setFrom(m.userId)}
+                    selected={from === party.userId}
+                    onClick={() => {
+                      setFrom(party.userId);
+                      // 같은 쪽을 양쪽에 고를 수는 없다 (DB CHECK 가 막는다)
+                      if (to === party.userId) setTo(null);
+                    }}
                     className="text-caption"
                   >
-                    {m.displayName}
-                    {m.userId === myUserId ? ' (나)' : ''}
+                    {party.isPot && <Icon name="bank" size={14} />}
+                    {party.label}
                   </Button>
                 ))}
               </div>
             </div>
 
             <div>
-              <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">받은 사람</p>
+              <p className="pb-1.5 text-caption font-medium text-(--color-ink-soft)">받은 쪽</p>
               <div className="flex flex-wrap gap-1.5">
-                {members
-                  .filter((m) => m.userId !== from)
-                  .map((m) => (
+                {parties
+                  .filter((party) => party.userId !== from)
+                  .map((party) => (
                     <Button
-                      key={m.userId}
+                      key={party.userId}
                       variant="tonal"
                       size="sm"
-                      selected={to === m.userId}
-                      onClick={() => setTo(m.userId)}
+                      selected={to === party.userId}
+                      onClick={() => setTo(party.userId)}
                       className="text-caption"
                     >
-                      {m.displayName}
-                      {m.userId === myUserId ? ' (나)' : ''}
+                      {party.isPot && <Icon name="bank" size={14} />}
+                      {party.label}
                     </Button>
                   ))}
               </div>

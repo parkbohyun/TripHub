@@ -666,33 +666,50 @@ const insertDues = (tx, tripId, userId, over = {}) => {
     RETURNING id`;
 };
 
+/**
+ * 통장의 **장부상 계정**을 만든다 (0019). 사람이 아니고 로그인 수단이 전부 NULL 이다.
+ * 이 여행의 멤버로도 넣는다 — 결제자·수령자 자리에 들어가려면 멤버여야 한다.
+ */
+const insertPotLedger = async (tx, tripId, label = '모임통장') => {
+  const [u] = await tx`
+    INSERT INTO users (nickname, kind) VALUES (${label}, 'pot') RETURNING id`;
+  await tx`
+    INSERT INTO trip_members (trip_id, user_id, role, display_name)
+    VALUES (${tripId}, ${u.id}, 'viewer', ${label})`;
+  return u.id;
+};
+
+/** 모임통장 한 건 (주인 + 장부상 계정까지 갖춘 정상 모양) */
+const insertPot = async (tx, tripId, owner, over = {}) => {
+  const ledger = over.ledger ?? (await insertPotLedger(tx, tripId));
+  await tx`
+    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name,
+                           owner_user_id, ledger_user_id, created_by)
+    VALUES (${tripId}, ${over.bank ?? '카카오뱅크'}, ${over.account ?? '3333011234567'},
+            ${over.holder ?? '산악회'}, ${over.owner ?? owner}, ${ledger}, ${owner})`;
+  return ledger;
+};
+
 await scenario(async (tx, ids) => {
-  await expectPass('모임통장 등록', () => tx`
-    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
-    VALUES (${ids.tripId}, '카카오뱅크', '3333011234567', '산악회', ${ids.a})`);
+  await expectPass('모임통장 등록 (주인 + 장부상 계정)', () => insertPot(tx, ids.tripId, ids.a));
 });
 await scenario(async (tx, ids) => {
   // 계좌번호는 **숫자만** 저장한다 — 읽는 쪽에서 다듬지 않기 위한 불변식
-  await expectReject('모임통장 계좌번호에 하이픈 거부', () => tx`
-    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
-    VALUES (${ids.tripId}, '카카오뱅크', '3333-01-1234567', '산악회', ${ids.a})`);
+  await expectReject('모임통장 계좌번호에 하이픈 거부', () =>
+    insertPot(tx, ids.tripId, ids.a, { account: '3333-01-1234567' }));
 });
 await scenario(async (tx, ids) => {
-  await expectReject('모임통장 예금주 빈 값 거부', () => tx`
-    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
-    VALUES (${ids.tripId}, '카카오뱅크', '3333011234567', '', ${ids.a})`);
+  await expectReject('모임통장 예금주 빈 값 거부', () =>
+    insertPot(tx, ids.tripId, ids.a, { holder: '' }));
 });
 await scenario(async (tx, ids) => {
-  await tx`
-    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
-    VALUES (${ids.tripId}, '카카오뱅크', '3333011234567', '산악회', ${ids.a})`;
+  await insertPot(tx, ids.tripId, ids.a);
   /**
    * **여행당 하나.** 두 개가 생길 수 있으면 "이 여행의 모임통장" 을 찾을 때마다
    * 선택 기준이 필요해진다 (기본키가 `trip_id` 인 이유).
    */
-  await expectReject('모임통장 두 개 거부', () => tx`
-    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name, created_by)
-    VALUES (${ids.tripId}, '토스뱅크', '1000123456', '산악회2', ${ids.a})`);
+  await expectReject('모임통장 두 개 거부', () =>
+    insertPot(tx, ids.tripId, ids.a, { bank: '토스뱅크', account: '1000123456' }));
 });
 
 await scenario(async (tx, ids) => {
@@ -904,6 +921,201 @@ await scenario(async (tx, ids) => {
   const [row] = await tx`SELECT dues_id FROM contributions WHERE id = ${c.id}`;
   if (row && row.dues_id === null) ok('회비를 지워도 반영된 돈 기록은 남는다 (SET NULL)');
   else bad('회비 삭제 시 SET NULL', `dues_id=${row ? row.dues_id : '행 없음'}`);
+});
+
+
+console.log('\n── 2-10. 모임통장의 장부상 계정 (0019)');
+
+/**
+ * **이 블록이 0019 의 안전장치 전부다.**
+ *
+ * 통장을 사람으로 치환했던 `0018` 의 증상(담당자 한 명의 잔액에 공금이 섞임)은
+ * 앱 코드가 통장을 멤버 목록에서 거르는 것으로 막는다. 그 한 곳을 지나지 않는 경로가
+ * 생기면 — 새 기능, 오프라인 큐의 옛 payload, 손으로 넣는 SQL — 통장이 사람처럼
+ * 튀어나와 **조용히 금액을 왜곡한다.** 그래서 DB 가 마지막 방어선이어야 한다.
+ */
+
+await scenario(async (tx, ids) => {
+  /**
+   * 통장 계정은 **영원히 로그인할 수 없다.** 여기가 열리면 그 계정은 모임 전체의
+   * 금전 기록이 달린 "아무도 모르는 공용 계정" 이 된다.
+   */
+  const ledger = await insertPotLedger(tx, ids.tripId);
+  await expectReject('통장 계정에 카카오 로그인 거부', () =>
+    tx`UPDATE users SET kakao_id = -9001 WHERE id = ${ledger}`);
+});
+
+await scenario(async (tx, ids) => {
+  const ledger = await insertPotLedger(tx, ids.tripId);
+  await expectReject('통장 계정에 이메일·비밀번호 거부', () =>
+    tx`UPDATE users SET email = 'pot@example.com', password_hash = 'scrypt:x'
+        WHERE id = ${ledger}`);
+});
+
+await scenario(async (tx, ids) => {
+  /**
+   * 통장 계정은 **로그인 수단이 없어도 살아 있어야 한다.** `0013` 의
+   * "활성 계정은 로그인 수단이 하나 이상" 이 통장에는 적용되지 않는다는 확인이다 —
+   * 이게 막히면 통장을 아예 만들 수 없다.
+   */
+  await expectPass('로그인 수단 없는 통장 계정 허용', () => insertPotLedger(tx, ids.tripId));
+});
+
+await scenario(async (tx, ids) => {
+  await expectReject('주인 없는 모임통장 거부 (주인 지정 필수)', async () => {
+    const ledger = await insertPotLedger(tx, ids.tripId);
+    await tx`
+      INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name,
+                             ledger_user_id, created_by)
+      VALUES (${ids.tripId}, '카카오뱅크', '3333011234567', '산악회', ${ledger}, ${ids.a})`;
+  });
+});
+
+await scenario(async (tx, ids) => {
+  await expectReject('장부상 계정 없는 모임통장 거부', () => tx`
+    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name,
+                           owner_user_id, created_by)
+    VALUES (${ids.tripId}, '카카오뱅크', '3333011234567', '산악회', ${ids.a}, ${ids.a})`);
+});
+
+await scenario(async (tx, ids) => {
+  /**
+   * 주인과 장부상 계정이 같으면 **`0018` 의 모델로 되돌아간 것**이다 — 주인의 개인
+   * 잔액에 공금이 다시 섞인다.
+   */
+  await expectReject('주인 = 장부상 계정 거부', () => tx`
+    INSERT INTO trip_pots (trip_id, bank_name, account_no, holder_name,
+                           owner_user_id, ledger_user_id, created_by)
+    VALUES (${ids.tripId}, '카카오뱅크', '3333011234567', '산악회',
+            ${ids.a}, ${ids.a}, ${ids.a})`);
+});
+
+await scenario(async (tx, ids) => {
+  const ledger = await insertPot(tx, ids.tripId, ids.a);
+  /**
+   * **통장은 지출을 분담하지 않는다.** 분담액이 붙으면 통장 잔액에 "통장 자신의 몫" 이
+   * 섞여, 이 변경이 없애려던 증상이 되돌아온다.
+   */
+  const [e] = await tx`
+    INSERT INTO expenses (trip_id, title, amount, amount_base, payer_user_id,
+                          paid_from_pot, created_by)
+    VALUES (${ids.tripId}, '숙소', 9000, 9000, ${ledger}, true, ${ids.a})
+    RETURNING id`;
+  await tx`
+    INSERT INTO expense_payers (expense_id, user_id, paid_amount)
+    VALUES (${e.id}, ${ledger}, 9000)`;
+  await expectReject('통장에 분담액 붙이면 거부', async () => {
+    await tx`
+      INSERT INTO expense_shares (expense_id, user_id, share_amount)
+      VALUES (${e.id}, ${ids.a}, 3000), (${e.id}, ${ids.b}, 3000),
+             (${e.id}, ${ledger}, 3000)`;
+    await tx`SET CONSTRAINTS ALL IMMEDIATE`;
+  });
+});
+
+await scenario(async (tx, ids) => {
+  const ledger = await insertPot(tx, ids.tripId, ids.a);
+  /** 통장은 **회비를 내지 않는다** — 들어가면 목표 금액이 한 명분 늘고 영원히 미납이다 */
+  const [d] = await insertDues(tx, ids.tripId, ids.a);
+  await expectReject('통장을 회비 납부 대상으로 넣으면 거부', async () => {
+    await tx`
+      INSERT INTO dues_members (dues_id, user_id, amount)
+      VALUES (${d.id}, ${ledger}, 30000)`;
+    await tx`SET CONSTRAINTS ALL IMMEDIATE`;
+  });
+});
+
+await scenario(async (tx, ids) => {
+  const ledger = await insertPot(tx, ids.tripId, ids.a);
+  /**
+   * 통장이 결제자인데 `paid_from_pot = false` 면 화면은 사람 이름을 찾으려 하고
+   * 못 찾는다. 두 곳이 어긋난 상태를 DB 가 막는다.
+   */
+  await expectReject('통장 결제자 + paid_from_pot=false 거부', async () => {
+    const [e] = await tx`
+      INSERT INTO expenses (trip_id, title, amount, amount_base, payer_user_id,
+                            paid_from_pot, created_by)
+      VALUES (${ids.tripId}, '숙소', 10000, 10000, ${ledger}, false, ${ids.a})
+      RETURNING id`;
+    await tx`
+      INSERT INTO expense_payers (expense_id, user_id, paid_amount)
+      VALUES (${e.id}, ${ledger}, 10000)`;
+    await tx`
+      INSERT INTO expense_shares (expense_id, user_id, share_amount)
+      VALUES (${e.id}, ${ids.a}, 10000)`;
+    await tx`SET CONSTRAINTS ALL IMMEDIATE`;
+  });
+});
+
+await scenario(async (tx, ids) => {
+  const ledger = await insertPot(tx, ids.tripId, ids.a);
+  /** 정상 경로는 통과해야 한다 — 위 제약들이 통장 결제 자체를 막으면 기능이 없다 */
+  await expectPass('통장 결제 지출 (정상)', async () => {
+    const [e] = await tx`
+      INSERT INTO expenses (trip_id, title, amount, amount_base, payer_user_id,
+                            paid_from_pot, created_by)
+      VALUES (${ids.tripId}, '숙소', 10000, 10000, ${ledger}, true, ${ids.a})
+      RETURNING id`;
+    await tx`
+      INSERT INTO expense_payers (expense_id, user_id, paid_amount)
+      VALUES (${e.id}, ${ledger}, 10000)`;
+    await tx`
+      INSERT INTO expense_shares (expense_id, user_id, share_amount)
+      VALUES (${e.id}, ${ids.a}, 5000), (${e.id}, ${ids.b}, 5000)`;
+    await tx`SET CONSTRAINTS ALL IMMEDIATE`;
+  });
+});
+
+await scenario(async (tx, ids) => {
+  const ledger = await insertPot(tx, ids.tripId, ids.a);
+  /**
+   * **주인을 바꿔도 거래 기록은 그대로다** — 이 변경의 요점이다.
+   * `0018` 에서는 담당자를 바꾸면 기존 통장 지출의 결제자가 따라오지 않아
+   * 통장 돈이 두 사람에게 쪼개졌다.
+   */
+  const [e] = await tx`
+    INSERT INTO expenses (trip_id, title, amount, amount_base, payer_user_id,
+                          paid_from_pot, created_by)
+    VALUES (${ids.tripId}, '숙소', 10000, 10000, ${ledger}, true, ${ids.a})
+    RETURNING id`;
+  await tx`
+    INSERT INTO expense_payers (expense_id, user_id, paid_amount)
+    VALUES (${e.id}, ${ledger}, 10000)`;
+  await tx`
+    INSERT INTO expense_shares (expense_id, user_id, share_amount)
+    VALUES (${e.id}, ${ids.a}, 5000), (${e.id}, ${ids.b}, 5000)`;
+
+  await tx`UPDATE trip_pots SET owner_user_id = ${ids.b} WHERE trip_id = ${ids.tripId}`;
+  await tx`SET CONSTRAINTS ALL IMMEDIATE`;
+
+  const [row] = await tx`SELECT payer_user_id FROM expenses WHERE id = ${e.id}`;
+  const [pot] = await tx`SELECT ledger_user_id FROM trip_pots WHERE trip_id = ${ids.tripId}`;
+  row.payer_user_id === ledger && pot.ledger_user_id === ledger
+    ? ok('주인을 바꿔도 통장 거래의 결제자는 그대로')
+    : bad('주인 변경', `payer=${row.payer_user_id} ledger=${pot.ledger_user_id}`);
+});
+
+await scenario(async (tx, ids) => {
+  const ledger = await insertPot(tx, ids.tripId, ids.a);
+  /** 통장은 오간 돈의 한쪽이 될 수 있다 (회비 반영 · 여행 중 선환급) */
+  await expectPass('통장으로 보낸 돈 기록 허용', () => tx`
+    INSERT INTO contributions (trip_id, from_user, to_user, amount, created_by)
+    VALUES (${ids.tripId}, ${ids.b}, ${ledger}, 30000, ${ids.a})`);
+});
+
+await scenario(async (tx, ids) => {
+  const ledger = await insertPot(tx, ids.tripId, ids.a);
+  /**
+   * 한 계정이 두 통장의 장부가 되면 두 모임의 돈이 한 잔액에 섞인다 — 이 변경이
+   * 없애려는 바로 그 증상이다.
+   */
+  const [t2] = await tx`
+    INSERT INTO trips (name, created_by) VALUES ('검증용 여행', ${ids.a}) RETURNING id`;
+  await tx`
+    INSERT INTO trip_members (trip_id, user_id, role, display_name)
+    VALUES (${t2.id}, ${ids.a}, 'owner', '검증A')`;
+  await expectReject('한 계정이 두 통장의 장부가 되는 것 거부', () =>
+    insertPot(tx, t2.id, ids.a, { ledger }));
 });
 
 
