@@ -1,208 +1,197 @@
 #!/usr/bin/env node
 /**
- * 스토어 **헤더 / 검색결과** 이미지 생성.
+ * App Store **Creative Assets** (제품 페이지 헤더 / 검색 결과) 생성.
  *
- *   node scripts/make-store-banners.mjs [출력폴더]
- *   node scripts/make-store-banners.mjs deploy/store
+ *   node scripts/make-store-banners.mjs [출력폴더] [--check]
+ *   node scripts/make-store-banners.mjs deploy/store --check
+ *
+ * `--check` 는 safe area 를 빨간 테두리로 그린 점검본을 `_check/` 에 같이 만든다
+ * (업로드용이 아니다 — 커밋하지 않는다).
  *
  * 재료는 `deploy/ios/screenshots/` 의 6.9" 스크린샷(1320×2868)이다.
  *
- * ## 왜 "리사이즈" 가 아니라 "합성" 인가
+ * ## 애플 규격 (developer.apple.com/help/app-store-connect → Creative assets specifications)
  *
- * 받는 칸은 전부 **가로**(16:9 · 21:9 · 3:2)인데 가진 것은 **세로 0.46:1** 스크린샷뿐이다.
- * 그대로 늘리면 찌그러지고, `cover` 로 자르면 화면이 거의 안 보인다. 그래서 배경·폰 프레임·
- * 문구를 새로 그리고 스크린샷은 **화면 안쪽에만** 얹는다.
+ * | 칸 | 비율 | 해상도 | art safe area | 확장자 |
+ * |---|---|---|---|---|
+ * | 제품 페이지 헤더 | 21:9 | 3840×1646 | 1646×661 (x 1097, y 493) | .png |
+ * | 검색 결과 | 3:2 | 1920×1280 ~ 3840×2560 | 2168×1030 (x 836, y 765) | .jpg/.png |
+ * | **Universal** (두 칸 공용) | 16:9 | 5244×2950 | 1402×962 (x 1921, y 660) | .png |
+ *
+ * Universal 한 장이면 두 칸을 다 덮는다 — 애플이 칸마다 **잘라서** 쓴다.
+ *
+ * ## safe area 를 어떻게 다루나
+ *
+ * 애플의 설명은 두 영역으로 나뉜다.
+ *   - **Art Safe Area**: "모든 기기·방향에서 보이도록 핵심 요소를 이 안에 둔다"
+ *   - **Auxiliary Art Area**: "분위기와 배경은 캔버스 전체로 펼친다"
+ *
+ * 그래서 **문구는 safe area 안**에 둔다 — 글자는 반쯤 잘리면 그 자리가 고장나 보인다.
+ * **폰은 safe area 를 넘겨 크게** 둔다. 잘려도 배경처럼 읽히고, safe area 가 캔버스의
+ * 27%×33%(Universal 기준)뿐이라 그 안에 넣으면 화면 속 글씨가 알아볼 수 없을 만큼 작아진다.
+ *
+ * ## 넣지 않는 것 (애플 금지 항목)
+ *
+ * 가격·할인, 웹사이트 URL, 저작권 기호, 증명 못 하는 주장, 타 플랫폼 로고,
+ * Editors' Choice 같은 애플 선정 표시. 그래서
+ *   - 부제의 "1인 36,000" 을 뺐다 — 앱 안의 금액이지만 **가격으로 읽힐 수 있다**
+ *     (스크린샷 **안**의 금액은 앱 UI 라 괜찮다. 애플은 검색 결과에 "인터페이스를 보여 주라" 고 한다)
+ *   - 홈 화면 대신 여행 목록을 쓴다 — 홈에는 `Open-Meteo (CC BY 4.0)` 출처 표기가 있다
  *
  * ## 확대하지 않는다
  *
- * 폰 크기는 칸 높이에서 계산하는데, 가장 큰 5244×2950 에서도 화면 폭이 원본 1320 보다
- * 작다(=축소). 확대 보간이 들어가면 글씨가 뭉개지므로 `assertNoUpscale()` 로 막는다.
+ * 폰 화면 폭이 원본 1320 을 넘으면 글씨가 뭉개진다. `assertNoUpscale()` 로 막는다.
  *
  * ## 폰트
  *
- * `gen-icons.mjs` 는 폰트를 피했다 — 환경마다 다른 그림이 나오기 때문이다. 여기서는 한글
- * 문구가 있어 피할 수 없으므로 **산출물 PNG 를 커밋**한다(아이콘과 같은 방식). 다시 돌릴 때는
- * 한글 고딕이 있는 환경에서 돌리고, 결과를 눈으로 확인한다. 로고만은 그대로 path 로 그린다.
+ * 한글 문구가 있어 `gen-icons.mjs` 처럼 폰트를 피할 수 없다. 그래서 **산출물 PNG 를 커밋**한다.
+ * 다시 돌릴 때는 한글 고딕이 있는 환경에서 돌리고 결과를 눈으로 확인한다.
  */
-import { mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(root, 'deploy', 'ios', 'screenshots');
-const outDir = resolve(root, process.argv[2] ?? join('deploy', 'store'));
+
+const args = process.argv.slice(2);
+const check = args.includes('--check');
+const outDir = resolve(root, args.find((a) => !a.startsWith('--')) ?? join('deploy', 'store'));
 
 /* ── 브랜드 (gen-icons.mjs 와 같은 값) ── */
 const BRAND = '#3b6fd4';
 const BRAND_DEEP = '#1b3d85';
 const WHITE = '#ffffff';
-const GOLD = '#e8b552';
 const BEZEL = '#0d1b33';
-
-/** 한글이 있는 칸. 없으면 sharp 가 조용히 빈 글자를 그린다 — 결과를 꼭 눈으로 본다. */
 const FONT = 'Malgun Gothic, Apple SD Gothic Neo, Noto Sans KR, sans-serif';
 
-/** 세 장을 쓴다. 가운데가 이 앱의 핵심 화면(정산)이다. */
-const SHOTS = {
-  center: '01-settle.png',
-  left: '02-home.png',
-  right: '05-expense.png',
-};
+const LINE1 = '여행 정산,';
+const LINE2 = '숫자로 끝낸다';
 
-const PHONE_RATIO = 1320 / 2868; // 0.4603 — 6.9" 스크린샷 비율
+/** 가운데가 정산 화면 — 이 앱이 하는 일이 한 화면에 다 있다. */
+const SHOTS = { center: '01-settle.png', left: '06-trips.png', right: '05-expense.png' };
+
+const PHONE_RATIO = 1320 / 2868; // 0.4603
+const SRC_WIDTH = 1320;
 
 /**
- * 만들 칸. `sizes` 는 그 칸이 받는 크기 전부 — 콘솔에서 고를 수 있게 다 뽑아 둔다.
+ * 애플이 고시한 값 그대로. 1920×1280 은 표의 최대본(3840×2560)을 **정확히 절반**으로
+ * 줄인 것이라 safe area 도 절반으로 둔다.
  */
 const TARGETS = [
-  { kind: 'header', sizes: ['5244x2950', '3840x1646'] },
-  { kind: 'search', sizes: ['5244x2950', '3840x2560', '1920x1280'] },
+  {
+    file: 'universal-5244x2950', W: 5244, H: 2950,
+    safe: { x: 1921, y: 660, w: 1402, h: 962 },
+    note: '헤더·검색결과 공용',
+  },
+  {
+    file: 'header-3840x1646', W: 3840, H: 1646,
+    safe: { x: 1097, y: 493, w: 1646, h: 661 },
+    note: '제품 페이지 헤더 전용',
+  },
+  {
+    file: 'search-3840x2560', W: 3840, H: 2560,
+    safe: { x: 836, y: 765, w: 2168, h: 1030 },
+    note: '검색 결과 전용 (최대)',
+  },
+  {
+    file: 'search-1920x1280', W: 1920, H: 1280,
+    safe: { x: 418, y: 382.5, w: 1084, h: 515 },
+    note: '검색 결과 전용 (최소)',
+  },
 ];
 
 /* ──────────────────────────────────────────────────────────────── */
 
-/**
- * 글자 폭 어림. sharp 로는 렌더 전 실측이 안 되므로 글자 종류로 센다
- * (한글·한자·전각·em 대시는 1em, 나머지는 0.55em). 넉넉히 잡는 쪽이 안전하다.
- */
+/** 한글·한자·전각·em 대시는 1em, 나머지는 0.55em 로 센다. 넉넉히 잡는 쪽이 안전하다. */
 const WIDE_CHAR = /[ᄀ-ᇿ㄰-㆏가-힯一-鿿　-〿—＀-￯]/;
 function textWidth(text, fontSize) {
   let em = 0;
   for (const ch of text) em += WIDE_CHAR.test(ch) ? 1.0 : 0.55;
   return em * fontSize;
 }
-
-/**
- * 칸 폭을 넘지 않을 때까지 글자를 줄인다.
- *
- * 없으면 16:9 헤더에서 부제가 글상자를 넘어 **왼쪽 폰 뒤로 들어가 잘렸다.**
- * 비율마다 글상자 폭이 달라서 한 번 맞춰 둔 크기로는 전부를 못 덮는다.
- */
-function fitFont(text, maxW, start) {
+function fitFont(lines, maxW, start) {
   let fs = start;
-  while (fs > 8 && textWidth(text, fs) > maxW) fs *= 0.97;
+  while (fs > 8 && lines.some((t) => textWidth(t, fs) > maxW)) fs *= 0.97;
   return fs;
 }
 
-/** gen-icons.mjs 의 그림 그대로 — 여행가방 + 동전. 폰트에 기대지 않는다. */
-function logoMark(x, y, size) {
-  const s = size / 512;
-  return `
-  <g transform="translate(${x} ${y}) scale(${s})">
-    <rect width="512" height="512" rx="112" fill="${WHITE}"/>
-    <path d="M196 132v-22a28 28 0 0 1 28-28h64a28 28 0 0 1 28 28v22"
-          fill="none" stroke="${BRAND}" stroke-width="26" stroke-linecap="round"/>
-    <rect x="104" y="132" width="304" height="252" rx="40" fill="${BRAND}"/>
-    <rect x="176" y="132" width="30" height="252" fill="${WHITE}" opacity="0.35"/>
-    <rect x="306" y="132" width="30" height="252" fill="${WHITE}" opacity="0.35"/>
-    <circle cx="352" cy="356" r="72" fill="${GOLD}" stroke="${WHITE}" stroke-width="20"/>
-    <path d="M330 330h44M330 356h44M352 330v52" stroke="${WHITE}" stroke-width="16"
-          stroke-linecap="round" fill="none"/>
-    <rect x="150" y="392" width="40" height="26" rx="13" fill="${BRAND}"/>
-    <rect x="230" y="392" width="40" height="26" rx="13" fill="${BRAND}"/>
-  </g>`;
-}
-
 /**
- * 폰 세 대의 자리를 칸 크기에서 계산한다.
- *
- * 가운데 1.0, 양옆 0.86 배로 두고 가로로 `0.72 × 가운데폭` 씩 밀어 겹친다.
- * 폭·높이 **둘 다** 로 제한을 걸어, 21:9 처럼 납작한 칸에서도 넘치지 않는다.
+ * 배치. safe area 가 **가로로 길면**(헤더 21:9) 문구를 왼쪽에, 폰을 오른쪽에 둔다.
+ * 그렇지 않으면 문구를 위에, 폰을 아래에 둔다 — 짧고 넓은 칸에 문구를 쌓으면 글자가
+ * 우스울 만큼 작아지고, 네모난 칸에 가로로 늘어놓으면 둘 다 좁아진다.
  */
-function phoneLayout({ areaX, areaW, areaTop, areaH }) {
-  const SIDE = 0.86;
-  const DX = 0.72;
-  // 가로로 차지하는 총폭 = 2·DX·중앙폭 + 옆폭  →  중앙폭 = 가용폭 / (2·DX + SIDE)
-  const byWidth = (areaW / (2 * DX + SIDE)) / PHONE_RATIO;
-  const centerH = Math.min(areaH, byWidth);
-  const centerW = centerH * PHONE_RATIO;
-  const sideH = centerH * SIDE;
-  const sideW = centerW * SIDE;
-  const cx = areaX + areaW / 2;
+function layout({ W, H, safe }) {
+  const cy = safe.y + safe.h / 2;
+  const cx = safe.x + safe.w / 2;
+  const sideScale = 0.86;
+  const dx = 0.72; // 가운데폭 대비 옆폰 간격
 
-  return [
-    // 뒤에 깔리는 것부터 — 겹침 순서가 그린 순서다
-    { img: SHOTS.left, w: sideW, h: sideH, x: cx - centerW * DX - sideW / 2, y: areaTop + (centerH - sideH) * 0.62 },
-    { img: SHOTS.right, w: sideW, h: sideH, x: cx + centerW * DX - sideW / 2, y: areaTop + (centerH - sideH) * 0.62 },
-    { img: SHOTS.center, w: centerW, h: centerH, x: cx - centerW / 2, y: areaTop },
-  ];
-}
+  if (safe.w / safe.h >= 2.2) {
+    /* 가로로 긴 safe area — 문구 왼쪽 · 폰 오른쪽 */
+    const textW = safe.w * 0.58;
+    const head = fitFont([LINE1, LINE2], textW, safe.h * 0.33);
+    const blockH = head * 2.18;
+    const line1Y = cy - blockH / 2 + head * 0.82;
 
-/** 칸 비율에 따라 문구와 폰의 자리를 다르게 잡는다. */
-function layout(W, H, kind) {
-  const wide = W / H >= 1.7;
-  const pad = W * 0.05;
+    const centerH = H * 0.94;
+    const centerW = centerH * PHONE_RATIO;
+    const sideW = centerW * sideScale;
+    // 글자를 덮지 않도록 민다. 캔버스 오른쪽으로 조금 넘치는 것은 허용(배경 역할).
+    const minCx = safe.x + textW + H * 0.06 + centerW * dx + sideW / 2;
+    const phoneCx = Math.max(minCx, cx + safe.w * 0.24);
 
-  if (wide) {
-    // 문구 왼쪽 · 폰 오른쪽
-    const textW = W * 0.40;
-    const areaTop = H * 0.10;
     return {
-      wide: true,
-      text: { x: pad, w: textW, cy: H * 0.5 },
-      phones: phoneLayout({
-        areaX: pad + textW + W * 0.02,
-        areaW: W - (pad + textW + W * 0.02) - pad,
-        areaTop,
-        // 아래로 조금 흘려 보낸다 — 납작한 칸에서 폰이 커 보인다
-        areaH: H * 1.06 - areaTop,
-      }),
-      scale: H,
+      text: { anchor: 'start', x: safe.x, head, line1Y, line2Y: line1Y + head * 1.18 },
+      phones: phoneRow({ cx: phoneCx, top: H * 0.03, centerH, centerW, sideScale, dx }),
     };
   }
 
-  // 3:2 처럼 네모난 칸 — 문구 위, 폰 아래(아래쪽은 잘려 나간다)
-  const areaTop = H * 0.42;
+  /* 네모난 safe area — 문구 위 · 폰 아래 */
+  const head = fitFont([LINE1, LINE2], safe.w * 0.96, safe.h * 0.27);
+  const line1Y = safe.y + safe.h * 0.03 + head * 0.82;
+  const line2Y = line1Y + head * 1.18;
+  const phoneTop = line2Y + head * 0.24 + safe.h * 0.10;
+
+  // 아래로 10% 흘려 보낸다 — 어차피 칸마다 잘린다
+  let centerH = H * 1.10 - phoneTop;
+  centerH = Math.min(centerH, (safe.w * 0.70) / PHONE_RATIO);
+  const centerW = centerH * PHONE_RATIO;
+
   return {
-    wide: false,
-    text: { x: pad, w: W - pad * 2, cy: H * 0.21 },
-    phones: phoneLayout({
-      areaX: pad,
-      areaW: W - pad * 2,
-      areaTop,
-      areaH: H * 1.22 - areaTop,
-    }),
-    scale: H * 1.18, // 글자가 너무 작아지지 않게 보정
+    text: { anchor: 'middle', x: cx, head, line1Y, line2Y },
+    phones: phoneRow({ cx, top: phoneTop, centerH, centerW, sideScale, dx }),
   };
 }
 
+/** 가운데 한 대 + 양옆 두 대. 겹침 순서가 그린 순서다. */
+function phoneRow({ cx, top, centerH, centerW, sideScale, dx }) {
+  const sideH = centerH * sideScale;
+  const sideW = centerW * sideScale;
+  const sideTop = top + (centerH - sideH) * 0.55;
+  return [
+    { img: SHOTS.left, w: sideW, h: sideH, x: cx - centerW * dx - sideW / 2, y: sideTop },
+    { img: SHOTS.right, w: sideW, h: sideH, x: cx + centerW * dx - sideW / 2, y: sideTop },
+    { img: SHOTS.center, w: centerW, h: centerH, x: cx - centerW / 2, y: top },
+  ];
+}
+
 /** 배경 · 그림자 · 베젤 · 문구 — 스크린샷을 뺀 전부 */
-function backgroundSvg(W, H, kind, L) {
-  const s = L.scale;
-  const tw = L.text.w;
-
-  const LINE1 = '여행 정산,';
-  const LINE2 = '숫자로 끝낸다';
-  const SUB = '4명 균등 · 1인 36,000 — 계산 근거가 함께 보인다';
-
-  // 두 줄 중 긴 쪽을 기준으로 머리말 크기를 정한다
-  const head = Math.min(
-    fitFont(LINE1, tw, s * (L.wide ? 0.105 : 0.088)),
-    fitFont(LINE2, tw, s * (L.wide ? 0.105 : 0.088)),
-  );
-  const sub = fitFont(SUB, tw, head * 0.34);
-  const mark = head * 1.05;
-  const word = head * 0.42;
-
-  const tx = L.text.x;
-  // 로고 · 머리말 2줄 · 부제 를 세로 가운데 기준으로 쌓는다
-  const blockH = mark + head * 0.55 + head * 2.3 + (kind === 'header' ? sub * 2.2 : 0);
-  // 위 모서리에 붙지 않게 막는다 — 3:2 칸에서 로고가 잘렸다
-  let ty = Math.max(H * 0.06, L.text.cy - blockH / 2);
-
-  const markY = ty;
-  ty += mark + head * 0.55;
-  const line1Y = ty + head * 0.82;
-  const line2Y = line1Y + head * 1.18;
-  const subY = line2Y + sub * 2.0;
+function backgroundSvg({ W, H, safe }, L) {
+  const t = L.text;
+  // safe area 가 캔버스 가운데 일부뿐이라 바깥은 반드시 빈다. 애플의 지침이
+  // "배경은 캔버스 전체로 펼친다" 이므로, 폰 뒤에서 퍼지는 빛으로 그 여백을 채운다.
+  const group = L.phones[2]; // 가운데 폰
+  const haloX = group.x + group.w / 2;
+  const haloY = group.y + group.h * 0.18;
+  const haloR = Math.max(W, H) * 0.62;
 
   const bezels = L.phones
-    .map((p) => {
-      const rx = p.w * 0.125;
-      return `<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="${rx}"
-                    fill="${BEZEL}" filter="url(#shadow)"/>`;
-    })
+    .map(
+      (p) => `<rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="${p.w * 0.125}"
+                    fill="${BEZEL}" filter="url(#shadow)"/>`,
+    )
     .join('\n    ');
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
@@ -211,9 +200,11 @@ function backgroundSvg(W, H, kind, L) {
       <stop offset="0" stop-color="${BRAND}"/>
       <stop offset="1" stop-color="${BRAND_DEEP}"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.72" cy="0.18" r="0.75">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    <radialGradient id="halo" gradientUnits="userSpaceOnUse"
+                    cx="${haloX}" cy="${haloY}" r="${haloR}">
+      <stop offset="0" stop-color="#9fc4ff" stop-opacity="0.34"/>
+      <stop offset="0.45" stop-color="#6f9ff0" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#0f2a63" stop-opacity="0.18"/>
     </radialGradient>
     <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%">
       <feGaussianBlur in="SourceAlpha" stdDeviation="${H * 0.016}"/>
@@ -225,20 +216,15 @@ function backgroundSvg(W, H, kind, L) {
   </defs>
 
   <rect width="${W}" height="${H}" fill="url(#bg)"/>
-  <rect width="${W}" height="${H}" fill="url(#glow)"/>
-
-  <g font-family="${FONT}">
-    ${logoMark(tx, markY, mark)}
-    <text x="${tx + mark + mark * 0.30}" y="${markY + mark * 0.68}"
-          font-size="${word}" font-weight="700" fill="${WHITE}" letter-spacing="${word * 0.01}">TripHub</text>
-
-    <text x="${tx}" y="${line1Y}" font-size="${head}" font-weight="700" fill="${WHITE}">${LINE1}</text>
-    <text x="${tx}" y="${line2Y}" font-size="${head}" font-weight="700" fill="${WHITE}">${LINE2}</text>
-    ${kind === 'header' ? `<text x="${tx}" y="${subY}" font-size="${sub}" fill="${GOLD}">${SUB}</text>` : ''}
-  </g>
+  <rect width="${W}" height="${H}" fill="url(#halo)"/>
 
   <g>
     ${bezels}
+  </g>
+
+  <g font-family="${FONT}" font-weight="700" fill="${WHITE}" text-anchor="${t.anchor}">
+    <text x="${t.x}" y="${t.line1Y}" font-size="${t.head}">${LINE1}</text>
+    <text x="${t.x}" y="${t.line2Y}" font-size="${t.head}">${LINE2}</text>
   </g>
 </svg>`;
 }
@@ -247,10 +233,9 @@ function backgroundSvg(W, H, kind, L) {
 async function screenLayer(file, screenW, screenH) {
   const w = Math.round(screenW);
   const h = Math.round(screenH);
-  const rx = w * 0.095;
   const mask = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
-       <rect width="${w}" height="${h}" rx="${rx}" fill="#fff"/>
+       <rect width="${w}" height="${h}" rx="${w * 0.095}" fill="#fff"/>
      </svg>`,
   );
   return sharp(join(SRC, file))
@@ -261,84 +246,120 @@ async function screenLayer(file, screenW, screenH) {
     .toBuffer();
 }
 
-/** 확대가 섞이면 글씨가 뭉개진다 — 그 전에 멈춘다. */
-function assertNoUpscale(label, screenW) {
-  if (screenW > 1320) {
-    throw new Error(`${label}: 화면 폭 ${Math.round(screenW)}px 가 원본 1320px 보다 크다 (확대 금지)`);
+/** safe area 안에 문구가 다 들어갔는지 — 하나라도 넘으면 멈춘다. */
+function assertTextInSafeArea(target, L) {
+  const { safe } = target;
+  const t = L.text;
+  const w = Math.max(textWidth(LINE1, t.head), textWidth(LINE2, t.head));
+  const left = t.anchor === 'middle' ? t.x - w / 2 : t.x;
+  const top = t.line1Y - t.head * 0.82;
+  const bottom = t.line2Y + t.head * 0.24;
+  const over =
+    left < safe.x - 1 ||
+    left + w > safe.x + safe.w + 1 ||
+    top < safe.y - 1 ||
+    bottom > safe.y + safe.h + 1;
+  if (over) {
+    throw new Error(
+      `${target.file}: 문구가 safe area 를 벗어난다 — ` +
+        `글자 [${Math.round(left)},${Math.round(top)}]~[${Math.round(left + w)},${Math.round(bottom)}] / ` +
+        `safe [${safe.x},${safe.y}]~[${safe.x + safe.w},${safe.y + safe.h}]`,
+    );
   }
+  return { left, top, w, h: bottom - top };
 }
 
-async function build(kind, size) {
-  const [W, H] = size.split('x').map(Number);
-  const L = layout(W, H, kind);
-  const base = await sharp(Buffer.from(backgroundSvg(W, H, kind, L)))
-    .png()
-    .toBuffer();
+async function build(target) {
+  const { file, W, H, safe, note } = target;
+  const L = layout(target);
+  const box = assertTextInSafeArea(target, L);
+
+  const base = await sharp(Buffer.from(backgroundSvg(target, L))).png().toBuffer();
 
   const layers = [];
   for (const p of L.phones) {
-    const inset = p.w * 0.026; // 베젤 두께
+    const inset = p.w * 0.026;
     const sw = p.w - inset * 2;
-    const sh = p.h - inset * 2;
-    assertNoUpscale(`${kind} ${size}`, sw);
+    if (sw > SRC_WIDTH) {
+      throw new Error(`${file}: 화면 폭 ${Math.round(sw)}px 가 원본 ${SRC_WIDTH}px 보다 크다 (확대 금지)`);
+    }
     layers.push({
-      input: await screenLayer(p.img, sw, sh),
+      input: await screenLayer(p.img, sw, p.h - inset * 2),
       left: Math.round(p.x + inset),
       top: Math.round(p.y + inset),
     });
   }
 
-  const out = join(outDir, `${kind}-${size}.png`);
-
-  // 평탄화를 **따로** 돌린다. sharp 는 composite 를 파이프라인 끝에서 적용하므로
-  // 같은 체인에 `.flatten()` 을 넣으면 합성보다 먼저 실행돼 알파가 다시 붙는다.
+  // 평탄화는 **따로** 돌린다. sharp 는 composite 를 파이프라인 끝에서 적용하므로
+  // 같은 체인의 `.flatten()` 은 합성보다 먼저 실행돼 알파가 다시 붙는다.
   const composed = await sharp(base).composite(layers).png().toBuffer();
+  const out = join(outDir, `${file}.png`);
   await sharp(composed)
-    .flatten({ background: BRAND_DEEP }) // 투명도 제거 — 스토어가 알파를 거부한다
+    .flatten({ background: BRAND_DEEP })
     .removeAlpha()
     .png({ compressionLevel: 9 })
     .toFile(out);
 
   const m = await sharp(out).metadata();
   const ok = m.width === W && m.height === H && !m.hasAlpha;
-  const kb = (await sharp(out).toBuffer()).length / 1024;
+  const bytes = (await sharp(out).toBuffer()).length;
   console.log(
-    `  ${ok ? '✓' : '✗'} ${kind}-${size}.png  ${m.width}×${m.height}  ` +
-      `알파 ${m.hasAlpha ? '있음(문제)' : '없음'}  ${(kb / 1024).toFixed(2)} MB`,
+    `  ${ok ? '✓' : '✗'} ${(file + '.png').padEnd(26)} ${m.width}×${m.height}  ` +
+      `알파 ${m.hasAlpha ? '있음(문제)' : '없음'}  ${(bytes / 1024 / 1024).toFixed(2)} MB  ` +
+      `글자 ${Math.round(L.text.head)}px(높이의 ${((L.text.head / H) * 100).toFixed(1)}%)  — ${note}`,
   );
   if (!ok) process.exitCode = 1;
+
+  if (check) {
+    const dir = join(outDir, '_check');
+    mkdirSync(dir, { recursive: true });
+    const overlay = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
+         <rect x="${safe.x}" y="${safe.y}" width="${safe.w}" height="${safe.h}"
+               fill="none" stroke="#ff2d55" stroke-width="${H * 0.004}" stroke-dasharray="${H * 0.02} ${H * 0.012}"/>
+         <rect x="${box.left}" y="${box.top}" width="${box.w}" height="${box.h}"
+               fill="none" stroke="#32d74b" stroke-width="${H * 0.0025}"/>
+       </svg>`,
+    );
+    await sharp(out).composite([{ input: overlay }]).png().toFile(join(dir, `${file}.png`));
+  }
 }
 
 /* ── 실행 ── */
 mkdirSync(outDir, { recursive: true });
-// 크기를 바꿔 다시 돌릴 때 옛 파일이 남아 혼동되는 것을 막는다
 for (const f of readdirSync(outDir)) {
-  if (/^(header|search)-\d+x\d+\.png$/.test(f)) unlinkSync(join(outDir, f));
+  if (/\.png$/.test(f)) rmSync(join(outDir, f));
 }
+rmSync(join(outDir, '_check'), { recursive: true, force: true });
 
-for (const { kind, sizes } of TARGETS) {
-  console.log(`\n[${kind}]`);
-  for (const size of sizes) await build(kind, size);
-}
+for (const t of TARGETS) await build(t);
 
 writeFileSync(
   join(outDir, 'README.md'),
-  `# 스토어 헤더 / 검색결과 이미지
+  `# App Store Creative Assets (헤더 / 검색 결과)
 
 \`node scripts/make-store-banners.mjs\` 로 만든다. **손으로 고치지 않는다** — 다시 돌리면 덮인다.
+\`--check\` 를 붙이면 safe area 를 그린 점검본이 \`_check/\` 에 생긴다 (업로드용 아님 · 커밋 안 함).
 
-| 칸 | 올릴 파일 |
-|---|---|
-| 헤더 | \`header-5244x2950.png\` (16:9) · \`header-3840x1646.png\` (21:9) |
-| 검색 결과 | \`search-5244x2950.png\` (16:9) · \`search-3840x2560.png\` (3:2) · \`search-1920x1280.png\` (3:2) |
+| 올릴 곳 | 파일 | 해상도 |
+|---|---|---|
+| **헤더 + 검색 결과 (공용)** | \`universal-5244x2950.png\` | 5244×2950 (16:9) |
+| 제품 페이지 헤더 전용 | \`header-3840x1646.png\` | 3840×1646 (21:9) |
+| 검색 결과 전용 | \`search-3840x2560.png\` | 3840×2560 (3:2) |
+| 검색 결과 전용 (최소) | \`search-1920x1280.png\` | 1920×1280 (3:2) |
 
-칸이 받는 크기를 전부 뽑아 뒀으니 콘솔이 요구하는 것 하나만 올린다.
+**Universal 한 장이면 두 칸이 다 된다** — 애플이 칸마다 잘라 쓴다. 칸별로 다르게 보이길
+원할 때만 전용 파일을 쓴다.
 
-재료는 \`deploy/ios/screenshots/\` 의 6.9" 스크린샷이다. 그 화면을 다시 찍으면
-(\`scripts/shoot-ios.mjs\`) 이 스크립트도 다시 돌린다.
+## 지키고 있는 것
 
-한글 문구가 들어가므로 **한글 고딕이 있는 환경**에서 돌리고 결과를 눈으로 확인한다
-(\`gen-icons.mjs\` 가 폰트를 피한 이유와 같은 문제 — 그래서 산출물 PNG 를 커밋한다).
+- 문구는 애플이 고시한 **art safe area** 안에 둔다 (스크립트가 넘으면 멈춘다).
+  폰은 그 바깥까지 크게 둔다 — 애플이 말하는 *auxiliary art* 다.
+- 알파 채널 없음 (애플: "Images can't include alpha channels or transparencies").
+- 가격·할인·URL·저작권 기호·타 플랫폼 로고·Editors' Choice 류를 넣지 않는다.
+- 스크린샷을 확대하지 않는다 (원본 1320px 폭을 넘으면 멈춘다).
+
+재료는 \`deploy/ios/screenshots/\` 다. 그 화면을 다시 찍으면 이 스크립트도 다시 돌린다.
 `,
 );
 console.log(`\n${outDir}`);

@@ -25,3 +25,6 @@ Thumbs.db
 
 # playwright-cli 작업 중 남는 스냅샷/캐시
 .playwright-cli/
+
+# 스토어 에셋 safe area 점검본 (업로드용 아님)
+deploy/store/_check/
