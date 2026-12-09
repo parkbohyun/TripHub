@@ -99,4 +99,17 @@ jobs:
       # 올리면서 **빌드가 깨지는지 확인하는 장치가 CI 에 없는 상태**로 배포가 나갔다.
       # 배포(`scripts/deploy.mjs`)가 제일 먼저 하는 일이 `next build` 이므로,
       # 여기서 깨지면 배포도 깨진다 — 배포 때 알게 되는 것보다 지금 아는 편이 낫다.
-      - run: npm run build
+      - name: npm run build
+        env:
+          # `next build` 의 "Collecting page data" 단계가 라우트 모듈을 **import** 하고,
+          # `src/db/index.ts` 가 import 시점에 `DATABASE_URL` 이 없으면 던진다.
+          #
+          # 앱 쪽을 지연 평가로 바꾸지 않는다 — 그 즉시 던지는 동작이 의도다.
+          # NAS 에서 `.env` 가 비면 **부팅이 실패해야** 하고, 첫 요청까지 미루면
+          # "떠 있는데 전부 500" 이라는 더 나쁜 상태가 된다.
+          #
+          # 그래서 CI 에만 더미 문자열을 준다. **접속하지 않는다** — `postgres()` 는
+          # 지연 접속이라 실제 쿼리가 나갈 때 비로소 연결한다. 빌드에는 쿼리가 없다.
+          # 비밀이 아니므로 시크릿으로 두지 않는다 (포크 PR 에서도 빌드가 돌아야 한다).
+          DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/ci_dummy_not_connected
+        run: npm run build
