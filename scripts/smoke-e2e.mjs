@@ -2506,8 +2506,10 @@ try {
     privacyAnon.status === 200 && !privacyAnon.crashed, `status=${privacyAnon.status}`);
   check('  └ 삭제 요청 경로가 적혀 있다', privacyAnon.html.includes('삭제'));
   check('  └ 문의 이메일이 있다', privacyAnon.html.includes('mailto:'));
-  check('랜딩에 개인정보처리방침 링크가 있다',
-    (await page('', '/')).html.includes('/privacy'));
+  const landingAnonHtml = (await page('', '/')).html;
+  check('랜딩에 개인정보처리방침 링크가 있다', landingAnonHtml.includes('/privacy'));
+  /** 랜딩은 로그인 화면이다 — 제품 설명을 보려는 사람이 나갈 문이 하나는 있어야 한다 */
+  check('랜딩에 서비스 소개 링크가 있다', landingAnonHtml.includes('/about'));
 
   /**
    * Digital Asset Links. 지문이 없으면 **404** 여야 한다 —
@@ -2543,6 +2545,20 @@ try {
   check('고객 지원은 비로그인으로 열린다',
     supportAnon.status === 200 && !supportAnon.crashed, `status=${supportAnon.status}`);
   check('  └ 문의 이메일이 있다', supportAnon.html.includes('mailto:'));
+
+  /**
+   * 서비스 소개 — **구글 OAuth 심사가 보는 앱 홈페이지**다 (`app/about/page.tsx` 주석).
+   * 세 요건을 그대로 검사한다: 로그인 없이 열린다 · 기능을 설명한다 · 같은 도메인의
+   * 방침으로 연결된다. 색인도 이 페이지만 허용돼 있어야 한다 — 루트 레이아웃이
+   * `robots: index:false` 라서, 메타데이터 덮어쓰기가 깨지면 조용히 noindex 로 돌아간다.
+   */
+  const aboutAnon = await page('', '/about');
+  check('서비스 소개는 비로그인으로 열린다',
+    aboutAnon.status === 200 && !aboutAnon.crashed, `status=${aboutAnon.status}`);
+  check('  └ 개인정보처리방침으로 연결된다', aboutAnon.html.includes('href="/privacy"'));
+  check('  └ 구글 로그인으로 받는 범위를 밝힌다', aboutAnon.html.includes('openid profile'));
+  check('  └ 이 페이지만 색인이 허용돼 있다',
+    aboutAnon.html.includes('content="index, follow"'));
 
   /**
    * Apple App Site Association. Team ID 가 없으면 **404** —
