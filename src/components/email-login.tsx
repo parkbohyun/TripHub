@@ -7,12 +7,31 @@ import { PasswordField } from '@/components/password-field';
 import { Button, INPUT_CLASS, INPUT_CLASS_ERROR } from '@/components/ui';
 
 /**
- * 이메일 로그인 폼 — `/login/email` 에만 있고 **처음부터 펼쳐져 있다.**
+ * 이메일 로그인 폼 — **첫 화면(`/`)·`/login`·`/login/email` 이 같은 것을 쓴다.**
  *
- * 전에는 `/login` 에서 카카오 버튼 아래 접혀 있었다. 이제 이 화면에 오는 사람은 이미
- * 이메일을 고른 사람이라 접어 둘 이유가 없다.
+ * ## 왜 첫 화면으로 올라왔나
+ *
+ * 전에는 첫 화면에 `이메일로 계속하기` 버튼이 있고, 누르면 `/login/email` 에서 폼이
+ * 펼쳐졌다. 즉 **이미 이메일을 쓰기로 정한 사람에게 화면을 한 번 더 넘기게** 했다
+ * (사용자 지적). 소셜이 원형 버튼 한 줄로 접힌 뒤에는 폼을 둘 자리가 생겼으므로,
+ * 입력칸을 처음부터 보여주고 선택 단계를 없앤다.
+ *
+ * `/login/email` 은 그대로 남는다 — 가입·비밀번호 재설정 화면이 그 주소를 직접 가리키고
+ * (`signup-form.tsx`, `reset-form.tsx`, `forgot-password`), 그 경로로 온 사람에게는
+ * 소셜 버튼 없이 폼만 보이는 쪽이 맞다.
  */
-export function EmailLogin({ next }: { next?: string }) {
+export function EmailLogin({
+  next,
+  /**
+   * **첫 화면에서는 끈다.** 폼이 화면 중간에 있는데 자동 포커스를 주면 모바일에서
+   * 키보드가 올라오며 화면이 폼까지 스크롤된다 — 제품 설명을 읽기도 전에 입력칸만
+   * 남는다. 이메일을 쓰려고 `/login/email` 로 온 사람에게는 켠다.
+   */
+  autoFocus = false,
+}: {
+  next?: string;
+  autoFocus?: boolean;
+}) {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -61,7 +80,7 @@ export function EmailLogin({ next }: { next?: string }) {
           onChange={(e) => setEmail(e.target.value)}
           maxLength={254}
           autoComplete="email"
-          autoFocus
+          autoFocus={autoFocus}
           aria-invalid={error ? true : undefined}
           className={error ? INPUT_CLASS_ERROR : INPUT_CLASS}
           placeholder="you@example.com"
@@ -107,15 +126,19 @@ export function EmailLogin({ next }: { next?: string }) {
       </p>
 
       {/*
-        **확인된 주소에만** 재설정 링크를 보낼 수 있으므로 카카오 경로도 함께 알린다 —
-        조건을 못 채우는 사람에게 유일한 길이다. 이 화면에는 카카오 버튼이 없어서 말로 적는다.
+        **확인된 주소에만** 재설정 링크를 보낼 수 있으므로 소셜 경로도 함께 알린다 —
+        조건을 못 채우는 사람에게 유일한 길이다.
+
+        문구에서 버튼의 **위치**를 말하지 않는다 ("위의", "이전 화면의"). 이 폼은 소셜
+        버튼이 함께 있는 화면과 없는 화면에 모두 들어가므로, 자리를 가리키는 말은 한쪽에서
+        반드시 거짓이 된다.
       */}
       <p className="text-caption leading-relaxed text-(--color-ink-soft)">
         <Link href="/forgot-password" className="text-(--color-brand-ink) underline">
           비밀번호를 잊으셨나요?
         </Link>{' '}
-        확인된 이메일로 재설정 링크를 보내 드립니다. 계정에 카카오를 연결해 두셨다면 이전
-        화면의 <strong>카카오로 계속하기</strong>로도 들어올 수 있습니다.
+        확인된 이메일로 재설정 링크를 보내 드립니다. 계정에 카카오·구글·네이버를 연결해
+        두셨다면 그 버튼으로도 들어올 수 있습니다.
       </p>
     </form>
   );

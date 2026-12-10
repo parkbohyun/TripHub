@@ -38,10 +38,10 @@ Play Console → **앱 콘텐츠 → 앱 액세스 권한** 에 넣는 내용.
 
 <!-- store-text: 앱 액세스 권한 – 기타 정보 limit=500 -->
 ```
-UI is Korean only. Do NOT use the yellow Kakao button - it needs a Korean Kakao account.
+UI is Korean only. Do NOT use the yellow round Kakao button - it needs a Korean Kakao account.
 
-1. Launch the app, tap the white button "이메일로 계속하기".
-2. Tap the small underlined link at the bottom: "심사용 로그인".
+1. Launch the app and scroll to the bottom of the first screen.
+2. Tap the small underlined link: "심사용 로그인".
 3. Enter the username and password above, tap "로그인".
 
 Bottom tabs, left to right: Home / Itinerary / Map / Expenses / Settlement.

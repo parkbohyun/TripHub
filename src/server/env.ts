@@ -24,6 +24,28 @@ export const env = {
   get kakaoClientSecret(): string | undefined {
     return process.env.KAKAO_CLIENT_SECRET || undefined;
   },
+  /**
+   * 네이버 · 구글 로그인 (0024) — **둘 다 있어야 켜진다.**
+   *
+   * `required()` 를 쓰지 않는 이유: 키가 없는 환경(로컬·심사용 빌드)에서 로그인 화면 전체가
+   * 500 이 되면 안 된다. 없으면 **그 버튼이 아예 그려지지 않고** 라우트는 404 다
+   * (`server/oauth.ts` 의 `configuredProviders`) — 눌리는데 실패하는 버튼을 두지 않는다.
+   *
+   * 한쪽만 설정한 상태를 "켜짐" 으로 보지 않는다. secret 없이 code 교환을 시도하면
+   * 프로바이더가 `invalid_client` 로 거절하고, 그 실패는 사용자가 버튼을 누른 뒤에야 보인다.
+   */
+  get naverOAuth(): { clientId: string; clientSecret: string } | null {
+    const clientId = process.env.NAVER_CLIENT_ID?.trim();
+    const clientSecret = process.env.NAVER_CLIENT_SECRET?.trim();
+    if (!clientId || !clientSecret) return null;
+    return { clientId, clientSecret };
+  },
+  get googleOAuth(): { clientId: string; clientSecret: string } | null {
+    const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+    if (!clientId || !clientSecret) return null;
+    return { clientId, clientSecret };
+  },
   get appOrigin(): string {
     return (process.env.APP_ORIGIN ?? 'http://localhost:3000').replace(/\/$/, '');
   },

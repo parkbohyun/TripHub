@@ -2,7 +2,7 @@ import { BrandMark } from '@/components/brand';
 import { Icon } from '@/components/icons';
 import Link from 'next/link';
 import { headers } from 'next/headers';
-import { SignInButtons } from '@/components/sign-in-buttons';
+import { SignInPanel } from '@/components/sign-in-panel';
 import { InstallButton } from '@/components/install';
 import { TopBar } from '@/components/top-bar';
 import { Empty, FOCUS_RING, Money } from '@/components/ui';
@@ -181,9 +181,9 @@ function Landing({ inIOSApp }: { inIOSApp: boolean }) {
           넣었는데, 셋을 같은 무게로 늘어놓으면 무엇이 이 앱의 쓸모인지가 흐려진다.
         */}
         <h1 className="text-display font-bold tracking-tight">
-          여행 끝나고
+          복잡한 정산을
           <br />
-          돈 얘기 안 하게
+          트립허브에서 한번에
         </h1>
         <p className="text-body leading-relaxed text-(--color-ink-soft)">
           같이 일정을 짜고 지출을 넣어두면, 누가 누구에게 얼마를 보낼지까지 정리해
@@ -194,12 +194,10 @@ function Landing({ inIOSApp }: { inIOSApp: boolean }) {
       <SettlementProof />
 
       {/*
-        **누르면 곧바로 그 인증으로 간다** (`sign-in-buttons.tsx`).
-
-        전에는 카카오 버튼이 `/login` 으로 가서 같은 선택지를 한 번 더 골라야 했고, 버튼
-        문구도 셋이 제각각이었다 (사용자 지적). `/login` 도 같은 묶음을 쓴다.
+        소셜 원형 버튼 넷 + 이메일 폼 + (설정돼 있으면) 심사용 입구.
+        `/login` 이 **같은 컴포넌트**를 쓴다 (`sign-in-panel.tsx` 주석).
       */}
-      <SignInButtons inIOSApp={inIOSApp} />
+      <SignInPanel inIOSApp={inIOSApp} />
 
       <div className="space-y-3 border-t border-(--color-line) pt-6">
         <p className="text-meta text-(--color-ink-soft)">

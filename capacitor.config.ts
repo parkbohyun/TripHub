@@ -40,7 +40,8 @@ const config: CapacitorConfig = {
      * 서비스 워커를 돌린다 — 이게 꺼져 있으면 오프라인 지출 입력이 iOS 앱에서 죽는다.
      *
      * 대가로 웹뷰가 `trip.d-hub.kr`(Info.plist `WKAppBoundDomains`) 밖으로 못 나간다.
-     * 카카오 로그인은 그래서 시스템 인증 창으로 띄운다 (`ios/App/App/KakaoAuthPlugin.swift`).
+     * 소셜 로그인(카카오·네이버·구글)은 그래서 시스템 인증 창으로 띄운다
+     * (`ios/App/App/SocialAuthPlugin.swift`).
      * 도메인을 바꾸면 `server.url` 과 `WKAppBoundDomains` 를 함께 고친다 (최대 10개).
      */
     limitsNavigationsToAppBoundDomains: true,

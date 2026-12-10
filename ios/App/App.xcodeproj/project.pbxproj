@@ -15,7 +15,7 @@
 		504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		504EC3F11FED79650016851F /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3F01FED79650016851F /* SceneDelegate.swift */; };
-		504EC3F31FED79650016851F /* KakaoAuthPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3F21FED79650016851F /* KakaoAuthPlugin.swift */; };
+		504EC3F31FED79650016851F /* SocialAuthPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3F21FED79650016851F /* SocialAuthPlugin.swift */; };
 		504EC3F51FED79650016851F /* TripHubViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3F41FED79650016851F /* TripHubViewController.swift */; };
 		504EC3F71FED79650016851F /* AppleAuthPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3F61FED79650016851F /* AppleAuthPlugin.swift */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
@@ -31,7 +31,7 @@
 		504EC3111FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		504EC3F01FED79650016851F /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
-		504EC3F21FED79650016851F /* KakaoAuthPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KakaoAuthPlugin.swift; sourceTree = "<group>"; };
+		504EC3F21FED79650016851F /* SocialAuthPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialAuthPlugin.swift; sourceTree = "<group>"; };
 		504EC3F41FED79650016851F /* TripHubViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripHubViewController.swift; sourceTree = "<group>"; };
 		504EC3F61FED79650016851F /* AppleAuthPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleAuthPlugin.swift; sourceTree = "<group>"; };
 		504EC3F81FED79650016851F /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
@@ -75,7 +75,7 @@
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				504EC3F01FED79650016851F /* SceneDelegate.swift */,
 				504EC3F41FED79650016851F /* TripHubViewController.swift */,
-				504EC3F21FED79650016851F /* KakaoAuthPlugin.swift */,
+				504EC3F21FED79650016851F /* SocialAuthPlugin.swift */,
 				504EC3F61FED79650016851F /* AppleAuthPlugin.swift */,
 				504EC3F81FED79650016851F /* App.entitlements */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -172,7 +172,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				504EC3F11FED79650016851F /* SceneDelegate.swift in Sources */,
 				504EC3F51FED79650016851F /* TripHubViewController.swift in Sources */,
-				504EC3F31FED79650016851F /* KakaoAuthPlugin.swift in Sources */,
+				504EC3F31FED79650016851F /* SocialAuthPlugin.swift in Sources */,
 				504EC3F71FED79650016851F /* AppleAuthPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

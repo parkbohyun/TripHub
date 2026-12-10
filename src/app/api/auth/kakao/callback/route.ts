@@ -44,7 +44,18 @@ export async function GET(req: Request) {
 
     if (appChallenge) {
       const handoff = await signHandoff(
-        { profile, returnTo, challenge: appChallenge },
+        {
+          // 코드의 `sub` 는 문자열이다 (`app-handoff.ts` 의 `HandoffIdentity` 주석) —
+          // 카카오 회원번호는 여기서 문자열로, `app-complete` 에서 숫자로 돌아간다
+          identity: {
+            provider: 'kakao',
+            sub: String(profile.kakaoId),
+            nickname: profile.nickname,
+            avatarUrl: profile.avatarUrl,
+          },
+          returnTo,
+          challenge: appChallenge,
+        },
         env.sessionSecret,
       );
       return Response.redirect(`${APP_CALLBACK}?code=${encodeURIComponent(handoff)}`, 302);
