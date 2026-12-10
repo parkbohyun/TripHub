@@ -7,11 +7,11 @@ import { PasswordField } from '@/components/password-field';
 import { Button, INPUT_CLASS, INPUT_CLASS_ERROR } from '@/components/ui';
 
 /**
- * 이메일 로그인 폼 — **첫 화면(`/`)·`/login`·`/login/email` 이 같은 것을 쓴다.**
+ * 이메일 로그인 폼 — **`/login` 과 `/login/email` 이 같은 것을 쓴다.**
  *
- * ## 왜 첫 화면으로 올라왔나
+ * ## 왜 접히지 않고 펼쳐져 있나
  *
- * 전에는 첫 화면에 `이메일로 계속하기` 버튼이 있고, 누르면 `/login/email` 에서 폼이
+ * 전에는 로그인 화면에 `이메일로 계속하기` 버튼이 있고, 누르면 `/login/email` 에서 폼이
  * 펼쳐졌다. 즉 **이미 이메일을 쓰기로 정한 사람에게 화면을 한 번 더 넘기게** 했다
  * (사용자 지적). 소셜이 원형 버튼 한 줄로 접힌 뒤에는 폼을 둘 자리가 생겼으므로,
  * 입력칸을 처음부터 보여주고 선택 단계를 없앤다.
@@ -23,9 +23,9 @@ import { Button, INPUT_CLASS, INPUT_CLASS_ERROR } from '@/components/ui';
 export function EmailLogin({
   next,
   /**
-   * **첫 화면에서는 끈다.** 폼이 화면 중간에 있는데 자동 포커스를 주면 모바일에서
-   * 키보드가 올라오며 화면이 폼까지 스크롤된다 — 제품 설명을 읽기도 전에 입력칸만
-   * 남는다. 이메일을 쓰려고 `/login/email` 로 온 사람에게는 켠다.
+   * **`/login` 에서는 끈다.** 그 화면은 소셜 버튼이 위에 있고 폼이 그 아래인데, 자동
+   * 포커스를 주면 모바일에서 키보드가 올라오며 화면이 폼까지 스크롤된다 — 소셜 버튼을
+   * 보기도 전에 입력칸만 남는다. 이메일을 쓰려고 `/login/email` 로 온 사람에게는 켠다.
    */
   autoFocus = false,
 }: {

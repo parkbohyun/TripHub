@@ -3426,21 +3426,15 @@ try {
     /** 가입·재설정 모두 확인 칸이 있다 (사용자 요청) */
     check('가입 화면에 비밀번호 확인 칸이 있다', /비밀번호 확인/.test(signupHtml));
 
-    const landing = await fetch(`${BASE}/`);
-    const landingHtml = await landing.text();
-    check('랜딩의 카카오 버튼이 인가 주소로 바로 간다',
-      /href="\/api\/auth\/kakao\/start"[^>]*aria-label="카카오로 계속하기"/.test(landingHtml));
-    check('랜딩에 이메일 폼이 바로 있다', /type="email"/.test(landingHtml));
-    check('  └ 옛 문구가 남지 않았다',
-      !/카카오로 시작하기/.test(landingHtml) && !/이미 계정이 있나요/.test(landingHtml));
-
     /**
      * **켜진 프로바이더만 그려진다** (`server/oauth.ts` 의 `configuredProviders`).
      * 키가 없으면 버튼이 없어야 하고, 있으면 그 주소로 가야 한다 — 둘 중 어느 쪽인지는
      * 스모크가 환경을 보고 판단할 수 없으므로 **짝이 맞는지**만 본다.
      */
+    /** `next` 없는 `/login` — 위 `loginHtml` 은 `?next=` 가 붙어 href 가 달라진다 */
+    const loginPlainHtml = await (await fetch(`${BASE}/login`)).text();
     for (const provider of ['naver', 'google']) {
-      const hasButton = new RegExp(`href="/api/auth/${provider}/start"`).test(landingHtml);
+      const hasButton = new RegExp(`href="/api/auth/${provider}/start"`).test(loginPlainHtml);
       const startRes = await fetch(`${BASE}/api/auth/${provider}/start`, { redirect: 'manual' });
       const configured = startRes.status !== 404;
       check(`${provider} 버튼과 라우트가 같은 상태다 (${configured ? '켜짐' : '꺼짐'})`,
@@ -3452,7 +3446,112 @@ try {
       welcome.status === 307 || welcome.status === 302, `status=${welcome.status}`);
   }
 
-  console.log('\n── 16. 심사용 로그인 (구글 플레이 심사자 경로)');
+  /**
+   * 구글 OAuth 브랜드 심사가 **실제로 반려한 네 가지**를 검사한다 (2026-12-11).
+   *
+   * 사람이 눈으로 보면 전부 괜찮아 보였던 것이 핵심이다 — 브랜드도 분명하고 방침도
+   * 72KB 였다. 그런데 심사 도구가 보는 것은 **응답 본문과 메타 태그**뿐이고, 거기서는
+   * 넷 다 틀려 있었다. 그래서 눈이 아니라 바이트로 확인한다.
+   *
+   * `curl` 과 같은 조건에서 본다: 자바스크립트를 실행하지 않고 SSR 결과만 읽는다.
+   * 클라이언트에서 그려지는 글자는 심사자에게 없는 것과 같다.
+   */
+  console.log('\n── 16. 공개 소개 페이지 (구글 OAuth 브랜드 심사 조건)');
+  {
+    const landing = await fetch(`${BASE}/`);
+    const landingHtml = await landing.text();
+    check('첫 화면이 로그인 없이 열린다', landing.status === 200, `status=${landing.status}`);
+
+    /**
+     * **본문에 앱 이름이 로마자로 있어야 한다.** 구글 동의 화면의 앱 이름(`TripHub`)과
+     * 대조되는 자리다. 반려 당시 `/` 본문에는 `TripHub` 가 **0회**였다 — 제목 태그에만
+     * 있었고 보이는 글자는 `트립허브`, 로고는 `aria-hidden` SVG 였다.
+     *
+     * `<body>` 안쪽만 센다. `<title>`·`og:*` 는 심사자가 "홈페이지에 적힌 이름" 으로
+     * 보지 않는다.
+     */
+    const landingBody = landingHtml.replace(/^[\s\S]*?<body[^>]*>/, '');
+    check('  └ 본문에 앱 이름 "TripHub" 가 있다 (동의 화면과 같은 글자)',
+      landingBody.includes('TripHub'));
+    check('  └ 앱의 목적을 설명한다', /여행 일정을\s*<\/?strong>?\s*함께 짜고|함께 짜고/.test(landingBody)
+      && /정산/.test(landingBody));
+
+    /** 로그인 화면이 첫 화면을 **대신하지 않아야** 한다 — 반려 사유 그대로다 */
+    check('  └ 첫 화면 자체가 로그인 폼이 아니다', !/type="password"/.test(landingBody));
+    check('  └ 로그인은 링크로 간다', /href="\/login"/.test(landingBody));
+
+    /**
+     * **`index` 와 `follow` 둘 다 필요하다.** 심사 도구는 홈페이지에서 방침 링크를
+     * 따라가 읽는데, 루트 레이아웃이 사이트 전체에 걸어 둔 `nofollow` 때문에 따라오지
+     * 못해 "방침에 충분한 내용이 없다" 로 반려됐다. 내용이 아니라 접근 문제였다.
+     */
+    for (const [path, label] of [
+      ['/', '첫 화면'],
+      ['/privacy', '개인정보처리방침'],
+      ['/support', '고객 지원'],
+      ['/delete-account', '계정 삭제'],
+    ]) {
+      const res = await fetch(`${BASE}${path}`);
+      const html = await res.text();
+      const meta = /<meta name="robots" content="([^"]*)"/.exec(html)?.[1] ?? '(없음)';
+      check(`  └ ${label}(${path})이 색인·추적 가능하다`,
+        res.status === 200 && !/noindex/.test(meta) && !/nofollow/.test(meta),
+        `status=${res.status} robots=${meta}`);
+    }
+
+    /** 반대쪽 — 로그인·여행 화면은 계속 막혀 있어야 한다 (기본값이 차단인지 확인) */
+    const loginRobots = /<meta name="robots" content="([^"]*)"/.exec(
+      await (await fetch(`${BASE}/login`)).text())?.[1] ?? '(없음)';
+    check('  └ 로그인 화면은 색인하지 않는다', /noindex/.test(loginRobots), `robots=${loginRobots}`);
+
+    check('첫 화면에 방침 링크가 있다', /href="\/privacy"/.test(landingBody));
+
+    /**
+     * 구글 API 서비스 사용자 데이터 정책이 요구하는 **제한적 사용** 문장과, 받는
+     * 범위(`openid profile`)가 방침에 적혀 있는지 본다. `server/oauth.ts` 가 보내는
+     * 범위와 문서가 어긋나면 그 자체가 반려 사유다.
+     */
+    const privacyHtml = await (await fetch(`${BASE}/privacy`)).text();
+    check('방침에 구글 사용자 데이터 절이 있다', /구글 계정으로 로그인하면/.test(privacyHtml));
+    check('  └ 요청하는 범위를 글자로 적는다',
+      /openid/.test(privacyHtml) && /profile/.test(privacyHtml));
+    check('  └ 제한적 사용 약속이 있다', /제한적 사용/.test(privacyHtml));
+    check('  └ 이메일을 요청하지 않는다고 적는다', /이메일 주소를 요청하지 않습니다/.test(privacyHtml));
+    check('  └ 연결 해제·삭제 방법을 적는다', /연결된 앱/.test(privacyHtml));
+
+    /** 사이트맵이 공개 네 개를 가리키고, **운영 주소**로 적혀 있어야 한다 */
+    const sitemapRes = await fetch(`${BASE}/sitemap.xml`);
+    const sitemapXml = await sitemapRes.text();
+    check('사이트맵이 열린다', sitemapRes.status === 200, `status=${sitemapRes.status}`);
+    check('  └ 공개 페이지 네 개가 들어 있다',
+      ['/privacy', '/support', '/delete-account'].every((p) => sitemapXml.includes(`${BASE}${p}`))
+        && sitemapXml.includes(`<loc>${BASE}/</loc>`));
+    /**
+     * 윈도우에서 빌드해 NAS 로 옮기므로, 정적으로 구우면 **빌드 환경의 기본값**
+     * (`http://localhost:3000`)이 운영 사이트에 박힌다 (`app/sitemap.ts` 주석).
+     */
+    check('  └ 빌드 환경의 localhost 가 섞이지 않았다', !/localhost/.test(sitemapXml));
+
+    const robotsTxt = await (await fetch(`${BASE}/robots.txt`)).text();
+    check('robots.txt 가 사이트맵을 가리킨다', robotsTxt.includes(`${BASE}/sitemap.xml`));
+    /**
+     * 클라우드플레어 관리형 `robots.txt` 가 AI 학습 크롤러 차단 목록을 **엣지에서
+     * 덧붙인다.** 우리 파일이 그걸 대체해 버리면 조용히 사라지므로 확인한다
+     * (`app/robots.ts` 주석).
+     *
+     * **운영 도메인에서만 검사한다.** 로컬에는 클라우드플레어가 없으니 그 목록도 없는 게
+     * 맞다 — 거기서 실패시키면 "로컬 스모크는 원래 몇 개 실패한다" 를 배우게 되고,
+     * 그러면 진짜 실패도 함께 묻힌다.
+     */
+    if (new URL(BASE).hostname.endsWith('d-hub.kr')) {
+      check('  └ 클라우드플레어 AI 크롤러 차단이 남아 있다', /GPTBot/.test(robotsTxt),
+        'app/robots.ts 가 관리형 내용을 대체했을 수 있다');
+    } else {
+      console.log('   (클라우드플레어 robots 검사는 운영 도메인에서만 — 건너뜀)');
+    }
+  }
+
+  console.log('\n── 17. 심사용 로그인 (구글 플레이 심사자 경로)');
   {
     /**
      * 이 경로는 **아이디가 하나로 고정**돼 있어 비밀번호만 노리는 공격이 가능하다.
@@ -3475,13 +3574,16 @@ try {
     console.log(`   심사용 로그인: ${enabled ? '켜짐' : '꺼짐 (404)'}`);
 
     /**
-     * 입구는 `/login/email` 맨 아래에만 있다. 첫 화면은 스크롤 없이 한 화면이어야 해서
-     * (사용자 요청) 실제 이용자가 쓰지 않는 입구를 올려 두지 않는다.
+     * 입구는 `/login/email` 맨 아래에만 있다 — 실제 이용자가 쓰지 않는 입구를 모두가
+     * 보는 화면에 올려 두지 않는다.
      *
      * **그래서 거기까지 가는 길을 여기서 검사한다.** 앱에는 주소창이 없으므로 심사자가
-     * 닿는 유일한 방법이 링크 세 개다 — `이메일로 가입` → `로그인` → `심사용 로그인`.
-     * 하나만 끊겨도 심사자는 앱에 들어올 수 없고, 그건 거부 사유가 된다
+     * 닿는 유일한 방법이 링크 세 개다 — `이메일로 새 계정 만들기` → `로그인` →
+     * `심사용 로그인`. 하나만 끊겨도 심사자는 앱에 들어올 수 없고, 그건 거부 사유가 된다
      * (`docs/appstore-review-notes.md`, `deploy/play/app-access.md`).
+     *
+     * 1단계가 `/login` 이 아니라 `/signup` 인 이유: `/login` 에는 입구가 없고, 가입
+     * 화면만 `/login/email` 을 직접 가리킨다 (`signup-form.tsx`).
      */
     const landingForReview = await (await fetch(`${BASE}/`)).text();
     check('첫 화면에 /signup 링크가 있다 (심사 경로 1/3)',
@@ -3494,8 +3596,10 @@ try {
     check(`  └ /login/email 의 심사용 입구가 설정과 맞다 (${enabled ? '있음' : '없음'})`,
       /심사용 로그인/.test(emailLoginHtml) === enabled);
 
-    /** 첫 화면에는 **없어야** 한다 — 올라오면 "한 화면" 이 다시 깨진 것이다 */
+    /** 첫 화면과 로그인 화면에는 **없어야** 한다 */
     check('첫 화면에는 심사용 입구가 없다', !/심사용 로그인/.test(landingForReview));
+    check('로그인 화면에도 심사용 입구가 없다',
+      !/심사용 로그인/.test(await (await fetch(`${BASE}/login`)).text()));
 
     if (!enabled) {
       check('꺼져 있으면 POST 가 404', res.status === 404, `status=${res.status}`);
@@ -3531,7 +3635,7 @@ try {
   if (err?.stack) console.log(err.stack.split('\n').slice(1, 4).join('\n'));
 } finally {
 
-  console.log('\n── 17. 정리');
+  console.log('\n── 18. 정리');
   for (const id of [tripId, drinkTripId, ...extraTripIds]) {
     if (!id) continue;
     await sql`DELETE FROM audit_log WHERE trip_id = ${id}`;

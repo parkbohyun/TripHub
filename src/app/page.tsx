@@ -1,21 +1,34 @@
 import Link from 'next/link';
-import { headers } from 'next/headers';
-import { SignInScreen } from '@/components/sign-in-screen';
+import { LandingScreen } from '@/components/landing-screen';
 import { InstallButton } from '@/components/install';
 import { TopBar } from '@/components/top-bar';
 import { Empty, Money } from '@/components/ui';
 import { VerifyEmailNotice } from '@/components/verify-email-notice';
 import { ddayLabel, periodLabel } from '@/lib/dates';
-import { isIOSAppUA } from '@/lib/native-app';
 import { getCurrentUser } from '@/server/auth';
 import { listMyTrips } from '@/server/repo/trips';
 import { NewTripButton } from './new-trip';
 
 export const dynamic = 'force-dynamic';
 
+/**
+ * **색인을 명시적으로 허용한다.** 루트 레이아웃은 사이트 전체를 `noindex, nofollow` 로
+ * 두는데(`layout.tsx`), 이 주소는 공개 소개 페이지라 예외다.
+ *
+ * `follow` 가 특히 중요하다 — 구글 OAuth 브랜드 심사는 홈페이지에서 개인정보처리방침으로
+ * 가는 링크를 따라가 확인한다. `nofollow` 가 걸려 있으면 그 링크가 화면에 보여도 심사
+ * 도구는 따라가지 않고, "방침에 충분한 내용이 없다" 로 돌아온다.
+ *
+ * 로그인한 사람에게는 이 주소가 여행 목록이지만 그쪽은 걱정할 일이 아니다 — 크롤러는
+ * 로그인하지 않으므로 소개 페이지만 본다. 응답 자체도 `private, no-store` 다.
+ */
+export const metadata = {
+  robots: { index: true, follow: true },
+};
+
 export default async function Home() {
   const user = await getCurrentUser();
-  if (!user) return <Landing inIOSApp={isIOSAppUA((await headers()).get('user-agent'))} />;
+  if (!user) return <LandingScreen />;
 
   const all = await listMyTrips(user.id);
   const active = all.filter((t) => !t.archivedAt);
@@ -154,16 +167,3 @@ function TripCard({ trip }: { trip: Awaited<ReturnType<typeof listMyTrips>>[numb
   );
 }
 
-/**
- * 로그인 전 첫 화면 — 내용은 전부 `components/sign-in-screen.tsx` 에 있다.
- *
- * `/login` 과 **같은 한 장**을 쓴다. 초대 링크나 보호된 주소로 들어온 사람은 `/login` 을
- * 먼저 보게 되는데, 그 사람에게는 **그쪽이 첫 화면**이다 — 두 곳이 다르게 생길 이유가 없다.
- *
- * 전에는 여기에 정산 예시 카드(`4명이 쓴 지출 12건 → 송금 3건`)가 있었다. 제품이 내놓는
- * 답을 보여준다는 뜻이었지만, 로그인하려고 온 사람에게는 **버튼까지 가는 길을 막는 것**
- * 이었다 (사용자 지적). 그 설명이 다시 필요해지면 로그인 화면이 아니라 소개 페이지에 둔다.
- */
-function Landing({ inIOSApp }: { inIOSApp: boolean }) {
-  return <SignInScreen inIOSApp={inIOSApp} />;
-}

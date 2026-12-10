@@ -12,14 +12,27 @@ export const metadata: Metadata = {
   applicationName: 'TripHub',
   appleWebApp: { capable: true, statusBarStyle: 'default', title: 'TripHub' },
   formatDetection: { telephone: false },
-  robots: { index: false, follow: false }, // 초대 링크 기반 서비스 — 검색 노출 불필요
   /**
-   * 네이버 서치어드바이저 사이트 소유 확인.
+   * **기본은 차단이다.** 이 앱의 주소 대부분(`/t/*`, `/settings`, `/i/<토큰>`)은 남의
+   * 여행이거나 자격증명이라 검색에 떠서는 안 된다. 그래서 루트에서 전부 막고,
+   * **공개해야 하는 페이지만 자기 파일에서 `index: true` 로 뒤집는다**:
+   * `/`(`page.tsx`), `/privacy`, `/support`, `/delete-account`.
    *
-   * 소유 확인과 색인은 별개다 — 위 `robots: index:false` 가 켜져 있는 동안은
-   * 확인이 되어도 검색 결과에 나오지 않는다. 색인을 원하면 그 설정을 함께 바꿔야 한다.
-   * (`/t/*` 같은 여행 내부 화면은 계속 막아야 하므로 전면 해제는 하지 않는다.)
+   * 반대로(기본 허용 + 막을 곳에 `noindex`) 하지 않는 이유: 새 화면을 만들 때 깜빡하면
+   * 그 화면이 **공개된다.** 지금 방향으로 깜빡하면 공개되지 않을 뿐이다 — 틀렸을 때
+   * 덜 나쁜 쪽을 기본값으로 둔다.
+   *
+   * ## 왜 전면 차단이 문제가 됐나 (2026-12-11)
+   *
+   * 구글 OAuth 브랜드 심사가 **"개인정보처리방침에 충분한 내용이 없다"** 로 반려했는데,
+   * `/privacy` 는 72KB 짜리 문서였다. 원인은 내용이 아니라 `nofollow` 였다 — 심사 도구는
+   * 홈페이지에서 방침 링크를 **따라가서** 확인하고, `nofollow` 가 걸려 있으면 링크가
+   * 화면에 보여도 따라가지 않는다. 그래서 `index` 뿐 아니라 **`follow` 도 함께** 풀어야
+   * 한다. 둘은 다른 것이다: `index` 는 이 페이지를 결과에 넣을지, `follow` 는 이 페이지의
+   * 링크를 따라갈지다.
    */
+  robots: { index: false, follow: false },
+  /** 네이버 서치어드바이저 사이트 소유 확인 — 색인 설정과는 별개다 */
   verification: { other: { 'naver-site-verification': '2fa326f66bef94925f511623ff3043060552b35c' } },
   manifest: '/manifest.webmanifest',
   icons: {

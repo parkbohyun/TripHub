@@ -9,7 +9,7 @@ Play Console → **앱 콘텐츠 → 앱 액세스 권한** 에 넣는 내용.
 ## 무엇을 고르는가
 
 **"모든 기능을 제한 없이 사용할 수 있는 것은 아닙니다"** 를 고른다.
-이 앱은 로그인 없이는 랜딩·개인정보처리방침 외에 아무 화면도 열리지 않는다.
+이 앱은 로그인 없이는 소개 페이지·개인정보처리방침·지원·계정 삭제 외에 아무 화면도 열리지 않는다.
 
 그다음 **안내 추가** 를 눌러 아래 칸을 채운다.
 
@@ -40,7 +40,7 @@ Play Console → **앱 콘텐츠 → 앱 액세스 권한** 에 넣는 내용.
 ```
 UI is Korean only. Do NOT use the yellow round Kakao button - it needs a Korean Kakao account.
 
-1. Launch the app. Under the email/password form, tap "이메일로 가입".
+1. Launch the app. On the intro screen, tap "이메일로 새 계정 만들기".
 2. At the bottom of that screen, tap "로그인".
 3. At the bottom of the next screen, tap "심사용 로그인".
 4. Enter the username and password above, tap "로그인".
@@ -142,7 +142,7 @@ ssh … "cd /volume1/docker/triphub/current && \
    **저장**. 항목을 지우고 새로 만들 필요는 없다. 이름(`Reviewer sign-in (all features)`)과
    기타 정보는 그대로 둔다.
 
-3. **새 값으로 실제 로그인해 본다** — 앱(또는 `https://trip.d-hub.kr/login` 의
+3. **새 값으로 실제 로그인해 본다** — 앱(또는 `https://trip.d-hub.kr/login/email` 의
    `심사용 로그인`)에서 직접 들어가, 여행 목록에 `[데모]` 두 건이 보이는지까지 본다.
    자격증명이 맞는 것과 **심사자가 볼 화면이 비어 있지 않은 것**은 다른 문제다.
 
