@@ -67,9 +67,15 @@ export function EmailLogin({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4" noValidate>
-      <div className="space-y-1.5">
-        <label htmlFor={emailId} className="block text-caption font-medium text-(--color-ink-soft)">
+    <form onSubmit={submit} className="space-y-2.5" noValidate>
+      <div>
+        {/*
+          레이블은 **보조기기에만** 남긴다 (`PasswordField` 의 `labelHidden` 주석과 같은 이유) —
+          로그인 화면을 스크롤 없이 담기 위해서다. placeholder 는 `you@example.com` 이 아니라
+          `이메일` 이다: 글자를 치면 placeholder 가 사라지므로, 거기에 **예시**를 넣으면
+          남는 것이 없고 **이름**을 넣으면 적어도 치는 동안만 사라진다.
+        */}
+        <label htmlFor={emailId} className="sr-only">
           이메일
         </label>
         <input
@@ -83,7 +89,7 @@ export function EmailLogin({
           autoFocus={autoFocus}
           aria-invalid={error ? true : undefined}
           className={error ? INPUT_CLASS_ERROR : INPUT_CLASS}
-          placeholder="you@example.com"
+          placeholder="이메일"
         />
       </div>
 
@@ -95,6 +101,7 @@ export function EmailLogin({
         value={password}
         onChange={setPassword}
         label="비밀번호"
+        labelHidden
         autoComplete="current-password"
         showStrength={false}
         required
@@ -114,31 +121,29 @@ export function EmailLogin({
         로그인
       </Button>
 
-      {/* 가입과 비밀번호 찾기를 **폼 바로 아래** 둔다 — 계정이 없는 사람도 이 화면으로 온다 */}
+      {/*
+        가입과 비밀번호 찾기를 **한 줄로** 묶는다 — 계정이 없는 사람도, 잊은 사람도 이
+        화면으로 온다. 둘 다 폼 바로 아래 있어야 한다.
+
+        전에는 이 아래에 "재설정은 **확인된 주소에만** 간다 · 소셜로도 들어올 수 있다" 는
+        세 줄짜리 설명이 붙어 있었다. 뺀 이유는 두 가지다. 로그인 화면을 **스크롤 없이**
+        담아야 하고(사용자 요청), 그 설명은 **`/forgot-password` 화면에 이미 같은 내용이
+        더 자세히 있다.** 지금 필요한 사람은 링크를 누르는 사람뿐이고, 그 사람은 다음
+        화면에서 바로 읽는다 — 모두에게 미리 읽히려고 세 줄을 둘 이유가 없다.
+      */}
       <p className="text-center text-meta text-(--color-ink-soft)">
-        처음이신가요?{' '}
         <Link
           href={next ? `/signup?next=${encodeURIComponent(next)}` : '/signup'}
           className="text-(--color-brand-ink) underline"
         >
           이메일로 가입
         </Link>
-      </p>
-
-      {/*
-        **확인된 주소에만** 재설정 링크를 보낼 수 있으므로 소셜 경로도 함께 알린다 —
-        조건을 못 채우는 사람에게 유일한 길이다.
-
-        문구에서 버튼의 **위치**를 말하지 않는다 ("위의", "이전 화면의"). 이 폼은 소셜
-        버튼이 함께 있는 화면과 없는 화면에 모두 들어가므로, 자리를 가리키는 말은 한쪽에서
-        반드시 거짓이 된다.
-      */}
-      <p className="text-caption leading-relaxed text-(--color-ink-soft)">
+        <span className="px-2 text-(--color-line)" aria-hidden>
+          ·
+        </span>
         <Link href="/forgot-password" className="text-(--color-brand-ink) underline">
-          비밀번호를 잊으셨나요?
-        </Link>{' '}
-        확인된 이메일로 재설정 링크를 보내 드립니다. 계정에 카카오·구글·네이버를 연결해
-        두셨다면 그 버튼으로도 들어올 수 있습니다.
+          비밀번호 찾기
+        </Link>
       </p>
     </form>
   );

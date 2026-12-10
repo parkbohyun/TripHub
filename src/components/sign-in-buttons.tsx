@@ -23,10 +23,10 @@ import { FOCUS_RING } from './ui';
  *
  * ## 글자가 없어도 되는가
  *
- * 버튼 자체에는 없다. 대신 **줄 위에 한 줄짜리 설명**을 둔다 — 원 넷만 떠 있으면 그게
- * 로그인이라는 걸 알려주는 것이 아무것도 없다. 보조기기에는 `aria-label` 로 `카카오로
- * 계속하기` 처럼 **원래 문구가 그대로** 읽힌다. 아이콘만 두고 레이블까지 없애는 것은
- * 접근성에서 가장 흔한 사고다.
+ * 버튼 자체에는 없다. 보조기기에는 `aria-label` 로 `카카오로 계속하기` 처럼 **원래 문구가
+ * 그대로** 읽힌다 — 아이콘만 두고 레이블까지 없애는 것은 접근성에서 가장 흔한 사고다.
+ * 눈으로 보는 사람에게는 **바로 아래 구분선**이 `또는 이메일로` 라고 말해 준다
+ * (`sign-in-panel.tsx`): 그러면 위쪽 원들이 이메일이 아닌 로그인이라는 뜻이 선다.
  *
  * ## 애플만 `<button>` 이고 나머지는 `<a>` 다 — `next/link` 로 바꾸지 않는다
  *
@@ -70,8 +70,6 @@ export function SignInButtons({
 
   return (
     <div className="space-y-3">
-      <p className="text-center text-caption text-(--color-ink-soft)">소셜 계정으로 계속하기</p>
-
       {/* `justify-center` + `gap` — 버튼 수가 둘이든 넷이든 가운데 정렬이 유지된다 */}
       <div className="flex items-center justify-center gap-4">
         <SocialLink provider="kakao" href={`/api/auth/kakao/start${q}`} />
@@ -95,9 +93,15 @@ export function SignInButtons({
   );
 }
 
-/** 지름·그림자·포커스를 한 곳에서 정한다 — 넷이 다르게 생기면 지침 4.8 이 깨진다 */
+/**
+ * 지름·그림자·포커스를 한 곳에서 정한다 — 넷이 다르게 생기면 지침 4.8 이 깨진다.
+ *
+ * 48px 다. 화면 하나에 담으려고 56px 에서 줄였는데, **44pt 아래로는 내리지 않는다** —
+ * 애플 HIG·머티리얼이 함께 정한 최소 터치 영역이고, 그 밑으로 가면 지침 4.8 이 아니라
+ * 손가락이 문제가 된다.
+ */
 const CIRCLE =
-  'flex h-14 w-14 shrink-0 items-center justify-center rounded-full shadow-(--shadow-card) ' +
+  'flex h-12 w-12 shrink-0 items-center justify-center rounded-full shadow-(--shadow-card) ' +
   'transition-opacity active:opacity-70 disabled:opacity-60';
 
 function SocialLink({ provider, href }: { provider: SocialProvider; href: string }) {
@@ -107,7 +111,7 @@ function SocialLink({ provider, href }: { provider: SocialProvider; href: string
       aria-label={`${SOCIAL_LABEL[provider]}로 계속하기`}
       className={`${CIRCLE} ${SOCIAL_SKIN[provider]} ${FOCUS_RING}`}
     >
-      <SocialMark provider={provider} size={provider === 'naver' ? 20 : 26} />
+      <SocialMark provider={provider} size={provider === 'naver' ? 18 : 23} />
     </a>
   );
 }
@@ -126,7 +130,7 @@ function AppleCircle({ busy, onClick }: { busy: boolean; onClick: () => void }) 
       aria-busy={busy}
       className={`${CIRCLE} ${SOCIAL_SKIN.apple} ${FOCUS_RING}`}
     >
-      <SocialMark provider="apple" size={26} />
+      <SocialMark provider="apple" size={23} />
     </button>
   );
 }

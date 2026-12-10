@@ -1,10 +1,8 @@
-import { BrandMark } from '@/components/brand';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { SignInPanel } from '@/components/sign-in-panel';
+import { SignInScreen } from '@/components/sign-in-screen';
 import { SOCIAL_LABEL, type SocialProvider } from '@/components/social-mark';
 import { isIOSAppUA } from '@/lib/native-app';
-import { TopBar } from '@/components/top-bar';
 import { getCurrentUser } from '@/server/auth';
 
 /**
@@ -26,6 +24,12 @@ function isSocialProvider(value: string | undefined): value is SocialProvider {
   return value === 'kakao' || value === 'apple' || value === 'google' || value === 'naver';
 }
 
+/**
+ * 로그인 화면 — 첫 화면(`/`)과 **같은 한 장**을 쓴다 (`components/sign-in-screen.tsx`).
+ *
+ * 로그인이 필요한 화면과 초대 링크가 `?next=` 를 붙여 이리로 보내므로 이 주소는 없앨 수
+ * 없다. 그렇게 들어온 사람에게는 **이 화면이 첫 화면**이라, 다르게 생길 이유가 없다.
+ */
 export default async function LoginPage({
   searchParams,
 }: {
@@ -39,40 +43,7 @@ export default async function LoginPage({
 
   // `카카오 ` 처럼 뒤에 공백을 붙여 두면 이름이 없을 때 문장이 그대로 자연스럽다
   const who = isSocialProvider(p) ? `${SOCIAL_LABEL[p]} ` : '';
-  const message = e ? (MESSAGES[e]?.(who) ?? '로그인에 실패했습니다. 다시 시도해 주세요.') : null;
+  const notice = e ? (MESSAGES[e]?.(who) ?? '로그인에 실패했습니다. 다시 시도해 주세요.') : null;
 
-  return (
-    <>
-      <TopBar loggedIn={false} />
-      <main className="mx-auto flex max-w-md flex-col justify-center gap-8 px-6 py-16">
-        <div className="space-y-3">
-          <BrandMark size={32} />
-          {/*
-            첫 화면(`/`)과 **같은 주장을 같은 문장으로** 적는다. 전에는 여기만 "여행 일정과
-            지출을 함께 관리합니다" 였는데, 초대 링크를 눌러 이 화면으로 바로 들어온 사람은
-            첫 화면을 못 보므로 **이쪽이 그 사람에게는 첫 화면**이다.
-          */}
-          <h1 className="text-heading font-bold tracking-tight">복잡한 정산을 트립허브에서 한번에</h1>
-          <p className="text-body leading-relaxed text-(--color-ink-soft)">
-            같이 일정을 짜고 지출을 넣어두면, 누가 누구에게 얼마를 보낼지까지 정리해 드립니다.
-          </p>
-        </div>
-
-        {message && (
-          <p
-            role="alert"
-            className="rounded-(--radius-control) bg-(--color-brand-soft) px-4 py-3 text-body text-(--color-ink)"
-          >
-            {message}
-          </p>
-        )}
-
-        {/*
-          첫 화면과 **같은 묶음**이다. 로그인이 필요한 화면·초대 링크가 `?next=` 를 붙여
-          이리로 보내므로 이 화면은 없앨 수 없다 (`sign-in-panel.tsx`).
-        */}
-        <SignInPanel inIOSApp={inIOSApp} {...(next ? { next } : {})} />
-      </main>
-    </>
-  );
+  return <SignInScreen inIOSApp={inIOSApp} notice={notice} {...(next ? { next } : {})} />;
 }

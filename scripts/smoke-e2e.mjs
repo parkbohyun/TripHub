@@ -3475,17 +3475,27 @@ try {
     console.log(`   심사용 로그인: ${enabled ? '켜짐' : '꺼짐 (404)'}`);
 
     /**
-     * 입구는 **첫 화면과 `/login/email` 둘 다**에 있다 (0024). 전에는 `/login/email` 에만
-     * 있었는데, 거기로 가는 `이메일로 계속하기` 버튼이 없어지면서 **첫 화면에서 닿을 수
-     * 없게 됐다** — 앱에는 주소창이 없으므로 그건 심사자가 못 들어온다는 뜻이다.
-     * 심사 안내가 "첫 화면 맨 아래 심사용 로그인" 으로 적혀 있다
-     * (`docs/appstore-review-notes.md`, `deploy/play/app-access.md`). 꺼져 있으면 둘 다 없다.
+     * 입구는 `/login/email` 맨 아래에만 있다. 첫 화면은 스크롤 없이 한 화면이어야 해서
+     * (사용자 요청) 실제 이용자가 쓰지 않는 입구를 올려 두지 않는다.
+     *
+     * **그래서 거기까지 가는 길을 여기서 검사한다.** 앱에는 주소창이 없으므로 심사자가
+     * 닿는 유일한 방법이 링크 세 개다 — `이메일로 가입` → `로그인` → `심사용 로그인`.
+     * 하나만 끊겨도 심사자는 앱에 들어올 수 없고, 그건 거부 사유가 된다
+     * (`docs/appstore-review-notes.md`, `deploy/play/app-access.md`).
      */
-    for (const path of ['/', '/login/email']) {
-      const reviewEntry = /심사용 로그인/.test(await (await fetch(`${BASE}${path}`)).text());
-      check(`${path} 의 심사용 입구가 설정과 맞다 (${enabled ? '있음' : '없음'})`,
-        reviewEntry === enabled);
-    }
+    const landingForReview = await (await fetch(`${BASE}/`)).text();
+    check('첫 화면에 /signup 링크가 있다 (심사 경로 1/3)',
+      /href="\/signup"/.test(landingForReview));
+    const signupForReview = await (await fetch(`${BASE}/signup`)).text();
+    check('  └ 가입 화면에 /login/email 링크가 있다 (2/3)',
+      /href="\/login\/email"/.test(signupForReview));
+
+    const emailLoginHtml = await (await fetch(`${BASE}/login/email`)).text();
+    check(`  └ /login/email 의 심사용 입구가 설정과 맞다 (${enabled ? '있음' : '없음'})`,
+      /심사용 로그인/.test(emailLoginHtml) === enabled);
+
+    /** 첫 화면에는 **없어야** 한다 — 올라오면 "한 화면" 이 다시 깨진 것이다 */
+    check('첫 화면에는 심사용 입구가 없다', !/심사용 로그인/.test(landingForReview));
 
     if (!enabled) {
       check('꺼져 있으면 POST 가 404', res.status === 404, `status=${res.status}`);

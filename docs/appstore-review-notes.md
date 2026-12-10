@@ -59,11 +59,12 @@ The UI is Korean only. Please use the reviewer sign-in below, not Kakao
 login - Kakao requires a Korean Kakao account and may ask for extra SMS
 verification from your location.
 
-1. Launch the app. The first screen shows a row of round social sign-in
-   buttons (Apple, Kakao, Google, Naver) and, below them, an email and
-   password form. Scroll to the bottom of that screen.
-2. Tap the small underlined link "심사용 로그인" (Reviewer sign-in).
-3. Enter the User Name and Password provided above, then tap "로그인".
+1. Launch the app. The first screen has round social buttons (Apple, Kakao,
+   Google, Naver) and an email/password form. Under the form, tap
+   "이메일로 가입".
+2. At the bottom of that screen, tap "로그인".
+3. At the bottom of the next screen, tap "심사용 로그인" (Reviewer sign-in).
+4. Enter the User Name and Password provided above, then tap "로그인".
 
 This account is pre-provisioned with two demo trips and has no feature limits.
 
@@ -223,9 +224,9 @@ ssh … "cd /volume1/docker/triphub/current && \
 - [ ] 그 아이디·비밀번호로 **실제로 로그인되는지** (App Store Connect 에 넣은 값과 같은지)
 - [ ] 로그인 후 **`[데모]` 여행 2건이 보이는지**
 - [ ] 메모에 적은 화면 문구가 **실제 화면과 같은지** (`이메일로 가입` · `로그인` · `심사용 로그인` · `이 기기에서 로그아웃` · `계정 삭제`)
-- [ ] 첫 화면의 소셜 버튼이 **원형 아이콘 한 줄**이고 메모의 설명과 같은지 — 버튼에 글자가 없으므로 메모가 "a row of round social sign-in buttons" 로 적혀 있다 (앱에서 직접 본다)
+- [ ] 첫 화면의 소셜 버튼이 **원형 아이콘 한 줄**이고 메모의 설명과 같은지 — 버튼에 글자가 없으므로 메모가 "round social buttons (Apple, Kakao, Google, Naver)" 로 적혀 있다 (앱에서 직접 본다)
 - [ ] 그 원들의 **지름이 전부 같은지** — 지침 4.8 이 요구하는 것은 "같은 비중" 이고, 넷이 `CIRCLE` 한 클래스를 쓰므로 어긋나면 그건 코드가 바뀐 것이다 (`src/components/sign-in-buttons.tsx`)
-- [ ] 첫 화면 맨 아래에 **`심사용 로그인`** 이 보이는지 — 입구가 `/login/email` 에서 첫 화면으로 옮겨졌다
+- [ ] **심사자가 실제로 들어와지는지 세 탭을 직접 눌러 본다** — `이메일로 가입` → `로그인` → `심사용 로그인`. 앱에는 주소창이 없어서 **이 세 링크가 유일한 길**이다. 하나만 사라져도 심사자는 앱에 들어올 수 없고, 그건 코드에서는 보이지 않는다 (`sign-in-panel.tsx` 주석)
 - [ ] `https://trip.d-hub.kr/support` 가 **로그인 없이 열리는지**
 - [ ] `https://trip.d-hub.kr/privacy` · `/delete-account` 가 로그인 없이 열리는지
 - [ ] 연락처 전화번호에 **국가번호**가 붙어 있는지
