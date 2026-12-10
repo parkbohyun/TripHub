@@ -1,6 +1,5 @@
 /** 화면 전반에서 재사용하는 최소 단위들. 서버·클라이언트 양쪽에서 쓸 수 있게 순수하게 둔다. */
 
-import Link from 'next/link';
 import { avatarColor } from '@/lib/avatar-color';
 import { Icon, type IconName } from './icons';
 
@@ -109,51 +108,6 @@ export function Button({
       {loading && <Spinner />}
       {loading && loadingLabel ? loadingLabel : children}
     </button>
-  );
-}
-
-/**
- * 버튼처럼 보이는 **링크.** 생김새는 `Button` 과 같은 표(`BUTTON_*`)에서 가져온다.
- *
- * `Button` 으로 대신할 수 없다 — 그건 `<button>` 이고, 주소를 여는 것은 링크여야 한다
- * (가운데 클릭·새 탭·링크 복사가 되고, 보조기기가 "링크" 로 읽는다). 반대로 클래스
- * 문자열을 호출부에서 손으로 적는 것도 안 된다: `danger-outline` 주석에 적힌 사고가
- * 그렇게 생겼다 — 세 곳 중 한 곳에서 규칙이 빠졌고 아무도 몰랐다.
- *
- * **상태 관련 props 를 받지 않는다.** 링크에는 로딩·오류·선택됨이 없다. 있는 척하면
- * `aria-busy` 가 붙은 링크처럼 뜻이 없는 것이 생긴다.
- */
-export function ButtonLink({
-  children,
-  href,
-  variant = 'secondary',
-  size = 'md',
-  block = false,
-  className = '',
-  ...rest
-}: Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, 'children' | 'href'> & {
-  children: React.ReactNode;
-  href: string;
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-  block?: boolean;
-}) {
-  return (
-    <Link
-      href={href}
-      className={[
-        BUTTON_BASE,
-        BUTTON_SIZE[size],
-        BUTTON_VARIANT[variant],
-        block ? 'w-full' : '',
-        className,
-      ]
-        .filter(Boolean)
-        .join(' ')}
-      {...rest}
-    >
-      {children}
-    </Link>
   );
 }
 

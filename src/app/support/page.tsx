@@ -7,8 +7,6 @@ export const dynamic = 'force-dynamic';
 export const metadata = {
   title: '고객 지원 — TripHub',
   description: 'TripHub 문의 방법과 자주 묻는 질문 — 초대 링크, 정산 계산, 계정 삭제',
-  /** 공개 문서다 — 루트 레이아웃의 전면 차단을 뒤집는다 (`layout.tsx` 의 `robots` 주석) */
-  robots: { index: true, follow: true },
 };
 
 /**
@@ -17,7 +15,7 @@ export const metadata = {
  * **로그인 없이 열려야 한다.** 스토어 등록정보에 노출되고, 앱을 지운 사람도 읽어야 한다.
  * `/delete-account` · `/privacy` 와 같은 조건이라 같은 자리(인증 가드 밖)에 둔다.
  *
- * `/privacy` 로 대신하지 않는 이유: 연락처가 방침 문서 맨 끝 절에 묻혀 있다. 지원 URL 은
+ * `/privacy` 로 대신하지 않는 이유: 연락처가 방침 문서 7절에 묻혀 있다. 지원 URL 은
  * "문제가 생긴 사람이 처음 여는 페이지" 라 연락 방법이 맨 위에 있어야 한다.
  *
  * 내용은 **코드에서 확인한 사실만** 쓴다 — 초대 링크는 `server/repo/invites.ts` 와

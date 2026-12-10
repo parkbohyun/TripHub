@@ -7,14 +7,6 @@ export const dynamic = 'force-dynamic';
 export const metadata = {
   title: '개인정보처리방침 — TripHub',
   description: 'TripHub 이 수집하는 정보, 쓰는 곳, 보관 기간, 삭제 방법',
-  /**
-   * 루트 레이아웃의 전면 차단을 뒤집는다 (`layout.tsx` 의 `robots` 주석).
-   *
-   * **`follow` 가 특히 중요하다.** 구글 OAuth 심사가 홈페이지에서 이 링크를 따라와
-   * 읽는데, `nofollow` 때문에 따라오지 못해 "방침에 충분한 내용이 없다" 로 반려됐다
-   * (2026-12-11). 이 페이지 자체도 `/delete-account` 로 링크하므로 양쪽 다 필요하다.
-   */
-  robots: { index: true, follow: true },
 };
 
 /**
@@ -202,79 +194,7 @@ export default function PrivacyPage() {
           </Note>
         </Section>
 
-        {/*
-          **구글 OAuth 심사가 이 절을 요구한다.** 받는 범위(scope)·쓰는 곳·넘기지 않는다는
-          사실·삭제 방법을 한자리에 모아 적어야 하고, 특히 **제한적 사용(Limited Use)**
-          약속이 문장으로 들어 있어야 한다. 위 1·3절에 같은 내용이 표의 한 줄씩으로
-          흩어져 있었는데, 심사자는 "구글" 로 검색해서 이 문단을 찾는다.
-
-          `scope` 를 글자 그대로 적는다(`openid profile`) — `server/oauth.ts` 가 보내는
-          값과 같아야 한다. 거기에 `email` 을 더하는 순간 이 절이 거짓이 된다.
-        */}
-        <Section title="4. 구글 계정으로 로그인하면">
-          <p className="pb-3 text-meta leading-relaxed">
-            구글 로그인을 쓰실 때만 해당합니다. 저희가 구글에 요청하는 범위는{' '}
-            <strong>
-              <code>openid</code> 와 <code>profile</code>
-            </strong>{' '}
-            둘뿐입니다.
-          </p>
-          <Table
-            rows={[
-              ['구글 사용자 식별자 (sub)', '이 계정이 누구인지 알아보는 데만 씁니다'],
-              ['이름', '처음 닉네임으로 넣습니다. 설정에서 바꿀 수 있습니다'],
-              ['프로필 사진 주소', '여행 안에서 사람을 구분하는 데 보여줍니다'],
-            ]}
-          />
-          <Note>
-            <strong>이메일 주소를 요청하지 않습니다.</strong> 구글 동의 화면에도 이메일 항목이
-            뜨지 않습니다. 저희가 저장하는 이메일은 이메일로 직접 가입하신 경우의 그 주소뿐입니다.
-          </Note>
-          <Note>
-            <strong>Gmail · 드라이브 · 캘린더 · 연락처에 접근하지 않습니다.</strong> 위 두 범위로는
-            애초에 접근할 수 없고, 더 요청하지도 않습니다.
-          </Note>
-          <Note>
-            <strong>구글 로그인 토큰을 저장하지 않습니다.</strong> 로그인할 때 위 세 가지를 한 번
-            읽고 바로 버립니다. 그 뒤로는 저희 서버가 구글에 아무것도 묻지 않습니다.
-          </Note>
-          {/*
-            이 문단이 Limited Use 약속이다. 구글 API 서비스 사용자 데이터 정책의 요구사항이고,
-            문장을 흐리면 반려된다 — "광고에 쓰지 않는다 · 사람이 읽지 않는다 · 팔지 않는다"
-            세 가지가 모두 있어야 한다.
-          */}
-          <Note>
-            <strong>구글에서 받은 정보는 로그인과 사람 구분에만 씁니다.</strong> 광고에 쓰지
-            않고, 제3자에게 팔거나 넘기지 않으며, 운영자가 열어 보지 않습니다 — 보안 문제
-            대응이나 법령에 따른 경우, 또는 이용자가 직접 요청한 경우만 예외입니다. 이 서비스는
-            구글 API 서비스 사용자 데이터 정책의{' '}
-            <a
-              href="https://developers.google.com/terms/api-services-user-data-policy"
-              target="_blank"
-              rel="noreferrer noopener"
-              className="underline"
-            >
-              제한적 사용 요구사항
-            </a>
-            을 따릅니다.
-          </Note>
-          <Note>
-            <strong>연결을 끊는 방법은 두 가지입니다.</strong> 설정 → 로그인 수단에서 구글
-            연결만 해제하거나(다른 로그인 수단이 하나 이상 있어야 합니다), 설정 → 계정
-            삭제로 계정 전체를 지우면 구글 식별자도 함께 지워집니다. 구글 계정{' '}
-            <a
-              href="https://myaccount.google.com/connections"
-              target="_blank"
-              rel="noreferrer noopener"
-              className="underline"
-            >
-              연결된 앱
-            </a>{' '}
-            에서 직접 해제하셔도 됩니다.
-          </Note>
-        </Section>
-
-        <Section title="5. 보관과 삭제">
+        <Section title="4. 보관과 삭제">
           <ul className="space-y-2 text-meta leading-relaxed">
             <Li>
               여행을 <strong>영구 삭제</strong>하면 그 여행의 일정·지출·정산·초대 링크·모임통장·회비가
@@ -329,7 +249,7 @@ export default function PrivacyPage() {
           </Note>
         </Section>
 
-        <Section title="6. 안전하게 다루는 방법">
+        <Section title="5. 안전하게 다루는 방법">
           <ul className="space-y-2 text-meta leading-relaxed">
             <Li>모든 통신은 HTTPS 로 암호화됩니다.</Li>
             <Li>
@@ -374,14 +294,14 @@ export default function PrivacyPage() {
           </ul>
         </Section>
 
-        <Section title="7. 아동">
+        <Section title="6. 아동">
           <p className="text-meta leading-relaxed">
             만 14세 미만 아동을 대상으로 하지 않으며, 해당 연령대의 정보를 의도적으로 수집하지
             않습니다.
           </p>
         </Section>
 
-        <Section title="8. 문의 · 삭제 요청">
+        <Section title="7. 문의 · 삭제 요청">
           <Card className="space-y-1.5">
             <p className="text-meta">
               운영자 <strong>디브</strong>

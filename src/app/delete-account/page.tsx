@@ -7,11 +7,6 @@ export const dynamic = 'force-dynamic';
 export const metadata = {
   title: '계정 삭제 요청 — TripHub',
   description: 'TripHub 계정을 삭제하는 방법, 지워지는 항목과 남는 항목, 보관 기간',
-  /**
-   * 공개 문서다 — 루트 레이아웃의 전면 차단을 뒤집는다 (`layout.tsx` 의 `robots` 주석).
-   * 이 주소는 플레이 데이터 보안 양식에 **직접 적혀 있어서** 검색 외에도 확인하러 온다.
-   */
-  robots: { index: true, follow: true },
 };
 
 /**

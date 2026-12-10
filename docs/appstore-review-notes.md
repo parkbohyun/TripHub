@@ -17,7 +17,7 @@ App Store Connect → **App Store → 버전 정보 → 앱 심사 정보** 에 
 
 | 칸 | 넣을 것 |
 |---|---|
-| **로그인 필요 (Sign-In Required)** | **예** — 로그인 없이는 소개 페이지·방침·지원·계정 삭제 외에 아무 화면도 열리지 않는다 |
+| **로그인 필요 (Sign-In Required)** | **예** — 로그인 없이는 랜딩·방침·지원 페이지 외에 아무 화면도 열리지 않는다 |
 | 사용자 이름 (User Name) | `scripts/set-review-login.mjs` 로 정한 아이디 |
 | 비밀번호 (Password) | 그때 정한 비밀번호 — **사람이 직접 입력** |
 | 연락처 — 이름 · 성 | 담당자 실명 |
@@ -56,23 +56,21 @@ Thank you for reviewing TripHub.
 
 == HOW TO SIGN IN (IMPORTANT) ==
 The UI is Korean only. Please use the reviewer sign-in below, not Kakao
-login - Kakao needs a Korean Kakao account and may ask for extra SMS
+login - Kakao requires a Korean Kakao account and may ask for extra SMS
 verification from your location.
 
-1. Launch the app. The first screen introduces the service. Tap the second
-   button, "이메일로 새 계정 만들기" (Create an account with email).
+1. Launch the app. The first screen has round social buttons (Apple, Kakao,
+   Google, Naver) and an email/password form. Under the form, tap
+   "이메일로 가입".
 2. At the bottom of that screen, tap "로그인".
 3. At the bottom of the next screen, tap "심사용 로그인" (Reviewer sign-in).
 4. Enter the User Name and Password provided above, then tap "로그인".
 
-The first button, "로그인하고 시작하기", leads to the sign-in screen: a row of
-round social buttons (Apple, Kakao, Google, Naver) above an email form.
-
-This account has two demo trips pre-provisioned and no feature limits.
+This account is pre-provisioned with two demo trips and has no feature limits.
 
 Testing the Apple button (black, with the Apple logo) is welcome - it creates
-a NEW, EMPTY account, the normal first-run state. For the demo data again,
-use "설정" -> "이 기기에서 로그아웃" and sign in as the reviewer.
+a NEW, EMPTY account, the normal first-run state. To get back to the demo
+data, use "설정" -> "이 기기에서 로그아웃" and sign in as the reviewer again.
 
 == WHERE THINGS ARE ==
 Bottom tabs, left to right: Home / Itinerary / Map / Expenses / Settlement.
@@ -82,21 +80,21 @@ Bottom tabs, left to right: Home / Itinerary / Map / Expenses / Settlement.
 - Settlement ("정산"): who owes whom, minimising the number of transfers.
 - "관리" (top right of a trip): members, invite links, trip settings.
 - "+ 새 여행 만들기" on Home creates a trip (name only).
-- Account deletion: "설정" (top right of the trip list) -> "계정 삭제".
+- Account deletion: "설정" (top right of the trip list) -> "계정 삭제" (bottom).
 
 == WHY THIS IS NOT A REPACKAGED WEBSITE (Guideline 4.2) ==
 TripHub is a multi-user server-backed service, not a web clipping. Accounts,
 trips, expenses and settlements live on our server and are shared between
 invited members in real time. The app adds native capabilities a web page
-cannot have: the iOS share sheet for invite links and summaries, social
-sign-in through ASWebAuthenticationSession returning straight into the app,
-handing off to installed money-transfer and map apps via their URL schemes,
-and a bundled offline screen. Every screen is specific to the signed-in
-member's trips, and nothing can be used without an account.
+cannot have: the iOS share sheet for invite links and trip summaries, social
+sign-in through ASWebAuthenticationSession that returns straight into the
+app, handing off to installed money-transfer and map apps via their URL
+schemes, and a bundled offline screen. Content cannot be used without an
+account, and every screen is specific to the signed-in member's trips.
 
 == SIGN-IN OPTIONS (Guideline 4.8) ==
-Sign in with Apple is offered on the sign-in screen, in the same row as the
-other providers and at exactly the same size - all four buttons
+Sign in with Apple is offered on the landing and sign-in screens, in the same
+row as the other providers and at exactly the same size - all four buttons
 share one style. Its accessibility label is "Apple로 계속하기". We request only
 the user's name (used once as a nickname), never the email address, and we
 revoke the Apple token through Apple's REST API when an account is deleted.
@@ -113,38 +111,32 @@ installed. Amounts shown in the app are expense records typed in by users.
 == PRIVACY ==
 The app never requests location permission; there is no location usage string
 in Info.plist. Stored coordinates come only from places the user searched for
-and picked, and from geocoding the trip destination name. It does not access
-the camera or photo library. No advertising or analytics SDK, no tracking: we
-use neither IDFA nor AppTrackingTransparency.
+and picked, and from geocoding the trip destination name. The app does not
+access the camera or the photo library. There is no advertising or analytics
+SDK and no tracking: we do not use IDFA or AppTrackingTransparency.
 
 Bank account numbers are optional and user-entered. A personal account number
-is shown only to members of the same trip who owe that person money.
+is shown only to the members of the same trip who owe that person money.
 
 Privacy policy: https://trip.d-hub.kr/privacy
 Account deletion info: https://trip.d-hub.kr/delete-account
 Support: https://trip.d-hub.kr/support
 
-If anything is unclear, please contact us before rejecting - we answer the
-same day and can provide an English video walkthrough.
+If anything is unclear, please contact us before rejecting - we answer the same
+day and can provide a video walkthrough in English.
 ```
 
 > 메모에 적은 것이 **앱의 실제 동작과 하나라도 어긋나면 안 된다.**
-> 이 초안을 쓸 때도 처음에 `이메일로 계속하기` 라고 적었는데 실제 버튼은 다른 문구였다.
-> 심사자는 내가 적은 문구를 화면에서 찾으려 하고, 없으면 "안내가 틀렸다" 가 아니라
-> **"그 기능이 없다"** 로 읽는다 (README 15번의 교훈 — *"동작한다" 와 "찾을 수 있다" 는
-> 다르다*). **첫 화면·로그인 화면 문구를 바꾸면 이 메모도 같이 고친다.**
+> 이 초안을 쓸 때도 처음에 `이메일로 계속하기` 라고 적었는데 실제 버튼은
+> **`이메일로 가입`**(`src/app/page.tsx` 210행)이었다. 심사자는 내가 적은 문구를
+> 화면에서 찾으려 하고, 없으면 "안내가 틀렸다" 가 아니라 **"그 기능이 없다"** 로 읽는다
+> (README 15번의 교훈 — *"동작한다" 와 "찾을 수 있다" 는 다르다*).
+> **랜딩 문구를 바꾸면 이 메모도 같이 고친다.**
 >
-> 로그인 절차는 2026-12-11 **`/` 를 공개 소개 페이지로 분리한 뒤**의 화면에 맞췄다
-> (구글 OAuth 브랜드 심사가 "로그인 페이지가 홈페이지보다 먼저 나온다" 로 반려 →
-> `src/components/landing-screen.tsx`). 그래서 **첫 화면에는 로그인 수단이 없고**,
-> 심사자가 닿는 길은 링크 세 개다:
->
-> ```
-> /  [이메일로 새 계정 만들기]  →  /signup  [로그인]  →  /login/email  [심사용 로그인]
-> ```
->
-> 메모 1~3번이 정확히 이 세 링크다. 소셜 버튼(지침 4.8 의 대상)은 다른 쪽 버튼
-> `로그인하고 시작하기` → `/login` 에 있다 — 메모가 그 경로도 한 문장으로 적는 이유다.
+> 로그인 절차는 2026-12-11 **소셜 원형 버튼 · 이메일 폼 인라인** 이후 화면에 맞췄다
+> (`src/components/sign-in-panel.tsx`). 첫 화면은 **원형 아이콘 넷 한 줄 + 펼쳐진 이메일 폼**
+> 이고, 맨 아래에 `심사용 로그인` 이 있다 (`src/components/review-login.tsx`).
+> 심사자는 아무것도 "고르지" 않고 그 링크까지 스크롤하기만 하면 된다.
 >
 > ⚠ **메모에서 버튼 문구를 세지 않는다 — 버튼에 글자가 없기 때문이다.**
 > 전에는 "three buttons (`Apple로 계속하기` …)" 처럼 **개수와 문구**를 적었는데, 지금
@@ -214,7 +206,7 @@ ssh … "cd /volume1/docker/triphub/current && \
 | **2.1** "demo account did not work" | **직접 로그인해 본다.** 비밀번호를 바꿨는지, 심사 로그인이 꺼졌는지(`--show`) | 위 2번의 3단계를 다시 적고, **스크린샷을 첨부**한다 |
 | **2.1** "앱이 비어 있다 / 아무것도 없다" | 자격증명은 맞는데 화면이 비었다면 **심사자가 `Apple로 계속하기` 로 들어갔을 가능성**이 크다 — 새 계정이라 여행이 없다 | 그 상태가 정상적인 첫 실행임을 적고, `설정` → `이 기기에서 로그아웃` → 심사용 로그인 경로를 **스크린샷과 함께** 다시 안내한다 |
 | **4.2** "minimum functionality" | 네이티브 기능이 실제로 몇 개 들어가 있는지 센다 | 2번의 4.2 문단 + 네이티브 기능 목록. **없는 기능을 적지 않는다** — 없으면 넣고 새 바이너리를 올린다 |
-| **4.8** "must offer Sign in with Apple" | `/login`(첫 화면 → `로그인하고 시작하기`)에 **애플 원형 버튼이 보이는지** | 2번의 4.8 문단 + 그 화면 스크린샷 |
+| **4.8** "must offer Sign in with Apple" | 앱 랜딩·로그인 화면에 **`Apple로 계속하기` 가 보이는지** | 2번의 4.8 문단 + 그 화면 스크린샷 |
 | **3.1.1** "external purchase" | | 2번의 3.1.1 문단. 개인 간 송금이고 디지털 상품 판매가 없음을 분명히 |
 | **5.1.1(v)** "account deletion" | | 경로를 단계로 적는다: 설정 → 계정 삭제 → 닉네임 입력 → 삭제 |
 | **5.1.1** "삭제 후 데이터가 남는다" | | 금액·표시명을 남기는 이유 ([`play-data-safety.md`](./play-data-safety.md) 의 "행 삭제가 아닌 이유") 를 영문으로 |
@@ -231,13 +223,12 @@ ssh … "cd /volume1/docker/triphub/current && \
 - [ ] 심사용 로그인이 **켜져 있는지** — `node scripts/set-review-login.mjs --show`
 - [ ] 그 아이디·비밀번호로 **실제로 로그인되는지** (App Store Connect 에 넣은 값과 같은지)
 - [ ] 로그인 후 **`[데모]` 여행 2건이 보이는지**
-- [ ] 메모에 적은 화면 문구가 **실제 화면과 같은지** (`이메일로 새 계정 만들기` · `로그인하고 시작하기` · `로그인` · `심사용 로그인` · `이 기기에서 로그아웃` · `계정 삭제`)
-- [ ] `/login` 의 소셜 버튼이 **원형 아이콘 한 줄**이고 메모의 설명과 같은지 — 버튼에 글자가 없으므로 메모가 "round social buttons (Apple, Kakao, Google, Naver)" 로 적혀 있다 (앱에서 직접 본다)
+- [ ] 메모에 적은 화면 문구가 **실제 화면과 같은지** (`이메일로 가입` · `로그인` · `심사용 로그인` · `이 기기에서 로그아웃` · `계정 삭제`)
+- [ ] 첫 화면의 소셜 버튼이 **원형 아이콘 한 줄**이고 메모의 설명과 같은지 — 버튼에 글자가 없으므로 메모가 "round social buttons (Apple, Kakao, Google, Naver)" 로 적혀 있다 (앱에서 직접 본다)
 - [ ] 그 원들의 **지름이 전부 같은지** — 지침 4.8 이 요구하는 것은 "같은 비중" 이고, 넷이 `CIRCLE` 한 클래스를 쓰므로 어긋나면 그건 코드가 바뀐 것이다 (`src/components/sign-in-buttons.tsx`)
-- [ ] **심사자가 실제로 들어와지는지 세 탭을 직접 눌러 본다** — `이메일로 새 계정 만들기` → `로그인` → `심사용 로그인`. 앱에는 주소창이 없어서 **이 세 링크가 유일한 길**이다. 하나만 사라져도 심사자는 앱에 들어올 수 없고, 그건 코드에서는 보이지 않는다 (`sign-in-panel.tsx` 주석). 스모크 16·17 절이 같은 것을 검사한다
+- [ ] **심사자가 실제로 들어와지는지 세 탭을 직접 눌러 본다** — `이메일로 가입` → `로그인` → `심사용 로그인`. 앱에는 주소창이 없어서 **이 세 링크가 유일한 길**이다. 하나만 사라져도 심사자는 앱에 들어올 수 없고, 그건 코드에서는 보이지 않는다 (`sign-in-panel.tsx` 주석)
 - [ ] `https://trip.d-hub.kr/support` 가 **로그인 없이 열리는지**
 - [ ] `https://trip.d-hub.kr/privacy` · `/delete-account` 가 로그인 없이 열리는지
-- [ ] **첫 화면(`/`)이 로그인 없이 앱 소개를 보여주는지** — 구글 OAuth 브랜드 심사가 요구하는 조건이고(2026-12-11 반려), 여기가 다시 로그인 화면이 되면 그쪽 심사가 또 막힌다 (`src/components/landing-screen.tsx`)
 - [ ] 연락처 전화번호에 **국가번호**가 붙어 있는지
 - [ ] NAS `.env` 에 `APPLE_SIWA_KEY_ID` · `APPLE_SIWA_PRIVATE_KEY` 가 있는지 (탈퇴 시 애플 revoke)
 - [ ] 앱에서 **`Apple로 계속하기`** 로 실제 로그인 → 설정에 "Apple 연결됨" 이 보이는지
