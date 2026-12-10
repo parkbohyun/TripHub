@@ -173,7 +173,7 @@ async function findOwner() {
       throw new Error(
         `kakao_id=${want} 인 사용자가 없습니다.` +
           (Number(want) === -5001
-            ? ' 심사 계정은 **한 번 로그인해야** 만들어집니다 — /login/email 의 심사용 입구로 먼저 들어오세요.'
+            ? ' 심사 계정은 **한 번 로그인해야** 만들어집니다 — 첫 화면 맨 아래의 심사용 입구로 먼저 들어오세요.'
             : ''),
       );
     }

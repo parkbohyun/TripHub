@@ -3396,17 +3396,21 @@ try {
      * **고른 방법이 곧바로 그 인증으로 이어져야 한다** (`sign-in-buttons.tsx`).
      *
      * 전에는 랜딩의 `카카오로 시작하기` 가 `/login` 으로 가서 같은 선택지를 한 번 더
-     * 골라야 했고, 이메일 폼도 그 화면에 접혀 있었다 (사용자 지적). 이제 카카오는
-     * 인가 주소로, 이메일은 폼이 펼쳐진 `/login/email` 로 바로 간다.
+     * 골라야 했고, 이메일 폼도 그 화면에 접혀 있었다 (사용자 지적). 그 다음 단계로
+     * **소셜은 원형 아이콘 한 줄, 이메일 폼은 첫 화면에 펼친 상태**가 됐다 (0024).
+     * 이제 아무것도 "고르지" 않는다 — 누르면 바로 그 인증이고, 이메일은 이미 열려 있다.
+     *
+     * 문구 대신 `aria-label` 을 본다. 버튼에 글자가 없으므로 **보조기기용 이름이 곧
+     * 그 버튼의 이름**이고, 그게 빠지면 아이콘만 있는 버튼은 아무것도 아닌 원이 된다.
      */
     const loginPage = await fetch(`${BASE}/login?next=${encodeURIComponent('/i/abc')}`);
     const loginHtml = await loginPage.text();
-    check('로그인 화면에 세 문구가 `계속하기` 로 맞다',
-      /카카오로 계속하기/.test(loginHtml) && /이메일로 계속하기/.test(loginHtml));
+    check('로그인 화면의 소셜 버튼에 접근성 이름이 있다',
+      /aria-label="카카오로 계속하기"/.test(loginHtml));
     check('  └ 카카오 버튼이 인가 주소로 바로 가고 next 를 넘긴다',
       /href="\/api\/auth\/kakao\/start\?next=%2Fi%2Fabc"/.test(loginHtml));
-    check('  └ 이메일 버튼이 /login/email 로 가고 next 를 넘긴다',
-      /href="\/login\/email\?next=%2Fi%2Fabc"/.test(loginHtml));
+    check('  └ 이메일 폼이 같은 화면에 펼쳐져 있다 (고르는 단계가 없다)',
+      /type="email"/.test(loginHtml) && !/이메일로 계속하기/.test(loginHtml));
     check('  └ 간편 로그인 설명 접이식은 없앴다', !/무엇이 넘어가나요/.test(loginHtml));
 
     const emailPage = await fetch(`${BASE}/login/email`);
@@ -3416,7 +3420,8 @@ try {
     check('  └ 가입 링크가 있다', /이메일로 가입/.test(emailHtml) && /href="\/signup"/.test(emailHtml));
     check('  └ 비밀번호 찾기가 있다',
       /비밀번호를 잊으셨나요/.test(emailHtml) && /forgot-password/.test(emailHtml));
-    check('  └ 다른 로그인 수단을 다시 보여주지 않는다', !/카카오로 계속하기<\/a>/.test(emailHtml));
+    check('  └ 다른 로그인 수단을 다시 보여주지 않는다',
+      !/aria-label="카카오로 계속하기"/.test(emailHtml));
 
     /** 가입·재설정 모두 확인 칸이 있다 (사용자 요청) */
     check('가입 화면에 비밀번호 확인 칸이 있다', /비밀번호 확인/.test(signupHtml));
@@ -3424,10 +3429,23 @@ try {
     const landing = await fetch(`${BASE}/`);
     const landingHtml = await landing.text();
     check('랜딩의 카카오 버튼이 인가 주소로 바로 간다',
-      /href="\/api\/auth\/kakao\/start"[^>]*>카카오로 계속하기/.test(landingHtml));
-    check('랜딩에 이메일 경로가 있다', /href="\/login\/email"[^>]*>이메일로 계속하기/.test(landingHtml));
+      /href="\/api\/auth\/kakao\/start"[^>]*aria-label="카카오로 계속하기"/.test(landingHtml));
+    check('랜딩에 이메일 폼이 바로 있다', /type="email"/.test(landingHtml));
     check('  └ 옛 문구가 남지 않았다',
       !/카카오로 시작하기/.test(landingHtml) && !/이미 계정이 있나요/.test(landingHtml));
+
+    /**
+     * **켜진 프로바이더만 그려진다** (`server/oauth.ts` 의 `configuredProviders`).
+     * 키가 없으면 버튼이 없어야 하고, 있으면 그 주소로 가야 한다 — 둘 중 어느 쪽인지는
+     * 스모크가 환경을 보고 판단할 수 없으므로 **짝이 맞는지**만 본다.
+     */
+    for (const provider of ['naver', 'google']) {
+      const hasButton = new RegExp(`href="/api/auth/${provider}/start"`).test(landingHtml);
+      const startRes = await fetch(`${BASE}/api/auth/${provider}/start`, { redirect: 'manual' });
+      const configured = startRes.status !== 404;
+      check(`${provider} 버튼과 라우트가 같은 상태다 (${configured ? '켜짐' : '꺼짐'})`,
+        hasButton === configured, `button=${hasButton} route=${startRes.status}`);
+    }
 
     const welcome = await fetch(`${BASE}/welcome`, { redirect: 'manual' });
     check('온보딩은 비로그인이면 로그인으로 보낸다',
@@ -3457,12 +3475,17 @@ try {
     console.log(`   심사용 로그인: ${enabled ? '켜짐' : '꺼짐 (404)'}`);
 
     /**
-     * 입구는 `/login/email` 에만 있다 — 심사 안내가 "이메일로 계속하기 → 심사용 로그인" 으로
-     * 적혀 있다 (`docs/appstore-review-notes.md`, `deploy/play/app-access.md`). 꺼져 있으면 없다.
+     * 입구는 **첫 화면과 `/login/email` 둘 다**에 있다 (0024). 전에는 `/login/email` 에만
+     * 있었는데, 거기로 가는 `이메일로 계속하기` 버튼이 없어지면서 **첫 화면에서 닿을 수
+     * 없게 됐다** — 앱에는 주소창이 없으므로 그건 심사자가 못 들어온다는 뜻이다.
+     * 심사 안내가 "첫 화면 맨 아래 심사용 로그인" 으로 적혀 있다
+     * (`docs/appstore-review-notes.md`, `deploy/play/app-access.md`). 꺼져 있으면 둘 다 없다.
      */
-    const reviewEntry = /심사용 로그인/.test(await (await fetch(`${BASE}/login/email`)).text());
-    check(`이메일 로그인 화면의 심사용 입구가 설정과 맞다 (${enabled ? '있음' : '없음'})`,
-      reviewEntry === enabled);
+    for (const path of ['/', '/login/email']) {
+      const reviewEntry = /심사용 로그인/.test(await (await fetch(`${BASE}${path}`)).text());
+      check(`${path} 의 심사용 입구가 설정과 맞다 (${enabled ? '있음' : '없음'})`,
+        reviewEntry === enabled);
+    }
 
     if (!enabled) {
       check('꺼져 있으면 POST 가 404', res.status === 404, `status=${res.status}`);

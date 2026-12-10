@@ -18,14 +18,24 @@ export async function GET(req: Request) {
   const code = url.searchParams.get('code') ?? '';
   const verifier = url.searchParams.get('verifier') ?? '';
 
-  const result = await redeemHandoff(code, verifier, env.sessionSecret);
+  const result = await redeemHandoff(code, verifier, env.sessionSecret, 'kakao');
   if (!result.ok) {
     console.error('[kakao-app-complete]', result.reason);
     return Response.redirect(`${env.appOrigin}/login?e=${result.reason}`, 302);
   }
 
+  const { identity, returnTo } = result.value;
+
   try {
-    return await finishKakaoLogin(result.value.profile, result.value.returnTo);
+    return await finishKakaoLogin(
+      {
+        // 문자열로 실려 온 회원번호를 되돌린다 (`app-handoff.ts` 의 `HandoffIdentity` 주석)
+        kakaoId: Number(identity.sub),
+        nickname: identity.nickname,
+        avatarUrl: identity.avatarUrl,
+      },
+      returnTo,
+    );
   } catch (err) {
     console.error('[kakao-app-complete]', 'finish_failed', err instanceof Error ? err.message : err);
     return Response.redirect(`${env.appOrigin}/login?e=exchange_failed`, 302);

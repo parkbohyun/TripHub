@@ -141,6 +141,9 @@ describe('디자인 토큰이 우회되지 않는다', () => {
      *  - `map-board.tsx` 핀 번호 — `kind-color.test.ts` 가 6색 전부를 검사한다
      *  - `pay-row.tsx` 토스 버튼 — 타사 브랜드 가이드가 정한 조합
      *  - `apple-sign-in.tsx` · `login-methods.tsx`(Apple 연결 버튼) — 애플 HIG 가 정한 검정 바탕·흰 글자
+     *  - `social-mark.tsx` — **바탕색 표 그 자체다** (0024). 애플은 검정, 구글은 흰 바탕을
+     *    각 사의 로그인 버튼 가이드가 정하고, 구글·애플 모두 색 변경을 명시적으로 금지한다.
+     *    우리 토큰으로 갈아 끼우면 다크 모드에서 브랜드를 틀리게 쓰는 것이 된다.
      *  - `qr-code.tsx` — 기계가 읽는 그림이다 (아래 hex 규칙에 같은 설명)
      */
     const PROVEN_ELSEWHERE = new Set([
@@ -150,6 +153,7 @@ describe('디자인 토큰이 우회되지 않는다', () => {
       'components/qr-code.tsx',
       'components/apple-sign-in.tsx',
       'components/login-methods.tsx',
+      'components/social-mark.tsx',
     ]);
     const hits = offenders(/\b(?:text|bg)-(?:white|black)\b/g, {
       skip: (file) => TSX_ONLY(file) || PROVEN_ELSEWHERE.has(file),
@@ -169,6 +173,16 @@ describe('디자인 토큰이 우회되지 않는다', () => {
       '#3182F6', // 토스
       '#03C75A', // 네이버
       '#0E86F5', // 티맵
+      /**
+       * 구글 G 의 4색과 흰 버튼 테두리 (0024). 구글 브랜드 가이드는 **단색으로 바꾸거나
+       * 재착색하는 것을 금지한다** — 네 색을 토큰으로 옮기면 그 금지를 어기게 된다.
+       * 테두리(`#DADCE0`)도 가이드가 정한 값이다: 흰 버튼이 흰 배경에서 사라지지 않게 한다.
+       */
+      '#4285F4', // 구글 파랑
+      '#34A853', // 구글 초록
+      '#FBBC05', // 구글 노랑
+      '#EA4335', // 구글 빨강
+      '#DADCE0', // 구글 흰 버튼 테두리
       '#fff', // 지도 마커 테두리 — SDK 가 만드는 DOM 이라 CSS 변수가 닿지 않는다
       '#000', // QR 모듈 — 아래 참고
     ]);

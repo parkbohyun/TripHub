@@ -37,6 +37,41 @@ export async function upsertUserByKakao(profile: {
   return row;
 }
 
+/**
+ * 네이버 · 구글로 들어온 사람 (0024).
+ *
+ * **닉네임·사진은 매번 따라간다** — 카카오(`upsertUserByKakao`)와 같다. 프로바이더가
+ * 매 로그인마다 현재 값을 주므로 덮어써도 잃는 것이 없고, 여행 내 표시명은 따로라
+ * 영향이 없다. 애플만 예외다(첫 로그인에만 이름을 준다 — `upsertUserByApple` 주석).
+ *
+ * `onConflictDoUpdate` 의 `target` 을 문자열로 만들지 않고 갈래로 적는 이유는
+ * `link-oauth.ts` 와 같다 — 타입 검사를 잃으면 컬럼이 엉켜도 컴파일이 통과한다.
+ */
+export async function upsertUserByOAuth(profile: {
+  provider: 'naver' | 'google';
+  sub: string;
+  nickname: string;
+  avatarUrl: string | null;
+}): Promise<{ id: string; nickname: string; tokenVersion: number }> {
+  const touch = { nickname: profile.nickname, avatarUrl: profile.avatarUrl, lastSeenAt: new Date() };
+
+  const [row] =
+    profile.provider === 'naver'
+      ? await db
+          .insert(users)
+          .values({ naverSub: profile.sub, ...touch })
+          .onConflictDoUpdate({ target: users.naverSub, set: touch })
+          .returning({ id: users.id, nickname: users.nickname, tokenVersion: users.tokenVersion })
+      : await db
+          .insert(users)
+          .values({ googleSub: profile.sub, ...touch })
+          .onConflictDoUpdate({ target: users.googleSub, set: touch })
+          .returning({ id: users.id, nickname: users.nickname, tokenVersion: users.tokenVersion });
+
+  if (!row) throw new Error('사용자 저장 실패');
+  return row;
+}
+
 export async function updateMember(
   ctx: TripContext,
   targetUserId: string,

@@ -59,17 +59,17 @@ The UI is Korean only. Please use the reviewer sign-in below, not Kakao
 login - Kakao requires a Korean Kakao account and may ask for extra SMS
 verification from your location.
 
-1. Launch the app. The first screen has three buttons ("Apple로 계속하기",
-   "카카오로 계속하기", "이메일로 계속하기"). Tap "이메일로 계속하기".
-2. On the email sign-in screen, scroll to the bottom and tap the small
-   underlined link "심사용 로그인" (Reviewer sign-in).
+1. Launch the app. The first screen shows a row of round social sign-in
+   buttons (Apple, Kakao, Google, Naver) and, below them, an email and
+   password form. Scroll to the bottom of that screen.
+2. Tap the small underlined link "심사용 로그인" (Reviewer sign-in).
 3. Enter the User Name and Password provided above, then tap "로그인".
 
 This account is pre-provisioned with two demo trips and has no feature limits.
 
-Testing "Apple로 계속하기" is welcome - it signs in to a NEW, EMPTY account,
-the normal first-run state. To return to the demo data, use "설정" ->
-"이 기기에서 로그아웃" and sign in as the reviewer again.
+Testing the Apple button (black, with the Apple logo) is welcome - it creates
+a NEW, EMPTY account, the normal first-run state. To get back to the demo
+data, use "설정" -> "이 기기에서 로그아웃" and sign in as the reviewer again.
 
 == WHERE THINGS ARE ==
 Bottom tabs, left to right: Home / Itinerary / Map / Expenses / Settlement.
@@ -84,22 +84,20 @@ Bottom tabs, left to right: Home / Itinerary / Map / Expenses / Settlement.
 == WHY THIS IS NOT A REPACKAGED WEBSITE (Guideline 4.2) ==
 TripHub is a multi-user server-backed service, not a web clipping. Accounts,
 trips, expenses and settlements live on our server and are shared between
-invited members in real time. The app adds native capabilities that are not
-available to a web page: the iOS share sheet for invite links and trip
-summaries, Kakao sign-in through the system authentication session
-(ASWebAuthenticationSession) that returns straight into the app, handing off
-to installed money-transfer and map apps via their URL schemes, and a bundled
-offline screen when the network is unavailable. Content cannot be
-meaningfully used without an account, and every screen is specific to the
-signed-in member's trips.
+invited members in real time. The app adds native capabilities a web page
+cannot have: the iOS share sheet for invite links and trip summaries, social
+sign-in through ASWebAuthenticationSession that returns straight into the
+app, handing off to installed money-transfer and map apps via their URL
+schemes, and a bundled offline screen. Content cannot be used without an
+account, and every screen is specific to the signed-in member's trips.
 
 == SIGN-IN OPTIONS (Guideline 4.8) ==
-Sign in with Apple is offered as the first button on both the landing screen
-and the sign-in screen ("Apple로 계속하기"), above Kakao and at the same size.
-We request only the user's name (used once as a nickname) and do not request
-or store the email address. When an account is deleted in the app, we revoke
-the Apple token through Apple's REST API. We also operate our own email and
-password accounts ("이메일로 계속하기").
+Sign in with Apple is offered on the landing and sign-in screens, in the same
+row as the other providers and at exactly the same size - all four buttons
+share one style. Its accessibility label is "Apple로 계속하기". We request only
+the user's name (used once as a nickname), never the email address, and we
+revoke the Apple token through Apple's REST API when an account is deleted.
+We also operate our own email and password accounts.
 
 == NO PAYMENTS (Guideline 3.1.1) ==
 The app does not sell any digital content and contains no in-app purchase.
@@ -134,16 +132,20 @@ day and can provide a video walkthrough in English.
 > (README 15번의 교훈 — *"동작한다" 와 "찾을 수 있다" 는 다르다*).
 > **랜딩 문구를 바꾸면 이 메모도 같이 고친다.**
 >
-> 로그인 절차는 2026-12-09 **로그인 단순화** 이후 화면에 맞췄다 (`docs/login-simplify-plan-2026-12-09.md`).
-> 첫 화면의 세 버튼은 모두 `○○로 계속하기` 이고, **누르면 곧바로 그 인증으로 간다** — 노란
-> `카카오로 계속하기` 는 카카오 인증 창을 연다. 그래서 심사자는 세 번째 `이메일로 계속하기` 로
-> 보낸다. `심사용 로그인` 은 `/login/email` 맨 아래에 있다(`src/app/login/email/review-login.tsx`).
-> 예전의 밑줄 링크 `로그인` 은 없앴다.
+> 로그인 절차는 2026-12-11 **소셜 원형 버튼 · 이메일 폼 인라인** 이후 화면에 맞췄다
+> (`src/components/sign-in-panel.tsx`). 첫 화면은 **원형 아이콘 넷 한 줄 + 펼쳐진 이메일 폼**
+> 이고, 맨 아래에 `심사용 로그인` 이 있다 (`src/components/review-login.tsx`).
+> 심사자는 아무것도 "고르지" 않고 그 링크까지 스크롤하기만 하면 된다.
 >
-> ⚠ **애플 로그인이 생기면서 첫 화면의 버튼이 둘에서 셋이 됐다** (`src/components/sign-in-buttons.tsx`).
-> 메모가 "두 버튼 아래" 라고 말하던 때가 있었는데, 심사자는 적힌 대로 세어 보고 다르면
-> **"안내가 틀렸다" 가 아니라 "앱이 설명과 다르다"** 로 읽는다. 랜딩 버튼을 더하거나 뺄 때
-> 이 문단을 같이 고친다.
+> ⚠ **메모에서 버튼 문구를 세지 않는다 — 버튼에 글자가 없기 때문이다.**
+> 전에는 "three buttons (`Apple로 계속하기` …)" 처럼 **개수와 문구**를 적었는데, 지금
+> 버튼은 아이콘뿐이라 심사자가 화면에서 찾을 문구가 없다. 그래서 메모는 "a row of round
+> social sign-in buttons (Apple, Kakao, Google, Naver)" 라고 **보이는 것**을 적는다.
+> 프로바이더를 더하거나 뺄 때 이 괄호 안을 같이 고친다.
+>
+> ⚠ **원의 지름은 넷이 같아야 한다** (지침 4.8 — "같은 비중"). 넷이 `sign-in-buttons.tsx` 의
+> `CIRCLE` 한 클래스를 공유하므로 모양으로 보장된다. 애플만 따로 꾸미려는 변경이 오면
+> 그 보장이 깨지고, 메모의 "exactly the same size" 가 거짓이 된다.
 >
 > **4.8 문단은 Sign in with Apple 기준이다.** 애플 버튼은 iOS 앱에서만 보인다
 > (`src/components/apple-sign-in.tsx`). 메모의 "이메일을 받지 않는다" 는
@@ -220,8 +222,10 @@ ssh … "cd /volume1/docker/triphub/current && \
 - [ ] 심사용 로그인이 **켜져 있는지** — `node scripts/set-review-login.mjs --show`
 - [ ] 그 아이디·비밀번호로 **실제로 로그인되는지** (App Store Connect 에 넣은 값과 같은지)
 - [ ] 로그인 후 **`[데모]` 여행 2건이 보이는지**
-- [ ] 메모에 적은 화면 문구가 **실제 화면과 같은지** (`Apple로 계속하기` · `카카오로 시작하기` · `이메일로 가입` · `로그인` · `심사용 로그인` · `이 기기에서 로그아웃` · `계정 삭제`)
-- [ ] 첫 화면 버튼이 **셋인지** — 메모가 "three buttons" 라고 적어 두었다 (앱에서 직접 센다)
+- [ ] 메모에 적은 화면 문구가 **실제 화면과 같은지** (`이메일로 가입` · `로그인` · `심사용 로그인` · `이 기기에서 로그아웃` · `계정 삭제`)
+- [ ] 첫 화면의 소셜 버튼이 **원형 아이콘 한 줄**이고 메모의 설명과 같은지 — 버튼에 글자가 없으므로 메모가 "a row of round social sign-in buttons" 로 적혀 있다 (앱에서 직접 본다)
+- [ ] 그 원들의 **지름이 전부 같은지** — 지침 4.8 이 요구하는 것은 "같은 비중" 이고, 넷이 `CIRCLE` 한 클래스를 쓰므로 어긋나면 그건 코드가 바뀐 것이다 (`src/components/sign-in-buttons.tsx`)
+- [ ] 첫 화면 맨 아래에 **`심사용 로그인`** 이 보이는지 — 입구가 `/login/email` 에서 첫 화면으로 옮겨졌다
 - [ ] `https://trip.d-hub.kr/support` 가 **로그인 없이 열리는지**
 - [ ] `https://trip.d-hub.kr/privacy` · `/delete-account` 가 로그인 없이 열리는지
 - [ ] 연락처 전화번호에 **국가번호**가 붙어 있는지

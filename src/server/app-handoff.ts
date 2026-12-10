@@ -1,20 +1,23 @@
 import { createHash } from 'node:crypto';
 import { jwtVerify, SignJWT } from 'jose';
 import { nonce, safeEqual } from '@/lib/ids';
-import type { KakaoProfile } from './kakao';
+import { isOAuthProviderId } from './oauth';
 
 /**
- * iOS 앱의 카카오 로그인 — **시스템 인증 창에서 앱 웹뷰로 로그인을 넘기는 일회용 코드.**
+ * iOS 앱의 소셜 로그인 — **시스템 인증 창에서 앱 웹뷰로 로그인을 넘기는 일회용 코드.**
  *
  * ## 왜 필요한가 (`docs/appstore-release.md` 3-3)
  *
  * 앱은 App-Bound Domains 를 켠다(웹뷰에서 서비스 워커를 살리려면 필요하다). 그러면 웹뷰가
- * `kauth.kakao.com` 으로 나갈 수 없어서, 카카오 로그인은 `ASWebAuthenticationSession`
- * (사파리와 쿠키를 공유하는 시스템 인증 창)에서 돈다. 그런데 **그 창의 쿠키 저장소는 앱 웹뷰와
- * 다르다** — 콜백에서 세션 쿠키를 심어도 앱에는 로그인이 안 된다.
+ * `kauth.kakao.com`·`nid.naver.com`·`accounts.google.com` 으로 나갈 수 없어서, 소셜 로그인은
+ * `ASWebAuthenticationSession` (사파리와 쿠키를 공유하는 시스템 인증 창)에서 돈다. 그런데
+ * **그 창의 쿠키 저장소는 앱 웹뷰와 다르다** — 콜백에서 세션 쿠키를 심어도 앱에는 로그인이 안 된다.
  *
  * 그래서 콜백은 쿠키 대신 **이 코드를** `kr.dhub.triphub://auth?code=…` 로 앱에 돌려주고,
- * 앱이 웹뷰로 `/api/auth/kakao/app-complete` 를 열어 코드를 세션 쿠키로 바꾼다.
+ * 앱이 웹뷰로 `/api/auth/<프로바이더>/app-complete` 를 열어 코드를 세션 쿠키로 바꾼다.
+ *
+ * 구글이 이 방식을 요구하기도 한다 — 구글은 **임베디드 웹뷰의 인가 요청을 거절한다**
+ * (`disallowed_useragent`). `ASWebAuthenticationSession` 은 시스템 브라우저라 허용된다.
  *
  * ## 안전장치
  *
@@ -22,16 +25,18 @@ import type { KakaoProfile } from './kakao';
  *   원문을 내야 한다. 코드만 가로채서는 쓸 수 없다.
  * - **2분 만료 · 1회 사용**: 재사용은 프로세스 메모리로 막는다. NAS 단일 프로세스라 충분하고,
  *   재시작으로 기록이 지워져도 PKCE 와 만료가 남는다.
- * - 코드에는 **카카오 프로필만** 싣는다(서명만 하고 암호화하지 않는다). 계정 생성·연결은 교환
+ * - 코드에는 **프로필만** 싣는다(서명만 하고 암호화하지 않는다). 계정 생성·연결은 교환
  *   시점에 **앱 웹뷰의 쿠키로** 판단해야 하기 때문이다 — 이미 로그인한 사람이 설정에서
  *   "카카오 연결" 을 누른 경우, 시스템 인증 창에는 그 로그인이 없다.
+ * - **프로바이더를 코드에 적어 서명한다**(`pv`). 교환하는 라우트가 자기 프로바이더인지
+ *   확인하므로, 네이버 코드를 구글 교환구에 넣어 쓰는 일이 생길 수 없다.
  */
 
 const AUDIENCE = 'triphub:app-handoff';
 const ISSUER = 'triphub';
 const TTL_SEC = 120;
 
-/** 앱의 커스텀 스킴 — `ios/App/App/KakaoAuthPlugin.swift` 의 `callbackScheme` 과 같아야 한다 */
+/** 앱의 커스텀 스킴 — `ios/App/App/SocialAuthPlugin.swift` 의 `callbackScheme` 과 같아야 한다 */
 export const APP_CALLBACK = 'kr.dhub.triphub://auth';
 
 /** RFC 7636: verifier 는 43~128자, challenge 는 SHA-256 의 base64url(43자) */
@@ -46,8 +51,31 @@ export function challengeOf(verifier: string): string {
   return createHash('sha256').update(verifier).digest('base64url');
 }
 
+/** 카카오(`0001`~)·네이버·구글(`0024`). 애플은 이 경로를 쓰지 않는다 — 네이티브 SDK 로 받는다 */
+export type HandoffProvider = 'kakao' | 'naver' | 'google';
+
+function isHandoffProvider(value: unknown): value is HandoffProvider {
+  return typeof value === 'string' && (value === 'kakao' || isOAuthProviderId(value));
+}
+
+/**
+ * 코드에 실리는 신원.
+ *
+ * **`sub` 는 문자열이다** — 카카오 회원번호만 정수지만(`users.kakao_id` 는 bigint),
+ * 네이버는 영숫자 해시이고 구글은 21자리 숫자 문자열이다. 세 벌의 코드 형식을 두는 대신
+ * 여기서는 문자열로 통일하고, **카카오 쪽 경계에서만** 숫자로 되돌린다
+ * (`kakao/callback` 과 `kakao/app-complete`). 카카오 회원번호는 2^53 을 넘지 않아
+ * 문자열 왕복으로 값이 바뀌지 않는다.
+ */
+export interface HandoffIdentity {
+  provider: HandoffProvider;
+  sub: string;
+  nickname: string;
+  avatarUrl: string | null;
+}
+
 export interface HandoffPayload {
-  profile: KakaoProfile;
+  identity: HandoffIdentity;
   returnTo?: string;
 }
 
@@ -56,9 +84,10 @@ export async function signHandoff(
   secret: Uint8Array,
 ): Promise<string> {
   return new SignJWT({
-    kid: payload.profile.kakaoId,
-    nn: payload.profile.nickname,
-    av: payload.profile.avatarUrl,
+    pv: payload.identity.provider,
+    sb: payload.identity.sub,
+    nn: payload.identity.nickname,
+    av: payload.identity.avatarUrl,
     rt: payload.returnTo ?? null,
     ch: payload.challenge,
   })
@@ -80,11 +109,15 @@ function sweep(now: number): void {
 
 /**
  * 코드를 검증하고 **소비한다.** 실패 사유는 로그용이다 — 이용자에게는 구분해 보여주지 않는다.
+ *
+ * `expect` 를 주면 **그 프로바이더의 코드가 아니면 거절한다.** 교환 라우트는 자기
+ * 프로바이더를 알고 있으므로 늘 넘긴다 (`wrong_provider`).
  */
 export async function redeemHandoff(
   code: string,
   verifier: string,
   secret: Uint8Array,
+  expect?: HandoffProvider,
 ): Promise<{ ok: true; value: HandoffPayload } | { ok: false; reason: string }> {
   if (!VERIFIER_RE.test(verifier)) return { ok: false, reason: 'bad_verifier' };
 
@@ -95,7 +128,7 @@ export async function redeemHandoff(
     return { ok: false, reason: 'bad_code' };
   }
 
-  const { jti, exp, kid, nn, av, rt, ch } = claims;
+  const { jti, exp, pv, sb, nn, av, rt, ch } = claims;
   if (typeof jti !== 'string' || typeof exp !== 'number' || typeof ch !== 'string') {
     return { ok: false, reason: 'bad_code' };
   }
@@ -106,11 +139,20 @@ export async function redeemHandoff(
   if (used.has(jti)) return { ok: false, reason: 'replayed' };
   used.set(jti, exp * 1000);
 
-  if (typeof kid !== 'number' || typeof nn !== 'string') return { ok: false, reason: 'bad_code' };
+  if (!isHandoffProvider(pv) || typeof sb !== 'string' || typeof nn !== 'string') {
+    return { ok: false, reason: 'bad_code' };
+  }
+  if (expect && pv !== expect) return { ok: false, reason: 'wrong_provider' };
+
   return {
     ok: true,
     value: {
-      profile: { kakaoId: kid, nickname: nn, avatarUrl: typeof av === 'string' ? av : null },
+      identity: {
+        provider: pv,
+        sub: sb,
+        nickname: nn,
+        avatarUrl: typeof av === 'string' ? av : null,
+      },
       returnTo: typeof rt === 'string' ? rt : undefined,
     },
   };

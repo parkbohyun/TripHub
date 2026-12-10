@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
  * `?next=` 로 로그인 후 돌아갈 경로를 받는다 (초대 링크 → 로그인 → 초대 수락 복귀).
  *
  * `?app=ios&challenge=…` 는 iOS 앱이 이 주소를 시스템 인증 창으로 열 때 붙인다
- * (`ios/App/App/KakaoAuthPlugin.swift`). 웹에서는 붙지 않는다.
+ * (`ios/App/App/SocialAuthPlugin.swift`). 웹에서는 붙지 않는다.
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);

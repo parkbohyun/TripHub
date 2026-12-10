@@ -221,7 +221,7 @@ Sign in with Apple 을 넣는다면 반드시 함께 처리할 것:
 
 > **결정 (2026-12-09): A.** 오프라인 지출 입력을 iOS 에서도 살린다.
 >
-> - 앱: `ios/App/App/KakaoAuthPlugin.swift` 가 `/api/auth/kakao/start` 로 가는 웹뷰 이동을 가로채
+> - 앱: `ios/App/App/SocialAuthPlugin.swift` 가 `/api/auth/<프로바이더>/start` 로 가는 웹뷰 이동을 가로채
 >   `ASWebAuthenticationSession` 으로 연다. **웹 코드는 바꾸지 않았다.**
 > - 서버: 콜백이 앱 로그인이면 세션 대신 **일회용 코드(2분·1회·PKCE)** 를 `kr.dhub.triphub://auth` 로
 >   돌려주고, 앱 웹뷰가 `/api/auth/kakao/app-complete` 에서 세션 쿠키로 바꾼다 (`src/server/app-handoff.ts`).

@@ -124,6 +124,17 @@ export const users = pgTable('users', {
    * 키(`.p8`)가 설정되지 않았으면 NULL 로 남는다 — 그때는 revoke 를 못 한다.
    */
   appleRefreshToken: text('apple_refresh_token'),
+
+  /* ── 네이버 · 구글 로그인 (0024) ── */
+  /**
+   * 네이버가 애플리케이션마다 주는 고정 식별자(`response.id`)와 구글 ID 토큰의 `sub`.
+   * **둘 다 `text` 다** — `kakao_id` 만 bigint 인 것은 카카오 회원번호가 정수라서고,
+   * 구글 `sub` 는 21자리 숫자 문자열이라 숫자로 다루면 정밀도를 잃는다.
+   *
+   * **탈퇴하면 NULL** (`kakao_id`·`apple_sub` 와 같은 규칙 — 다시 들어오면 새 계정이다).
+   */
+  naverSub: text('naver_sub').unique(),
+  googleSub: text('google_sub').unique(),
   /** 세션 일괄 무효화용. 로그아웃-전체 / 키 유출 시 증가시킨다. */
   tokenVersion: integer('token_version').notNull().default(1),
 

@@ -27,6 +27,7 @@ import { audit } from './audit';
  * | 카카오 연결(`kakao_id`) | **NULL** — 다시는 이 계정으로 로그인되지 않는다 |
  * | 이메일 · 비밀번호(`0013`) | **NULL** — 두 번째 로그인 경로도 함께 끊는다 |
  * | 애플 연결(`0020`) | **NULL** + 애플에 연결 해제(revoke) 요청 (`api/me` DELETE) |
+ * | 네이버 · 구글 연결(`0024`) | **NULL** — revoke 는 없다(요구도, 보관한 토큰도 없다) |
  * | 닉네임 · 프로필 사진 | 지운다 |
  * | 송금받을 계좌 | 지운다 |
  * | 알림 구독 · 알림 설정 | 지운다 |
@@ -314,6 +315,15 @@ export async function deleteAccount(userId: string): Promise<{ deletedTrips: num
          */
         appleSub: null,
         appleRefreshToken: null,
+        /**
+         * 네이버·구글 연결도 끊는다 (0024). **여기를 빠뜨리면 "지웠다" 가 거짓이 된다** —
+         * 카카오·애플·비밀번호가 다 비어도 구글 하나가 남아 있으면 그 계정으로 계속
+         * 들어올 수 있고, `users_active_needs_login_chk` 는 "수단이 하나 이상" 만
+         * 보므로 아무것도 막아 주지 않는다. revoke 는 없다 — 두 프로바이더 모두
+         * 애플의 5.1.1(v) 같은 연결 해제 요구가 없고, 보관한 토큰도 없다.
+         */
+        naverSub: null,
+        googleSub: null,
         email: null,
         /**
          * 주소를 비우면서 **확인 기록도 비운다** (0014). 주소가 없는데 확인됨은

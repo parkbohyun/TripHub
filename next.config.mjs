@@ -47,6 +47,22 @@
 const KAKAO_SCRIPT = 'https://dapi.kakao.com https://*.daumcdn.net https://*.kakaocdn.net';
 const KAKAO_ASSET = 'https://*.daumcdn.net https://*.kakaocdn.net';
 
+/**
+ * 네이버·구글 프로필 사진 호스트 (0024).
+ *
+ * 이 둘은 **이미지뿐**이다 — 스크립트도 `connect-src` 도 아니다. 네이버·구글 로그인은
+ * 전부 서버가 돌리고(`server/oauth.ts`), 브라우저가 그 도메인에 직접 가는 일은 멤버
+ * 아바타 `<img>` 하나다.
+ *   `*.pstatic.net`          네이버 프로필 (`phinf.pstatic.net`, `ssl.pstatic.net`)
+ *   `lh3.googleusercontent.com`  구글 프로필
+ *
+ * 구글은 와일드카드를 쓰지 않는다 — `*.googleusercontent.com` 은 **사용자가 올린 콘텐츠**가
+ * 사는 도메인이라 범위가 지나치게 넓다. 프로필 사진은 `lh3`(때로 `lh4`~`lh6`)에서 오는데,
+ * 리포트에 다른 호스트가 찍히면 그때 그 호스트를 더한다. 카카오 CDN 에 와일드카드를 쓴
+ * 판단(위 주석)과 다른 이유는 도메인의 성격이 다르기 때문이다.
+ */
+const SOCIAL_AVATAR = 'https://*.pstatic.net https://lh3.googleusercontent.com';
+
 /** 지금 **강제**하는 정책 — `script-src` 없음(위 주석 1번) */
 const CSP_ENFORCED = [
   "base-uri 'self'",
@@ -79,8 +95,8 @@ const CSP_REPORT_ONLY = [
   `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${KAKAO_SCRIPT}`,
   // Tailwind 가 만드는 스타일과 지도 SDK 의 인라인 스타일 때문에 필요하다
   "style-src 'self' 'unsafe-inline'",
-  // 프로필 사진은 카카오가 호스팅하고, 지도 타일·QR 은 data:/blob: 으로 그린다
-  `img-src 'self' data: blob: ${KAKAO_ASSET}`,
+  // 프로필 사진은 카카오·네이버·구글이 호스팅하고, 지도 타일·QR 은 data:/blob: 으로 그린다
+  `img-src 'self' data: blob: ${KAKAO_ASSET} ${SOCIAL_AVATAR}`,
   `connect-src 'self' https://dapi.kakao.com ${KAKAO_ASSET}`,
   "font-src 'self' data:",
   "worker-src 'self'",

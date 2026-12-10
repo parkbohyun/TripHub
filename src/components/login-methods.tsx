@@ -1,9 +1,16 @@
 'use client';
 
-import { Icon, type IconName } from '@/components/icons';
+import { Icon } from '@/components/icons';
 import { useEffect, useId, useState } from 'react';
 import { isIOSApp } from '@/lib/native-app';
 import { runAppleSignIn } from './apple-sign-in';
+import {
+  SOCIAL_LABEL,
+  SOCIAL_OBJECT_PARTICLE,
+  SOCIAL_SKIN,
+  SocialMark,
+  type SocialProvider,
+} from './social-mark';
 import { passwordStrength } from '@/lib/password-strength';
 import { PasswordField } from './password-field';
 import { Button, Card, INPUT_CLASS, INPUT_CLASS_ERROR } from './ui';
@@ -11,10 +18,18 @@ import { Button, Card, INPUT_CLASS, INPUT_CLASS_ERROR } from './ui';
 interface Methods {
   kakao: boolean;
   apple: boolean;
+  naver: boolean;
+  google: boolean;
   password: boolean;
   email: string | null;
   emailVerified: boolean;
   passwordUpdatedAt: string | null;
+}
+
+/** 연결 결과 — 콜백이 `?<프로바이더>=linked|already|taken` 으로 돌려준다 */
+export interface LinkResultNotice {
+  provider: SocialProvider;
+  kind: string;
 }
 
 /**
@@ -26,11 +41,16 @@ interface Methods {
  * 이미 들어올 수 없게 된 뒤다.
  */
 export function LoginMethods({
-  kakaoLinkResult,
-  appleLinkResult,
+  linkResult,
+  /**
+   * **키가 설정된** 네이버·구글만 넘어온다 (`server/oauth.ts` 의 `configuredProviders`).
+   * 연결돼 있지도, 켜져 있지도 않은 프로바이더는 줄 자체가 없다 — 누를 수 없는 "연결"
+   * 버튼을 띄우면 "왜 안 되지" 를 묻게 만든다.
+   */
+  available = [],
 }: {
-  kakaoLinkResult?: string;
-  appleLinkResult?: string;
+  linkResult?: LinkResultNotice;
+  available?: ('naver' | 'google')[];
 }) {
   const [methods, setMethods] = useState<Methods | null>(null);
   const [open, setOpen] = useState(false);
@@ -57,31 +77,33 @@ export function LoginMethods({
     setInApp(isIOSApp());
   }, []);
 
-  /** 카카오 연결 결과는 콜백이 쿼리로 돌려준다 (`?kakao=linked|already|taken`) */
-  const linkNotice =
-    kakaoLinkResult === 'linked'
-      ? { tone: 'ok' as const, text: '카카오를 연결했습니다. 이제 카카오로도 로그인할 수 있습니다.' }
-      : kakaoLinkResult === 'already'
-        ? { tone: 'ok' as const, text: '이미 연결된 카카오 계정입니다.' }
-        : kakaoLinkResult === 'taken'
-          ? {
-              tone: 'error' as const,
-              text:
-                '그 카카오 계정은 이미 다른 TripHub 계정에 연결돼 있습니다. ' +
-                '두 계정을 합치지는 않습니다 — 지출·정산 기록이 섞이면 남의 정산 근거가 바뀝니다.',
-            }
-          : appleLinkResult === 'linked'
-            ? { tone: 'ok' as const, text: 'Apple 을 연결했습니다. 이제 Apple 로도 로그인할 수 있습니다.' }
-            : appleLinkResult === 'already'
-              ? { tone: 'ok' as const, text: '이미 연결된 Apple 계정입니다.' }
-              : appleLinkResult === 'taken'
-                ? {
-                    tone: 'error' as const,
-                    text:
-                      '그 Apple 계정은 이미 다른 TripHub 계정에 연결돼 있습니다. ' +
-                      '두 계정을 합치지는 않습니다 — 지출·정산 기록이 섞이면 남의 정산 근거가 바뀝니다.',
-                  }
-                : null;
+  /**
+   * 연결 결과 안내.
+   *
+   * 전에는 프로바이더마다 문장이 따로 적혀 **삼항 연산자가 다섯 겹**이었고, 프로바이더를
+   * 더할 때마다 거기에 세 갈래를 더 끼워야 했다. 이름과 조사를 변수로 뽑아 사유 세 개만
+   * 남긴다 (조사 표는 `social-mark.tsx` — `구글를` 가 나오지 않게 한다).
+   */
+  const linkNotice = (() => {
+    if (!linkResult) return null;
+    const name = SOCIAL_LABEL[linkResult.provider];
+    const obj = `${name}${SOCIAL_OBJECT_PARTICLE[linkResult.provider]}`;
+    if (linkResult.kind === 'linked') {
+      return { tone: 'ok' as const, text: `${obj} 연결했습니다. 이제 ${name}로도 로그인할 수 있습니다.` };
+    }
+    if (linkResult.kind === 'already') {
+      return { tone: 'ok' as const, text: `이미 연결된 ${name} 계정입니다.` };
+    }
+    if (linkResult.kind === 'taken') {
+      return {
+        tone: 'error' as const,
+        text:
+          `그 ${name} 계정은 이미 다른 TripHub 계정에 연결돼 있습니다. ` +
+          '두 계정을 합치지는 않습니다 — 지출·정산 기록이 섞이면 남의 정산 근거가 바뀝니다.',
+      };
+    }
+    return null;
+  })();
 
   return (
     <Card className="space-y-3">
@@ -101,26 +123,23 @@ export function LoginMethods({
         <p className="py-2 text-meta text-(--color-ink-soft)">불러오는 중…</p>
       ) : (
         <>
-          <Row
-            icon="chat"
-            title="카카오"
-            value={methods.kakao ? '연결됨' : '연결 안 됨'}
-            on={methods.kakao}
-            action={
-              methods.kakao ? null : (
-                /*
-                  이미 로그인한 상태로 카카오를 누르면 콜백이 **새 계정을 만들지 않고
-                  연결한다** (`api/auth/kakao/callback`). 돌아올 곳을 설정으로 지정한다.
-                */
-                <a
-                  href={`/api/auth/kakao/start?next=${encodeURIComponent('/settings')}`}
-                  className="shrink-0 rounded-(--radius-control) bg-[#FEE500] px-3 py-2 text-caption font-semibold text-[#191600]"
-                >
-                  연결
-                </a>
-              )
-            }
-          />
+          {/*
+            이미 로그인한 상태로 누르면 콜백이 **새 계정을 만들지 않고 연결한다**
+            (`server/kakao-login.ts` · `server/oauth-login.ts`). 돌아올 곳을 설정으로 지정한다.
+          */}
+          <SocialRow provider="kakao" connected={methods.kakao} />
+
+          {/*
+            네이버·구글은 **키가 설정돼 있을 때만** 연결 줄을 보인다. 이미 연결된 사람에게는
+            키 설정과 무관하게 보여줘야 한다 — 연결된 사실을 숨기면 안 된다.
+          */}
+          {(methods.naver || available.includes('naver')) && (
+            <SocialRow provider="naver" connected={methods.naver} />
+          )}
+          {(methods.google || available.includes('google')) && (
+            <SocialRow provider="google" connected={methods.google} />
+          )}
+
           {/*
             Apple 은 **iOS 앱에서만** 연결할 수 있다 (웹에는 애플 로그인이 없다). 그래서 앱 밖에서는
             연결돼 있을 때만 줄을 보이고, 앱 안에서는 "연결" 버튼을 둔다 — 누르면 애플 창이 뜨고
@@ -128,8 +147,8 @@ export function LoginMethods({
           */}
           {(methods.apple || inApp) && (
             <Row
-              icon="lock"
-              title="Apple"
+              leading={<MarkBadge provider="apple" />}
+              title={SOCIAL_LABEL.apple}
               value={methods.apple ? '연결됨' : '연결 안 됨'}
               on={methods.apple}
               action={
@@ -148,7 +167,7 @@ export function LoginMethods({
           )}
           {appleError && <p className="text-caption text-(--color-minus)">{appleError}</p>}
           <Row
-            icon="key"
+            leading={<Icon name="key" size={20} className="text-(--color-ink-soft)" />}
             title="비밀번호"
             value={
               methods.password
@@ -183,23 +202,28 @@ export function LoginMethods({
           )}
 
           {/*
-            **복구 경로가 하나뿐일 때 경고한다.** 비밀번호만 있고 카카오가 없으면
-            잊는 순간 들어올 방법이 없다. 반대로 카카오만 있으면 아무 문제가 없다
-            (카카오가 계정 복구를 해 준다) — 그때는 조용히 둔다.
-          */}
-          {/*
+            **복구 경로가 하나뿐일 때 경고한다.** 비밀번호만 있고 소셜이 하나도 없으면
+            잊는 순간 들어올 방법이 없다. 반대로 소셜이 있으면 아무 문제가 없다
+            (그쪽이 계정 복구를 해 준다) — 그때는 조용히 둔다.
+
             **경고의 조건이 바뀌었다** (0015). 전에는 "비밀번호만 있으면 잊으면 끝"
             이었지만 이제 재설정이 있다 — 단 **확인된 주소**에만 보낸다. 그래서
             위험한 조합은 "비밀번호만 + 주소 미확인" 하나로 좁아졌다.
             확인까지 끝낸 사람에게 같은 경고를 계속 띄우면 그건 거짓이 된다.
+
+            **세는 대상도 바뀌었다** (0024). 전에는 `kakao` 하나만 봤다 — 애플이
+            추가된 뒤로는 "비밀번호 + 애플" 인 사람에게도 이 경고가 떴고, 그건 거짓이었다
+            (애플로 들어올 수 있다). 이제 넷을 모두 센다.
           */}
-          {methods.password && !methods.kakao && !methods.emailVerified && (
-            <p className="rounded-(--radius-control) bg-(--color-minus)/10 px-3.5 py-2.5 text-caption leading-relaxed text-(--color-minus)">
-              지금은 <strong>비밀번호만</strong> 로그인 수단이고 <strong>이메일이 미확인</strong>
-              입니다. 이 상태에서는 비밀번호를 잊으면 들어올 방법이 없습니다 — 위에서{' '}
-              <strong>이메일을 확인</strong>하거나 <strong>카카오를 연결</strong>해 두세요.
-            </p>
-          )}
+          {methods.password &&
+            !(methods.kakao || methods.apple || methods.naver || methods.google) &&
+            !methods.emailVerified && (
+              <p className="rounded-(--radius-control) bg-(--color-minus)/10 px-3.5 py-2.5 text-caption leading-relaxed text-(--color-minus)">
+                지금은 <strong>비밀번호만</strong> 로그인 수단이고 <strong>이메일이 미확인</strong>
+                입니다. 이 상태에서는 비밀번호를 잊으면 들어올 방법이 없습니다 — 위에서{' '}
+                <strong>이메일을 확인</strong>하거나 <strong>소셜 계정을 연결</strong>해 두세요.
+              </p>
+            )}
 
           {open && (
             <PasswordForm
@@ -272,7 +296,7 @@ function VerifyRow({
   return (
     <>
       <Row
-        icon="mail"
+        leading={<Icon name="mail" size={20} className="text-(--color-ink-soft)" />}
         title="이메일 확인"
         value={verified ? `${email} 확인됨` : `${email} · 미확인`}
         on={verified}
@@ -311,14 +335,72 @@ function VerifyRow({
   );
 }
 
+/**
+ * 줄 앞의 브랜드 마크 — **원형 바탕째로** 그린다.
+ *
+ * 마크만 두면 구글(흰 G)과 애플(흰 사과)이 밝은 배경에서 사라진다. 로그인 버튼이
+ * 원형인 것과 같은 이유다 (`social-mark.tsx` 의 바탕색 표).
+ */
+function MarkBadge({ provider }: { provider: SocialProvider }) {
+  return (
+    <span
+      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${SOCIAL_SKIN[provider]}`}
+    >
+      <SocialMark provider={provider} size={provider === 'naver' ? 11 : 14} />
+    </span>
+  );
+}
+
+/**
+ * 카카오 · 네이버 · 구글 줄.
+ *
+ * 셋이 **완전히 같은 흐름**이다 — `<a>` 로 `/api/auth/<프로바이더>/start` 를 열면, 로그인한
+ * 상태라는 것을 콜백이 보고 새 계정 대신 연결한다. `next/link` 로 바꾸지 않는 이유는
+ * `sign-in-buttons.tsx` 와 같다(iOS 앱이 **실제 네비게이션**을 가로챈다).
+ *
+ * 애플만 빠진다 — 네이티브 창을 자바스크립트로 열어야 해서 흐름이 다르다.
+ */
+function SocialRow({
+  provider,
+  connected,
+}: {
+  provider: 'kakao' | 'naver' | 'google';
+  connected: boolean;
+}) {
+  return (
+    <Row
+      leading={<MarkBadge provider={provider} />}
+      title={SOCIAL_LABEL[provider]}
+      value={connected ? '연결됨' : '연결 안 됨'}
+      on={connected}
+      action={
+        connected ? null : (
+          <a
+            href={`/api/auth/${provider}/start?next=${encodeURIComponent('/settings')}`}
+            aria-label={`${SOCIAL_LABEL[provider]} 연결`}
+            className="shrink-0 rounded-(--radius-control) border border-(--color-line) px-3 py-2 text-caption font-semibold"
+          >
+            연결
+          </a>
+        )
+      }
+    />
+  );
+}
+
 function Row({
-  icon,
+  leading,
   title,
   value,
   on,
   action,
 }: {
-  icon: IconName;
+  /**
+   * 줄 앞에 올 것. `IconName` 을 받다가 노드로 바꿨다 — 소셜 줄은 **우리 아이콘이 아니라
+   * 브랜드 마크**를 쓰고(`MarkBadge`), 그 둘은 색도 크기 규칙도 다르다. 이름만 받으면
+   * 두 종류를 구분하려고 플래그가 하나 더 생긴다.
+   */
+  leading: React.ReactNode;
   title: string;
   value: string;
   on: boolean;
@@ -326,11 +408,7 @@ function Row({
 }) {
   return (
     <div className="flex items-center gap-3">
-      {/*
-        `text-lg` 로 감싼 `span` 이 있었다 — 이모지 시절의 잔재다. `Icon` 은 `size` 로 크기를
-        정하므로 글자 크기 클래스는 아무 일도 하지 않고, `aria-hidden` 도 `Icon` 이 이미 붙인다.
-      */}
-      <Icon name={icon} size={20} className="text-(--color-ink-soft)" />
+      {leading}
       <div className="min-w-0 flex-1">
         <p className="text-body font-medium">
           {title}

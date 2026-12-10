@@ -247,6 +247,9 @@ export interface LoginMethods {
   kakao: boolean;
   /** Sign in with Apple 연결이 있는가 (0020) */
   apple: boolean;
+  /** 네이버 · 구글 연결이 있는가 (0024) */
+  naver: boolean;
+  google: boolean;
   /** 비밀번호가 설정돼 있는가 */
   password: boolean;
   email: string | null;
@@ -266,6 +269,8 @@ export async function loginMethods(userId: string): Promise<LoginMethods> {
     .select({
       kakaoId: users.kakaoId,
       appleSub: users.appleSub,
+      naverSub: users.naverSub,
+      googleSub: users.googleSub,
       email: users.email,
       emailVerifiedAt: users.emailVerifiedAt,
       passwordHash: users.passwordHash,
@@ -280,6 +285,8 @@ export async function loginMethods(userId: string): Promise<LoginMethods> {
   return {
     kakao: row.kakaoId !== null,
     apple: row.appleSub !== null,
+    naver: row.naverSub !== null,
+    google: row.googleSub !== null,
     password: row.passwordHash !== null,
     email: row.email,
     emailVerified: row.emailVerifiedAt !== null,

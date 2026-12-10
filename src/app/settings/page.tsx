@@ -14,7 +14,9 @@ import { ThemeChoicePicker } from '@/components/theme';
 import { TopBar } from '@/components/top-bar';
 import { Button, Card, SectionTitle } from '@/components/ui';
 import { isIOSAppUA } from '@/lib/native-app';
+import type { SocialProvider } from '@/components/social-mark';
 import { getCurrentUser } from '@/server/auth';
+import { configuredProviders } from '@/server/oauth';
 import { listMyTrips } from '@/server/repo/trips';
 
 export const dynamic = 'force-dynamic';
@@ -33,12 +35,24 @@ export const dynamic = 'force-dynamic';
 export default async function SettingsPage({
   searchParams,
 }: {
-  /** 카카오 연결 결과 — 콜백이 `?kakao=linked|already|taken` 으로 돌려준다 */
-  searchParams: Promise<{ kakao?: string; apple?: string }>;
+  /**
+   * 소셜 연결 결과 — 콜백이 `?<프로바이더>=linked|already|taken` 으로 돌려준다
+   * (`server/kakao-login.ts` · `server/oauth-login.ts`).
+   */
+  searchParams: Promise<{ kakao?: string; apple?: string; naver?: string; google?: string }>;
 }) {
-  const { kakao, apple } = await searchParams;
+  const params = await searchParams;
   const user = await getCurrentUser();
   if (!user) redirect('/login?next=/settings');
+
+  /**
+   * 넷 중 **먼저 발견한 하나**만 안내한다. 한 번의 왕복에서 둘이 함께 돌아오는 경우는
+   * 없다 — 콜백이 하나씩 붙인다. 그래도 순서를 고정해 두면 쿼리가 손으로 조작돼도
+   * 안내가 둘 뜨는 일이 없다.
+   */
+  const ORDER: SocialProvider[] = ['kakao', 'apple', 'naver', 'google'];
+  const hit = ORDER.find((provider) => params[provider]);
+  const linkResult = hit ? { provider: hit, kind: params[hit] as string } : undefined;
 
   /**
    * iOS 앱에서는 알림을 **APNs 로** 받는다 (`components/native-push.tsx`, 0021).
@@ -103,8 +117,8 @@ export default async function SettingsPage({
         <section className="pb-6">
           <SectionTitle>로그인 수단</SectionTitle>
           <LoginMethods
-            {...(kakao ? { kakaoLinkResult: kakao } : {})}
-            {...(apple ? { appleLinkResult: apple } : {})}
+            available={configuredProviders()}
+            {...(linkResult ? { linkResult } : {})}
           />
         </section>
 
