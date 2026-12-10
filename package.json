@@ -16,7 +16,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/migrate.mjs",
     "db:studio": "drizzle-kit studio",
-    "deploy": "node scripts/deploy.mjs"
+    "deploy": "node scripts/deploy.mjs",
+    "cap": "node scripts/cap-ios.mjs"
   },
   "comment:overrides": [
     "보안 검토 R-의존성: postcss 는 next 가 끌고 오는 전이 의존이다.",
