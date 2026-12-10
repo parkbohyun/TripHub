@@ -29,6 +29,19 @@ export function PasswordField({
   /** 이메일을 알면 "이메일과 비슷함" 을 잡을 수 있다 (아이디를 아는 사람에겐 알려진 값) */
   email,
   label,
+  /**
+   * 레이블을 **보조기기에만** 남긴다 (`sr-only`) — 대신 같은 문구가 placeholder 로 들어간다.
+   *
+   * 로그인 화면 하나를 **스크롤 없이** 담기 위한 선택이다 (사용자 요청). 칸이 둘뿐이고
+   * (이메일·비밀번호) 둘 다 자동완성이 붙는 자리라, 레이블 두 줄이 차지하는 46px 보다
+   * 화면에 다 보이는 쪽이 낫다. 가입·설정처럼 칸이 여럿이고 강도 표시기가 함께 뜨는
+   * 화면에서는 **켜지 않는다** — 거기서는 무엇을 치는 칸인지가 실제로 헷갈린다.
+   *
+   * `display:none` 이 아니라 `sr-only` 인 이유: 숨기면 스크린리더에서도 사라져
+   * 이름 없는 입력칸이 된다. placeholder 는 글자를 치는 순간 없어지므로 레이블을
+   * 대신할 수 없다.
+   */
+  labelHidden = false,
   hint,
   autoComplete,
   /** 강도 표시기를 띄울지. 로그인에서는 **띄우지 않는다** (기존 비밀번호를 평가할 이유가 없다) */
@@ -43,6 +56,7 @@ export function PasswordField({
   onChange: (v: string) => void;
   email?: string;
   label: string;
+  labelHidden?: boolean;
   hint?: string;
   autoComplete: 'new-password' | 'current-password';
   showStrength?: boolean;
@@ -58,7 +72,14 @@ export function PasswordField({
 
   return (
     <div className="space-y-1.5">
-      <label htmlFor={inputId} className="block text-caption font-medium text-(--color-ink-soft)">
+      <label
+        htmlFor={inputId}
+        className={
+          labelHidden
+            ? 'sr-only'
+            : 'block text-caption font-medium text-(--color-ink-soft)'
+        }
+      >
         {label}
         {required && <span className="pl-1 text-(--color-minus)">*</span>}
         {!required && <span className="pl-1 text-(--color-ink-soft)">(선택)</span>}
@@ -80,6 +101,7 @@ export function PasswordField({
           maxLength={MAX_LENGTH}
           autoComplete={autoComplete}
           required={required}
+          {...(labelHidden ? { placeholder: label } : {})}
           aria-describedby={describedBy}
           aria-invalid={error ? true : undefined}
           className={`${error ? INPUT_CLASS_ERROR : INPUT_CLASS} pr-16`}
