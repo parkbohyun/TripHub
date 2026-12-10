@@ -65,8 +65,20 @@ export function SignInScreen({
 
       <SignInPanel inIOSApp={inIOSApp} {...(next ? { next } : {})} />
 
-      {/* 로그인 전에도 읽을 수 있어야 한다 — 스토어 요건이고, 가입 전에 판단할 정보다 */}
+      {/*
+        로그인 전에도 읽을 수 있어야 한다 — 스토어 요건이고, 가입 전에 판단할 정보다.
+
+        `서비스 소개`(`/about`)를 **맨 앞에** 둔다. 이 화면에는 제품 설명이 없어서, 무엇을
+        하는 서비스인지 보려고 온 사람에게는 여기가 막다른 길이었다 (구글 OAuth 심사가
+        지적한 것도 같은 것이다 — `app/about/page.tsx` 주석).
+      */}
       <p className="text-center text-caption text-(--color-ink-soft)">
+        <Link href="/about" className="underline">
+          서비스 소개
+        </Link>
+        <span className="px-2 text-(--color-line)" aria-hidden>
+          ·
+        </span>
         <Link href="/privacy" className="underline">
           개인정보처리방침
         </Link>

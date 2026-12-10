@@ -2,9 +2,9 @@ import { Icon, type IconName } from '@/components/icons';
 import Link from 'next/link';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { AccountCard } from '@/components/account-card';
 import { InstallButton } from '@/components/install';
 import { DeleteAccount } from '@/components/delete-account';
-import { DevModeTap } from '@/components/dev-mode-tap';
 import { LoginMethods } from '@/components/login-methods';
 import { NativePushToggle } from '@/components/native-push';
 import { NotifyPrefs } from '@/components/notify-prefs';
@@ -14,9 +14,10 @@ import { ThemeChoicePicker } from '@/components/theme';
 import { TopBar } from '@/components/top-bar';
 import { Button, Card, SectionTitle } from '@/components/ui';
 import { isIOSAppUA } from '@/lib/native-app';
-import type { SocialProvider } from '@/components/social-mark';
+import { SOCIAL_LABEL, type SocialProvider } from '@/components/social-mark';
 import { getCurrentUser } from '@/server/auth';
 import { configuredProviders } from '@/server/oauth';
+import { loginMethods } from '@/server/repo/credentials';
 import { listMyTrips } from '@/server/repo/trips';
 
 export const dynamic = 'force-dynamic';
@@ -64,6 +65,22 @@ export default async function SettingsPage({
   const trips = await listMyTrips(user.id);
   const active = trips.filter((t) => !t.archivedAt);
 
+  /**
+   * 계정 카드가 **실제로 연결된 수단**을 적는다. 전에는 `카카오 계정` 이 박혀 있었는데,
+   * 애플·네이버·구글·이메일이 생긴 뒤로는 대부분의 계정에 틀린 설명이었다.
+   *
+   * 아래 `로그인 수단` 섹션은 같은 값을 `/api/me/password` 로 **다시** 가져온다. 거기는
+   * 연결·해제가 그 자리에서 일어나는 화면이라 클라이언트 상태가 필요하고, 여기는 첫
+   * 렌더에 바로 맞는 글자가 떠야 한다 — 서버에서 한 번 더 읽는 비용이 "카카오 계정" 이
+   * 잠깐 보였다 바뀌는 것보다 싸다.
+   */
+  const methods = await loginMethods(user.id);
+  const connectedSocials = (['kakao', 'apple', 'naver', 'google'] as const).filter(
+    (p) => methods[p],
+  );
+  /** 이름·사진의 출처. 소셜이 여럿이면 먼저 연결된 쪽을 특정할 수 없으므로 적지 않는다 */
+  const socialName = connectedSocials.length === 1 ? SOCIAL_LABEL[connectedSocials[0]!] : null;
+
   return (
     <>
       <TopBar loggedIn />
@@ -78,33 +95,21 @@ export default async function SettingsPage({
         <section className="pb-6">
           <SectionTitle>계정</SectionTitle>
           <Card>
-            {/* 프로필을 5번 누르면 개발자 모드 (테스트 알림·진단 문구) — `components/dev-mode-tap.tsx` */}
-            <DevModeTap>
-            <div className="flex items-center gap-3">
-              {/* 카카오 프로필 이미지 — next/image 최적화를 끄고 있어 img 를 그대로 쓴다 */}
-              {user.avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={user.avatarUrl}
-                  alt=""
-                  width={44}
-                  height={44}
-                  className="size-11 shrink-0 rounded-full object-cover"
-                />
-              ) : (
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-(--color-muted) text-(--color-ink-soft)"><Icon name="user" size={22} /></span>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-body font-medium">{user.nickname}</p>
-                <p className="text-caption text-(--color-ink-soft)">
-                  카카오 계정 · 참여 중인 여행 {active.length}개
-                </p>
-              </div>
-            </div>
-            </DevModeTap>
+            {/* 이름을 누르면 이메일까지 펼쳐진다. 5탭 개발자 모드는 사진 쪽 (`account-card.tsx`) */}
+            <AccountCard
+              nickname={user.nickname}
+              avatarUrl={user.avatarUrl}
+              email={user.email}
+              emailVerified={user.emailVerified}
+              providers={connectedSocials}
+              hasPassword={methods.password}
+              tripCount={active.length}
+            />
             <p className="pt-3 text-caption leading-relaxed text-(--color-ink-soft)">
-              이름과 프로필 사진은 카카오에서 가져옵니다. 여행 안에서 쓰는 표시명은 여행별로
-              따로 정할 수 있습니다(여행 → 설정 → 멤버).
+              {socialName
+                ? `이름과 프로필 사진은 ${socialName}에서 가져옵니다. `
+                : ''}
+              여행 안에서 쓰는 표시명은 여행별로 따로 정할 수 있습니다(여행 → 설정 → 멤버).
             </p>
           </Card>
         </section>
