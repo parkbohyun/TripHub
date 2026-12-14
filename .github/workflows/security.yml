@@ -10,7 +10,9 @@
 #
 # **권한은 읽기만 준다** (`permissions: contents: read`). 기본값은 저장소 설정에 따라
 # 쓰기가 될 수 있고, 포크 PR 에서 도는 워크플로에 쓰기 권한을 주면 그 PR 의 코드가
-# 저장소를 건드릴 수 있다. 시크릿도 쓰지 않으므로 포크 PR 에 노출될 것이 없다.
+# 저장소를 건드릴 수 있다. 쓰는 시크릿은 러너가 자동으로 만드는 `GITHUB_TOKEN` 하나뿐이고
+# (gitleaks 가 PR 커밋 목록을 받는 데 필요하다 — 아래 `secrets` 잡 참고),
+# 그마저 읽기 전용이다. 포크 PR 에서는 선언한 권한과 무관하게 강제로 읽기 전용이 된다.
 
 name: security
 
@@ -50,6 +52,11 @@ jobs:
   secrets:
     name: 히스토리 시크릿 스캔
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # gitleaks-action 은 PR 에서 **스캔할 커밋 목록을 API 로 받는다**
+      # (`GET /repos/{owner}/{repo}/pulls/{n}/commits`). 이게 없으면 목록을 못 받는다.
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,8 +67,20 @@ jobs:
       - name: gitleaks
         uses: gitleaks/gitleaks-action@v2
         env:
+          # ── 이게 없어서 PR 스캔이 **한 번도 돈 적이 없었다** ──
+          #
+          # 넣기 전까지 모든 pull_request 실행이 gitleaks 를 시작하기도 전에 끝났다:
+          #   event type: pull_request
+          #   🛑 GITHUB_TOKEN is now required to scan pull requests.
+          # 즉 PR 은 검사되지 않았는데 빨간 X 만 떠 있었다. push/schedule 만 실제로 돌았다.
+          #
+          # 러너가 자동으로 만드는 토큰이고, 위 `permissions` 가 읽기로 묶는다.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # 탐지된 값을 로그에 그대로 찍지 않는다. 공개 저장소의 Actions 로그는 누구나 읽는다.
           GITLEAKS_ENABLE_SUMMARY: 'true'
+          # 기본값(true)은 탐지시 PR 에 댓글을 단다 → `pull-requests: write` 가 필요하다.
+          # 그 쓰기 권한을 받자고 켜지 않는다. 탐지되면 잡 실패 + job summary 로 충분히 보인다.
+          GITLEAKS_ENABLE_COMMENTS: 'false'
 
   deps:
     name: 의존성 취약점
