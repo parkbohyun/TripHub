@@ -23,8 +23,13 @@ function required(name: string): string {
  *
  * **값은 `trim()` 하지 않고 그대로 돌려준다.** 길이만 다듬어서 재고, 돌려주는 값을
  * 바꾸면 서명 키가 달라져 **전원이 로그아웃된다** — 이 검사는 그런 일을 하는 자리가 아니다.
+ *
+ * `export` 하는 이유: `scripts/deploy.mjs` 가 **배포 전에** 운영 `.env` 의 길이를 같은
+ * 기준으로 확인한다. 그쪽은 `.mjs` 라 이 상수를 import 할 수 없어 숫자를 또 적는데,
+ * 두 숫자가 어긋나는 것은 `env.test.ts` 가 막는다 — 이 저장소가 `clientIp` 로 세 번
+ * 겪은 "두 벌이 되면 한쪽만 고치게 된다" 를 숫자에서까지 반복하지 않는다.
  */
-const MIN_SECRET_CHARS = 32;
+export const MIN_SECRET_CHARS = 32;
 
 function requiredSecret(name: string): string {
   const v = required(name);
