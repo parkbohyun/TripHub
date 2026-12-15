@@ -1,4 +1,5 @@
 import { nonce, safeEqual } from '@/lib/ids';
+import { rejectCrossOriginNavigation } from '@/lib/origin-guard';
 import { APP_CALLBACK, isValidChallenge, redeemHandoff, signHandoff } from './app-handoff';
 import { getCurrentUser } from './auth';
 import { env } from './env';
@@ -133,12 +134,41 @@ export async function oauthCallback(
  *
  * 시스템 인증 창이 `kr.dhub.triphub://auth?code=…` 로 돌려준 일회용 코드와, 앱만 아는
  * PKCE verifier 를 받아 **앱 웹뷰의 쿠키 저장소에** 세션을 심는다 (`app-handoff.ts`).
+ *
+ * `GET` 이지만 **상태를 바꾼다** — 세션을 심고, 이미 로그인한 사람이면 계정을 연결한다.
+ * 그래서 교차 출처 검사를 직접 부른다 (아래 주석).
  */
 export async function completeOAuthInApp(
   provider: OAuthProviderId,
   req: Request,
 ): Promise<Response> {
   if (!isConfigured(provider)) return notConfigured();
+
+  /**
+   * **남의 사이트가 보낸 이동이면 여기서 끊는다** (보안 검토 G-01).
+   *
+   * 이게 없으면: 공격자가 `start?app=ios&challenge=…` 로 **자기 소셜 계정의** 코드를
+   * 받아 두고(커스텀 스킴이라 브라우저는 못 열지만 `Location` 헤더에 그대로 보인다),
+   * 로그인한 피해자에게 그 주소를 열게 한다. `finishOAuthLogin` 이 피해자의 세션 쿠키를
+   * 읽고 **공격자의 소셜 계정을 피해자 계정에 연결한다.** 그 뒤 공격자는 "구글로
+   * 계속하기" 로 피해자 계정에 들어간다.
+   *
+   * PKCE 는 이걸 못 막는다 — 공격자가 코드를 가로채는 게 아니라 **자기 코드를 자기가
+   * 발급받으므로** verifier 를 쥐고 있다. `SameSite=Lax` 도 못 막는다 — Lax 는 top-level
+   * `GET` 이동에 쿠키를 보낸다(그게 Lax 의 정의이고, 초대 링크 때문에 고른 값이다).
+   *
+   * 웹 콜백(`oauthCallback`)에는 같은 구멍이 없다. 거기는 `state` 쿠키와 대조하는데
+   * 그 값은 피해자 브라우저에만 있어 공격자가 맞출 수 없다. 즉 이 라우트는
+   * **state 를 PKCE 로 바꾸면서 교차 출처 방어까지 같이 내려놓은 자리**다.
+   *
+   * **코드를 소비하기 전에** 검사한다 — 막힌 요청이 1회용 코드를 태워버리면,
+   * 막는 동작 자체가 정상 로그인을 방해하는 수단이 된다.
+   */
+  const blocked = rejectCrossOriginNavigation(req);
+  if (blocked) {
+    console.warn(`[${provider}-app-complete]`, 'cross_origin_blocked');
+    return blocked;
+  }
 
   const url = new URL(req.url);
   const code = url.searchParams.get('code') ?? '';

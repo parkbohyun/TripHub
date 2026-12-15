@@ -36,6 +36,10 @@
  * 호출자는 `lib/errors.ts` 의 `handler()` 다. 여기서 `forbidden()` 을 import 하면
  * `errors ↔ origin-guard` 순환 참조가 된다. 그래서 **판정만** 하고 던지는 것은
  * 호출자에게 맡긴다 (순수 함수라 테스트도 쉽다).
+ *
+ * `rejectCrossOriginNavigation` 만 예외로 `Response` 를 만든다. 그 호출자들은
+ * `handler()` 를 쓰지 않는 라우트라 `HttpError` 를 받아 줄 상대가 없고, `Response` 는
+ * 전역이라 import 가 필요 없다 — 순환 참조를 만들지 않는 선에서의 예외다.
  */
 
 /** 상태를 바꾸는 메서드만 검사한다. `GET`·`HEAD`·`OPTIONS` 는 읽기다. */
@@ -95,4 +99,71 @@ export function isCrossOriginMutation(req: Request): boolean {
   if (origin === 'null') return true; // sandbox iframe · data: 문서
 
   return !selfOrigins(req).includes(origin.toLowerCase());
+}
+
+/**
+ * **남의 사이트가 보낸 `GET` 이동인가** (보안 검토 G-01).
+ *
+ * ## 왜 위 함수로는 안 되는가
+ *
+ * `isCrossOriginMutation` 은 메서드로 거른다 — **`GET` 은 읽기**라는 전제다. 그 전제가
+ * iOS 앱용 `/api/auth/<프로바이더>/app-complete` 로 깨졌다: `GET` 인데 소셜 계정을 연결하고 세션
+ * 쿠키를 심는다. 그래서 그 라우트들은 메서드 판정을 지나치고 이것을 **직접** 부른다.
+ *
+ * 메서드 목록(`MUTATING`)에 `GET` 을 넣는 선택지는 쓰지 않았다. 그러면 읽기 전용
+ * `GET` 라우트 전부가 같은 검사를 받게 되고, 그중에는 남의 페이지가 `<img>` 로 부르는
+ * 것이 정상인 경로(`/api/health`, `.well-known/*`)가 섞여 있다.
+ *
+ * ## `Origin` 대신 `Referer` 를 본다
+ *
+ * **top-level 이동에는 `Origin` 이 붙지 않는다.** 브라우저는 그 헤더를 상태 변경
+ * 요청에만 붙인다. 그래서 위 함수의 폴백을 그대로 가져오면 모든 요청이 통과한다.
+ * 대신 `Referer` 를 본다 — 남의 페이지가 링크·`location` 으로 보낸 이동이면 거기
+ * **그 페이지의 출처**가 실린다.
+ *
+ * `Referer` 는 **막는 쪽으로만** 쓴다. 공격자가 `rel="noreferrer"` 나
+ * `Referrer-Policy: no-referrer` 로 지울 수 있으므로 "없음 = 안전" 이 아니다.
+ * 그래도 없을 때 통과시키는 이유는, `Sec-Fetch-Site` 를 보내지 않는 구형 웹뷰
+ * (iOS 16.3 이하 WKWebView)에서 **정상 로그인을 끊지 않기 위해서**다. 그 구간에서는
+ * `Referer` 를 남긴 공격만 걸리고, 최신 브라우저에서는 `Sec-Fetch-Site` 가 확실히 막는다.
+ *
+ * ## 남는 틈 — 적어 두고 간다
+ *
+ * 피해자가 주소를 **직접 붙여넣으면** `Sec-Fetch-Site: none` 이라 통과한다. 그건
+ * 훨씬 비싼 사회공학이고, 이 함수의 목적은 "링크 한 번 클릭" 을 없애는 것이다.
+ * 구조적인 수정은 **교환 경로에서 계정을 연결하지 않는 것**이다
+ * (`docs/security-review-2026-12-15.md` G-01 의 2번 — iOS 앱 변경이 따라온다).
+ */
+export function isCrossOriginNavigation(req: Request): boolean {
+  const site = req.headers.get('sec-fetch-site');
+  if (site) return site === 'cross-site';
+
+  const referer = req.headers.get('referer');
+  if (!referer) return false;
+
+  let refOrigin: string;
+  try {
+    refOrigin = new URL(referer).origin.toLowerCase();
+  } catch {
+    return false; // 파싱되지 않는 값은 판단 근거가 못 된다
+  }
+  // `null` 출처(sandbox iframe)는 `Referer` 를 아예 보내지 않으므로 여기 오지 않는다
+  return !selfOrigins(req).includes(refOrigin);
+}
+
+/**
+ * 위 판정을 403 으로 바꾼다.
+ *
+ * 세 라우트가 각자 403 을 만들면 그게 또 "같은 코드 세 벌" 이 된다 — 이 저장소가
+ * G-02·G-03 에서 겪은 바로 그 모양이다. 그래서 응답도 여기서 만든다.
+ *
+ * **본문을 사람이 읽을 수 있게 둔다.** 이 요청은 웹뷰의 주소창 이동이라 화면에
+ * 그대로 보인다. JSON 을 주면 중괄호가 보인다.
+ */
+export function rejectCrossOriginNavigation(req: Request): Response | null {
+  if (!isCrossOriginNavigation(req)) return null;
+  return new Response(CROSS_ORIGIN_BLOCKED, {
+    status: 403,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
 }
