@@ -65,7 +65,7 @@ jobs:
           fetch-depth: 0
 
       - name: gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           # ── 이게 없어서 PR 스캔이 **한 번도 돈 적이 없었다** ──
           #
