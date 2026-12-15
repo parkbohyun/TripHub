@@ -1,6 +1,6 @@
 import { handler, json } from '@/lib/errors';
 import { parseBody, passwordResetRequestSchema } from '@/lib/validators';
-import { createLoginGuard } from '@/server/login-guard';
+import { clientIp, createLoginGuard } from '@/server/login-guard';
 import { requestPasswordReset } from '@/server/repo/password-reset';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +32,7 @@ export const POST = handler(async (req: Request) => {
   guard.assertAllowed(req);
   const { email } = await parseBody(req, passwordResetRequestSchema);
 
-  await requestPasswordReset({ email, ip: clientIp(req) });
+  await requestPasswordReset({ email, ip: requestedIp(req) });
 
   /**
    * 성공으로 세지 않는다 (`guard.ok` 를 부르지 않는다). 이 경로에는 "성공" 이
@@ -48,9 +48,20 @@ export const POST = handler(async (req: Request) => {
   });
 });
 
-/** `login-guard` 와 같은 규칙 — 프록시 뒤라서 `X-Forwarded-For` 의 첫 값이 실제 클라이언트다 */
-function clientIp(req: Request): string | null {
-  const xff = req.headers.get('x-forwarded-for');
-  if (xff) return xff.split(',')[0]!.trim() || null;
-  return req.headers.get('x-real-ip')?.trim() || null;
+/**
+ * `password_reset.requested_ip` 에 남길 값 (보안 검토 G-03).
+ *
+ * 고치기 전에는 **여기에 자기 사본이 있었고**, 그 주석은 "`login-guard` 와 같은 규칙" 이라
+ * 적어 두고 정반대를 했다 — `X-Forwarded-For` 를 **왼쪽부터** 읽었다. 그 값은 요청자가
+ * 지어낼 수 있으므로, **남용을 추적하려고 남기는 기록이 남용자가 쓰는 값**이 됐다.
+ * (같은 파일의 `guard` 는 멀쩡했다. 즉 막는 기능은 안 뚫렸고 기록만 못 믿게 돼 있었다.)
+ *
+ * 이제 세는 쪽과 **같은 함수**를 쓴다. 차이는 하나뿐이다: `clientIp` 는 알 수 없을 때
+ * `'unknown'` 을 주는데(카운터 키로는 그게 맞다 — 키가 없으면 셀 수 없다), 감사
+ * 컬럼에는 `null` 을 넣는다. "모른다" 를 `'unknown'` 이라는 **문자열로 남기면** 나중에
+ * 그게 IP 인 줄 알고 집계에 섞인다.
+ */
+function requestedIp(req: Request): string | null {
+  const ip = clientIp(req);
+  return ip === 'unknown' ? null : ip;
 }

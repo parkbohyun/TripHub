@@ -4,6 +4,12 @@
  * 심사용 로그인(`api/auth/review`)이 이 패턴을 먼저 만들었다. 일반 로그인이 생기면서
  * 같은 코드가 두 벌이 됐고, 두 벌이 되면 한쪽만 고치게 된다 — 그래서 떼어냈다.
  *
+ * **그리고 실제로 그렇게 됐다** (보안 검토 G-02·G-03). 떼어내고 `clientIp` 를 export
+ * 까지 해 뒀는데 정작 `api/auth/review` 와 `api/auth/password-reset` 이 갈아타지 않아
+ * `X-Forwarded-For` 를 **왼쪽부터 읽는 옛 사본이 두 벌 더** 남아 있었다. 그중 하나는
+ * 주석에 "`login-guard` 와 같은 규칙" 이라며 정반대를 적고 있었다. 2026-12-15 에
+ * 셋을 여기 하나로 모았다 — **이 파일 밖에 `clientIp` 를 또 만들지 않는다.**
+ *
  * ## 왜 두 단계로 세는가
  *
  * **IP 별**: 한 사람이 한 계정의 비밀번호를 반복 추측하는 것을 막는다.
@@ -29,6 +35,21 @@ const BLOCK_MS = 15 * 60_000;
 /** 전역 합계 — 서비스 거부로 쓰이지 않게 넉넉히 */
 const GLOBAL_MAX = 300;
 const GLOBAL_KEY = '*';
+
+/**
+ * 한도를 **인자로 받는** 이유 (보안 검토 G-02).
+ *
+ * 심사용 로그인은 5/100 을 쓴다. 그 숫자에는 근거가 적혀 있고
+ * (`api/auth/review/route.ts` — 아이디가 하나로 고정돼 있어 성질이 다르다),
+ * 공용 함수로 옮기면서 숫자를 8/300 으로 **조용히 바꾸지 않는다.**
+ * 그래서 옮기는 쪽이 자기 숫자를 들고 온다.
+ */
+export interface LoginGuardLimits {
+  /** 한 IP 가 이만큼 실패하면 잠근다 */
+  perIpMax?: number;
+  /** 전역 합계 한도 */
+  globalMax?: number;
+}
 
 export interface LoginGuard {
   /** 잠겨 있으면 429 를 던진다 */
@@ -114,9 +135,15 @@ const tooMany = (ms: number) =>
  * 거기서 누군가 전역 한도를 채우면 일반 로그인까지 잠기는데, 그건 공격자에게 공짜로
  * 주는 지렛대다.
  */
-export function createLoginGuard(): LoginGuard {
-  const perIp = new AttemptLimiter({ maxFails: PER_IP_MAX, blockMs: BLOCK_MS });
-  const global = new AttemptLimiter({ maxFails: GLOBAL_MAX, blockMs: BLOCK_MS });
+export function createLoginGuard(limits: LoginGuardLimits = {}): LoginGuard {
+  const perIp = new AttemptLimiter({
+    maxFails: limits.perIpMax ?? PER_IP_MAX,
+    blockMs: BLOCK_MS,
+  });
+  const global = new AttemptLimiter({
+    maxFails: limits.globalMax ?? GLOBAL_MAX,
+    blockMs: BLOCK_MS,
+  });
 
   return {
     assertAllowed(req, now = Date.now()) {
