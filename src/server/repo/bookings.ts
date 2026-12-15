@@ -6,6 +6,7 @@ import { canEditOwn, type TripContext } from '../auth';
 import { notifyTrip } from '../push';
 import { audit } from './audit';
 import { createExpense } from './expenses';
+import { assertTripItem, assertTripMembers } from './trip-scope';
 import { activeMemberIds } from './trips';
 import { assertUndoable } from './undo';
 
@@ -89,6 +90,34 @@ export interface BookingInput {
   itemId?: string | null;
 }
 
+/**
+ * 클라이언트가 보낸 두 id 가 **이 여행의 것인지** 확인한다 (보안 검토 G-04).
+ *
+ * 고치기 전에는 검증이 `z.string().uuid()` 가 전부였다. FK 는 `users.id` 와
+ * `itinerary_items.id` 만 보고 **그게 이 여행의 것인지는 보지 않으므로**, 여행 A 의
+ * 멤버가 `{"payerUserId": "<여행 B 멤버의 uuid>"}` 를 보내면 200 이 떨어졌다.
+ *
+ * 영향이 낮았던 이유도 함께 적어 둔다: uuid 는 `gen_random_uuid()` 라 추측할 수 없으므로
+ * **양쪽 여행의 멤버만** 할 수 있었고, 화면도 그 여행의 멤버 맵에서 이름을 찾아
+ * 모르는 사용자는 `?` 로 그렸다. 즉 이름 유출이 아니라 **데이터 정합성** 문제다.
+ * 그래도 막는 이유는, 이 값이 `promoteBookingToExpense` 를 지나 **정산에 들어가기**
+ * 때문이다 — 거기서 걸러지면 그때는 이미 지출이 만들어진 뒤다.
+ *
+ * `allowPot: true` 인 이유: **모임통장을 결제자로 고르는 것이 예약의 정상 경로다**
+ * (`booking-board.tsx` 가 그 버튼을 그린다). 지출·회비가 쓰는 "사람만" 제약을 여기
+ * 그대로 들고 오면 멀쩡한 기능이 400 이 된다 — `repo/trip-scope.ts` 주석 참고.
+ */
+async function assertBookingScope(
+  ctx: TripContext,
+  input: Partial<BookingInput>,
+): Promise<void> {
+  if (input.payerUserId) {
+    await assertTripMembers(ctx.tripId, [input.payerUserId], { allowPot: true });
+  }
+  // `undefined`(안 보냄)와 `null`(연결 해제)은 둘 다 통과시킨다
+  await assertTripItem(ctx.tripId, input.itemId);
+}
+
 export async function createBooking(
   ctx: TripContext,
   input: BookingInput,
@@ -99,6 +128,8 @@ export async function createBooking(
    */
   options: { notify?: boolean } = {},
 ): Promise<BookingRow> {
+  await assertBookingScope(ctx, input);
+
   const [row] = await db
     .insert(bookings)
     .values({
@@ -154,6 +185,8 @@ export async function updateBooking(
     .where(and(eq(bookings.id, bookingId), eq(bookings.tripId, ctx.tripId)))
     .limit(1);
   if (!before || before.deletedAt) throw notFound('예약을 찾을 수 없습니다');
+
+  await assertBookingScope(ctx, patch);
 
   // 빈 patch 를 그대로 넘기면 drizzle 이 `No values to set` 으로 던지고 500 이 된다
   const fields = requireChanges({
