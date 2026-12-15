@@ -1,0 +1,33 @@
+# gitleaks 설정 (`.github/workflows/security.yml` 의 "히스토리 시크릿 스캔" 잡이 읽는다).
+#
+# 이 파일이 생긴 이유는 **오탐 하나** 때문이다. 주 1회 스케줄 스캔이 계속 빨갛게 떴다:
+#
+#   Finding: identityToken: 'REDACTED' + 'x'.repeat(20)
+#   RuleID:  generic-api-key   Entropy: 4.2
+#   File:    scripts/smoke-e2e.mjs   Commit: 4b2b0a6
+#
+# 잡힌 값은 `eyJhbGciOiJub25lIn0.eyJzdWIiOiJ4In0.` + `x` 20개다. base64 를 풀면
+# 헤더가 `{"alg":"none"}`, 페이로드가 `{"sub":"x"}`, 서명 자리는 `x` 로 채운 것 —
+# **서명이 없는 토큰이라 정의상 비밀이 될 수 없다.** 스모크 테스트가 이것을
+# `/api/auth/apple/native` 에 일부러 던져서 401 로 거절되는지 보는 장치다
+# (`scripts/smoke-e2e.mjs` 의 "apple/native 는 위조 신원 토큰을 거부한다").
+# generic-api-key 는 base64 처럼 생긴 고엔트로피 문자열을 휴리스틱으로 집을 뿐이다.
+#
+# ── 왜 소스에 `gitleaks:allow` 주석을 달지 않았나 ──
+# gitleaks 는 `git log -p` 로 **커밋 diff** 를 본다. 지금 소스에 주석을 달아도
+# 이미 들어간 커밋(4b2b0a6)의 diff 줄에는 그 주석이 없으므로 히스토리 스캔은 계속 깨진다.
+# 히스토리는 되쓸 수 없으니(공개 저장소, 이미 푸시됨) 설정에서 막는 수밖에 없다.
+#
+# ── 왜 `.gitleaksignore` 가 아닌가 ──
+# fingerprint 는 `<커밋>:<경로>:<룰>:<행번호>` 라서 그 줄을 한 번만 건드려도
+# 새 fingerprint 가 생기고 또 깨진다. 값 자체를 지목하는 편이 재발하지 않는다.
+
+[extend]
+# **이 줄이 없으면 기본 룰 전체가 사라진다** — 설정 파일을 주면 gitleaks 는
+# 기본 룰셋을 대체한다. 오탐 하나 지우려다 스캐너를 통째로 끄는 꼴이 된다.
+useDefault = true
+
+[allowlist]
+description = "스모크 테스트가 일부러 보내는 alg:none 위조 토큰 (서명이 없어 비밀이 될 수 없음)"
+# 경로가 아니라 **값**을 허용한다. `scripts/` 전체를 빼면 거기에 진짜 키가 들어와도 조용히 통과한다.
+regexes = ['''eyJhbGciOiJub25lIn0\.''']
