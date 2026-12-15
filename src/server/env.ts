@@ -11,12 +11,40 @@ function required(name: string): string {
 }
 
 /**
+ * HMAC 서명에 쓰는 비밀 — **길이까지 본다** (보안 검토 G-05).
+ *
+ * `required()` 는 비어 있지만 않으면 통과시킨다. `SESSION_SECRET=x` 도 받는다는 뜻이고,
+ * 그 값으로 서명한 세션 쿠키는 **아무나 위조할 수 있다**. `.env.example` 은 처음부터
+ * `randomBytes(48)`(= 64자)을 안내하고 있었으니 문서는 맞았고, 코드만 그 말을 하지
+ * 않고 있었다.
+ *
+ * 32자(= HMAC-SHA256 의 블록 키 길이)를 최소로 둔다. 통과하지 못하면 **던진다** —
+ * 약한 세션 비밀은 "경고를 남기고 계속" 할 성질이 아니다. 로그 경고는 아무도 안 본다.
+ *
+ * **값은 `trim()` 하지 않고 그대로 돌려준다.** 길이만 다듬어서 재고, 돌려주는 값을
+ * 바꾸면 서명 키가 달라져 **전원이 로그아웃된다** — 이 검사는 그런 일을 하는 자리가 아니다.
+ */
+const MIN_SECRET_CHARS = 32;
+
+function requiredSecret(name: string): string {
+  const v = required(name);
+  const len = v.trim().length;
+  if (len < MIN_SECRET_CHARS) {
+    throw new Error(
+      `환경변수 ${name} 가 너무 짧습니다 (${len}자, 최소 ${MIN_SECRET_CHARS}자). ` +
+        '다음으로 만드세요: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'base64url\'))"',
+    );
+  }
+  return v;
+}
+
+/**
  * 환경변수는 여기서만 읽는다. 빌드 시점에 평가되면 안 되므로 게터로 감싼다
  * (next build 는 .env 가 없는 환경에서도 통과해야 한다).
  */
 export const env = {
   get sessionSecret(): Uint8Array {
-    return new TextEncoder().encode(required('SESSION_SECRET'));
+    return new TextEncoder().encode(requiredSecret('SESSION_SECRET'));
   },
   get kakaoRestApiKey(): string {
     return required('KAKAO_REST_API_KEY');

@@ -25,11 +25,31 @@ export async function signSession(payload: SessionPayload): Promise<string> {
     .sign(env.sessionSecret);
 }
 
+/**
+ * `algorithms` 를 고정하는 이유 (보안 검토 G-05).
+ *
+ * **지금 이게 없어도 뚫리지는 않는다** — 비밀이 `Uint8Array` 라 jose 가 HMAC 계열만
+ * 받아들이고 `alg: none` 은 거부한다. 즉 공격자는 여전히 비밀을 알아야 한다.
+ * 그래도 적는 이유는 두 가지다:
+ *
+ *  1. **같은 저장소에서 `apple.ts` 는 고정한다**(`algorithms: ['RS256']`). 한쪽만 하는
+ *     상태가 남아 있으면 다음 사람이 "여기는 안 해도 되는 자리" 로 읽는다.
+ *  2. 비밀의 **형**이 바뀌는 날(예: 비대칭 키로 옮기거나 `KeyObject` 를 쓰는 날)
+ *     jose 가 허용하는 알고리즘 집합이 넓어진다. 그때 이 줄이 없으면 알고리즘 혼동이
+ *     조용히 열린다 — 변경하는 사람은 그 연결을 보지 못한다.
+ *
+ * HS512 로 서명한 토큰이 여기서 거절되는지는 테스트로 고정해 두었다.
+ */
+const ALGORITHMS = ['HS256'] as const;
+
 export async function readSession(
   token: string,
 ): Promise<(SessionPayload & { expSec: number }) | null> {
   try {
-    const { payload } = await jwtVerify(token, env.sessionSecret, { issuer: ISSUER });
+    const { payload } = await jwtVerify(token, env.sessionSecret, {
+      issuer: ISSUER,
+      algorithms: [...ALGORITHMS],
+    });
     if (!payload.sub || typeof payload.ver !== 'number' || !payload.exp) return null;
     return { sub: payload.sub, ver: payload.ver, expSec: payload.exp };
   } catch {
