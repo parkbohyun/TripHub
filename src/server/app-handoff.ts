@@ -79,6 +79,23 @@ export interface HandoffPayload {
   returnTo?: string;
 }
 
+/**
+ * **이 페이로드에 `sub`(`setSubject`)와 `ver` 를 더하지 말 것** (보안 검토 G-05).
+ *
+ * 이 코드는 세션 쿠키와 **같은 비밀·같은 `issuer`** 로 서명된다. 지금 둘을 가르는 것은
+ * 사실상 클레임 이름 하나다 — 핸드오프는 사용자 식별에 `sub` 가 아니라 `sb` 를 쓰고,
+ * `readSession` 은 `sub` 와 숫자 `ver` 를 **요구한다.** 그래서 핸드오프 코드를 세션 쿠키
+ * 자리에 넣으면 `null` 이 된다.
+ *
+ * 즉 **"`sub` 대신 `sb` 를 쓴다" 는 사실 하나가 세션 위조를 막고 있다.** 누군가 여기에
+ * `.setSubject(...)` 와 `ver` 를 더하는 날 — 예를 들어 "코드에 세션 정보를 싣자" 고
+ * 결정하는 날 — **핸드오프 코드가 그대로 세션 쿠키가 된다.**
+ *
+ * 설계로 가르는 방법은 세션에 `audience`(`triphub:session`)를 주는 것인데, 기존 쿠키가
+ * 전부 검증에 떨어져 **전원이 한 번 로그아웃된다.** 배포 시점을 고르는 문제라 별도
+ * 작업으로 둔다 (`docs/security-review-2026-12-15.md` G-05 의 1번). 그때까지는 이
+ * 주석과, 두 토큰이 서로의 자리에서 거절되는지 보는 테스트가 그 자리를 지킨다.
+ */
 export async function signHandoff(
   payload: HandoffPayload & { challenge: string },
   secret: Uint8Array,
@@ -123,7 +140,12 @@ export async function redeemHandoff(
 
   let claims: Record<string, unknown>;
   try {
-    ({ payload: claims } = await jwtVerify(code, secret, { issuer: ISSUER, audience: AUDIENCE }));
+    // `algorithms` 고정의 근거는 `session.ts` 의 ALGORITHMS 주석에 한 번만 적어 둔다
+    ({ payload: claims } = await jwtVerify(code, secret, {
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      algorithms: ['HS256'],
+    }));
   } catch {
     return { ok: false, reason: 'bad_code' };
   }
