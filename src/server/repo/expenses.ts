@@ -1,14 +1,6 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { db } from '@/db';
-import {
-  expensePayers,
-  expenses,
-  expenseShares,
-  tripMembers,
-  tripPots,
-  trips,
-  users,
-} from '@/db/schema';
+import { expensePayers, expenses, expenseShares, tripPots, trips } from '@/db/schema';
 import { badRequest, forbidden, isUniqueViolation, notFound } from '@/lib/errors';
 import { formatAmount, toBase } from '@/lib/money';
 import {
@@ -20,6 +12,20 @@ import {
 import { type TripContext } from '../auth';
 import { notifyTrip } from '../push';
 import { audit, diffOf } from './audit';
+/**
+ * 결제자·분담자가 이 여행의 **사람** 멤버인지 확인한다 — 나간 멤버는 허용한다
+ * (과거 지출에 남아 있다).
+ *
+ * 모임통장의 장부상 계정은 거부한다 (0019). 통장이 결제자로 들어가는 경로는
+ * `paidFromPot` 하나뿐이고, 그때는 호출부가 통장을 이 목록에서 **뺀다** — 그래서
+ * 클라이언트가 통장 id 를 결제자나 분담자로 보내도 통하지 않는다. 통장에 분담액이
+ * 붙으면 통장 잔액에 "통장 자신의 몫" 이 섞여, `0019` 가 없애려던 바로 그 증상이
+ * 되돌아온다.
+ *
+ * `allowPot` 을 주지 않으므로 사람만 통과한다 (보안 검토 G-04 — 이 함수는
+ * `dues.ts` 에도 한 벌 더 있었고 `bookings.ts` 는 아예 부르지 않았다).
+ */
+import { assertTripMembers } from './trip-scope';
 import { assertUndoable } from './undo';
 
 export interface ExpenseInput {
@@ -251,7 +257,7 @@ export async function createExpense(
    * 통장 결제면 결제자 입력을 보지 않는다 — 아래에서 통째로 덮어쓴다. 분담자는
    * 어느 경우든 **사람**이어야 한다 (`assertMembers` 가 통장을 거부한다).
    */
-  await assertMembers(ctx.tripId, [
+  await assertTripMembers(ctx.tripId, [
     ...(paidFromPot
       ? []
       : [input.payerUserId!, ...(input.payers ?? []).map((p) => p.userId)]),
@@ -510,7 +516,7 @@ export async function updateExpense(
   const payerUserId = primaryPayer(payers);
 
   /** 통장 결제면 결제자가 통장이므로 사람 검사에서 뺀다 (분담자는 늘 사람이다) */
-  await assertMembers(ctx.tripId, [
+  await assertTripMembers(ctx.tripId, [
     ...(paidFromPot ? [] : [payerUserId, ...payers.map((p) => p.userId)]),
     ...participants.map((p) => p.userId),
   ]);
@@ -694,29 +700,3 @@ async function getTripCurrency(tripId: string): Promise<{ baseCurrency: string }
   return trip;
 }
 
-/**
- * 결제자·분담자가 실제로 이 여행의 **사람** 멤버인지 확인한다.
- * 탈퇴 멤버(left_at)는 과거 지출에 남아 있을 수 있으므로 여기서는 허용한다.
- *
- * 모임통장의 장부상 계정은 거부한다 (0019). 통장이 결제자로 들어가는 경로는
- * `paidFromPot` 하나뿐이고, 그때는 호출부가 통장을 이 목록에서 뺀다 — 그래서
- * **클라이언트가 통장 id 를 결제자나 분담자로 보내도 통하지 않는다.**
- * 통장에 분담액이 붙으면 통장 잔액에 "통장 자신의 몫" 이 섞여, 이 변경이 없애려던
- * 바로 그 증상이 되돌아온다.
- */
-async function assertMembers(tripId: string, userIds: string[]): Promise<void> {
-  const unique = [...new Set(userIds)];
-  if (unique.length === 0) return;
-
-  const rows = await db
-    .select({ userId: tripMembers.userId })
-    .from(tripMembers)
-    .innerJoin(users, eq(users.id, tripMembers.userId))
-    .where(and(eq(tripMembers.tripId, tripId), eq(users.kind, 'person')));
-
-  const known = new Set(rows.map((r) => r.userId));
-  const unknown = unique.filter((id) => !known.has(id));
-  if (unknown.length > 0) {
-    throw badRequest('이 여행의 멤버가 아닌 사람이 포함되어 있습니다');
-  }
-}

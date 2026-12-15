@@ -40,6 +40,19 @@ import { isValidAccountNo, isValidBankName, normalizeAccountNo } from '@/lib/tos
 import type { TripContext } from '../auth';
 import { pushFireAndForget } from '../push';
 import { audit } from './audit';
+/**
+ * 회비 대상자가 이 여행의 **사람** 멤버인지 확인한다 — 나간 멤버는 허용한다
+ * (과거 회비가 남아 있다).
+ *
+ * 모임통장의 장부상 계정은 거부한다 (0019). 회비를 내는 것도, 걷은 돈을 들고 있는
+ * 것도 사람의 일이다 — 통장이 받는 경우는 `applyDuesToSettlement` 가 통장 자신을
+ * 직접 고르므로 이 검사를 지나지 않는다. DB 트리거(`trg_dues_members_person`)가
+ * 마지막 방어선이지만, 거기서 걸리면 사용자는 500 을 본다.
+ *
+ * `allowPot` 을 주지 않으므로 사람만 통과한다 (보안 검토 G-04 — 이 함수는
+ * `expenses.ts` 에도 한 벌 더 있었고 `bookings.ts` 는 아예 부르지 않았다).
+ */
+import { assertTripMembers } from './trip-scope';
 import { displayNames, settlementInputs } from './trips';
 import { assertUndoable } from './undo';
 
@@ -496,7 +509,7 @@ export async function createDues(ctx: TripContext, input: CreateDuesInput): Prom
   const targets = [...new Set(input.targetUserIds)];
   if (targets.length === 0) throw badRequest('납부 대상자를 한 명 이상 고르세요');
   if (targets.length > DUES_MAX_TARGETS) throw badRequest('대상자가 너무 많습니다');
-  await assertMembers(ctx.tripId, targets);
+  await assertTripMembers(ctx.tripId, targets);
 
   if (input.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
     throw badRequest('마감일 형식이 올바르지 않습니다');
@@ -591,7 +604,7 @@ async function resolveAccount(
   }
 
   if (account.source === 'member') {
-    await assertMembers(ctx.tripId, [account.userId]);
+    await assertTripMembers(ctx.tripId, [account.userId]);
     const [row] = await db
       .select({ bankName: users.bankName, accountNo: users.accountNo, nickname: users.nickname })
       .from(users)
@@ -688,7 +701,7 @@ export async function updateDues(
     targets = [...new Set(patch.targetUserIds)];
     if (targets.length === 0) throw badRequest('납부 대상자를 한 명 이상 고르세요');
     if (targets.length > DUES_MAX_TARGETS) throw badRequest('대상자가 너무 많습니다');
-    await assertMembers(ctx.tripId, targets);
+    await assertTripMembers(ctx.tripId, targets);
   }
 
   if (Object.keys(set).length === 0 && targets === null) {
@@ -1014,7 +1027,7 @@ export async function applyDuesToSettlement(
     recipient = pot.ledgerUserId;
   } else {
     if (!toUserId) throw badRequest('걷은 돈을 들고 있는 사람을 골라 주세요');
-    await assertMembers(ctx.tripId, [toUserId]);
+    await assertTripMembers(ctx.tripId, [toUserId]);
     recipient = toUserId;
   }
 
@@ -1086,26 +1099,6 @@ async function requireView(ctx: TripContext, id: string): Promise<DuesView> {
   const view = (await listDues(ctx)).find((d) => d.id === id);
   if (!view) throw notFound('회비를 찾을 수 없습니다');
   return view;
-}
-
-/**
- * 이 여행의 **사람** 멤버인지 — 나간 멤버도 허용한다 (과거 회비가 남아 있다).
- *
- * 모임통장의 장부상 계정은 거부한다 (0019). 회비를 내는 것도, 걷은 돈을 들고 있는
- * 것도 사람의 일이다 — 통장이 받는 경우는 `applyDuesToSettlement` 가 통장 자신을
- * 직접 고르므로 이 검사를 지나지 않는다. DB 트리거(`trg_dues_members_person`)가
- * 마지막 방어선이지만, 거기서 걸리면 사용자는 500 을 본다.
- */
-async function assertMembers(tripId: string, userIds: string[]): Promise<void> {
-  const rows = await db
-    .select({ userId: tripMembers.userId })
-    .from(tripMembers)
-    .innerJoin(users, eq(users.id, tripMembers.userId))
-    .where(and(eq(tripMembers.tripId, tripId), eq(users.kind, 'person')));
-  const known = new Set(rows.map((r) => r.userId));
-  if (userIds.some((id) => !known.has(id))) {
-    throw badRequest('이 여행의 멤버가 아닌 사람이 포함되어 있습니다');
-  }
 }
 
 /** 화면이 마감 안내를 그릴 때 쓰는 "오늘" — 서버와 화면이 같은 기준을 쓰게 한다 */
