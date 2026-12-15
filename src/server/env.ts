@@ -77,9 +77,6 @@ export const env = {
   get appOrigin(): string {
     return (process.env.APP_ORIGIN ?? 'http://localhost:3000').replace(/\/$/, '');
   },
-  get uploadDir(): string {
-    return process.env.UPLOAD_DIR ?? './.uploads';
-  },
   get isProd(): boolean {
     return process.env.NODE_ENV === 'production';
   },
@@ -101,13 +98,6 @@ export const env = {
   get mailFrom(): string {
     return process.env.MAIL_FROM?.trim() || 'TripHub <dhub@d-hub.kr>';
   },
-  /**
-   * 심사용 로그인 (구글 플레이 심사자 전용).
-   *
-   * **둘 다 있어야 켜진다.** 하나만 설정하면 꺼진 것으로 다룬다 — 반쪽 설정으로
-   * "아이디는 맞는데 비밀번호는 무엇이든 통과" 같은 상태가 생기면 안 된다.
-   * 값이 없으면 라우트와 로그인 화면의 입구가 **아예 존재하지 않는다.**
-   */
   /** iOS 앱의 번들 ID — Sign in with Apple 토큰의 `aud` 가 이 값이어야 한다 */
   get appleBundleId(): string {
     return process.env.APPLE_BUNDLE_ID?.trim() || 'kr.dhub.triphub';
@@ -139,6 +129,13 @@ export const env = {
     if (!teamId || !keyId || !privateKey) return null;
     return { teamId, keyId, privateKey };
   },
+  /**
+   * 심사용 로그인 (구글 플레이 심사자 전용).
+   *
+   * **둘 다 있어야 켜진다.** 하나만 설정하면 꺼진 것으로 다룬다 — 반쪽 설정으로
+   * "아이디는 맞는데 비밀번호는 무엇이든 통과" 같은 상태가 생기면 안 된다.
+   * 값이 없으면 라우트와 로그인 화면의 입구가 **아예 존재하지 않는다.**
+   */
   get reviewLogin(): { id: string; hash: string } | null {
     const id = process.env.REVIEW_LOGIN_ID;
     const hash = process.env.REVIEW_LOGIN_HASH;
