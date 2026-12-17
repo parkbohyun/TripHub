@@ -102,26 +102,32 @@ export async function listExpenses(ctx: TripContext): Promise<ExpenseRow[]> {
 
   if (rows.length === 0) return [];
 
-  const shareRows = await db
-    .select({
-      expenseId: expenseShares.expenseId,
-      userId: expenseShares.userId,
-      shareAmount: expenseShares.shareAmount,
-      weight: expenseShares.weight,
-    })
-    .from(expenseShares)
-    .innerJoin(expenses, eq(expenses.id, expenseShares.expenseId))
-    .where(and(eq(expenses.tripId, ctx.tripId), isNull(expenses.deletedAt)));
+  /**
+   * 분담과 결제자를 함께 띄운다 (성능 검토 P6). 둘 다 `expenses` 를 **직접 조인**하므로
+   * 위 `rows` 결과를 기다릴 필요가 없다 — 순차로 둘 이유가 없었다.
+   */
+  const [shareRows, payerRows] = await Promise.all([
+    db
+      .select({
+        expenseId: expenseShares.expenseId,
+        userId: expenseShares.userId,
+        shareAmount: expenseShares.shareAmount,
+        weight: expenseShares.weight,
+      })
+      .from(expenseShares)
+      .innerJoin(expenses, eq(expenses.id, expenseShares.expenseId))
+      .where(and(eq(expenses.tripId, ctx.tripId), isNull(expenses.deletedAt))),
 
-  const payerRows = await db
-    .select({
-      expenseId: expensePayers.expenseId,
-      userId: expensePayers.userId,
-      paidAmount: expensePayers.paidAmount,
-    })
-    .from(expensePayers)
-    .innerJoin(expenses, eq(expenses.id, expensePayers.expenseId))
-    .where(and(eq(expenses.tripId, ctx.tripId), isNull(expenses.deletedAt)));
+    db
+      .select({
+        expenseId: expensePayers.expenseId,
+        userId: expensePayers.userId,
+        paidAmount: expensePayers.paidAmount,
+      })
+      .from(expensePayers)
+      .innerJoin(expenses, eq(expenses.id, expensePayers.expenseId))
+      .where(and(eq(expenses.tripId, ctx.tripId), isNull(expenses.deletedAt))),
+  ]);
 
   const byExpense = new Map<string, ExpenseRow['shares']>();
   for (const s of shareRows) {

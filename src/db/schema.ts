@@ -222,21 +222,27 @@ export const tripMembers = pgTable(
   (t) => [primaryKey({ columns: [t.tripId, t.userId] }), index('trip_members_user_idx').on(t.userId)],
 );
 
-export const invites = pgTable('invites', {
-  token: text('token').primaryKey(),
-  tripId: uuid('trip_id')
-    .notNull()
-    .references(() => trips.id, { onDelete: 'cascade' }),
-  createdBy: uuid('created_by')
-    .notNull()
-    .references(() => users.id),
-  role: memberRole('role').notNull().default('editor'),
-  expiresAt: timestamp('expires_at', { withTimezone: true }),
-  maxUses: integer('max_uses'),
-  usedCount: integer('used_count').notNull().default(0),
-  revokedAt: timestamp('revoked_at', { withTimezone: true }),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const invites = pgTable(
+  'invites',
+  {
+    token: text('token').primaryKey(),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    role: memberRole('role').notNull().default('editor'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    maxUses: integer('max_uses'),
+    usedCount: integer('used_count').notNull().default(0),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  // 조건·이름을 마이그레이션 `0025` 와 똑같이 둔다.
+  // PK(`token`)는 수락 경로용이고, 멤버 화면의 "이 여행의 초대 목록" 은 이쪽을 쓴다.
+  (t) => [index('invites_trip_live_idx').on(t.tripId).where(sql`${t.revokedAt} IS NULL`)],
+);
 
 /* ────────────────────────────── 일정 ───────────────────────────── */
 
@@ -339,7 +345,15 @@ export const expenseShares = pgTable(
     /** 확정 분담액 (기준 통화, 최소 단위 정수). 합계 = expenses.amount_base */
     shareAmount: money('share_amount').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.expenseId, t.userId] })],
+  (t) => [
+    primaryKey({ columns: [t.expenseId, t.userId] }),
+    /**
+     * 홈 목록의 "내 잔액" 이 이 테이블을 `user_id` 로 건다 (`repo/trips.ts:listMyTrips`).
+     * `expense_payers_user_idx` 와 **대칭**이어야 한다 — 한쪽만 있으면 플래너가 낸 돈과
+     * 쓴 돈 서브쿼리를 다르게 푼다 (성능 검토 P3, 마이그레이션 `0025`).
+     */
+    index('expense_shares_user_idx').on(t.userId),
+  ],
 );
 
 /**
@@ -467,24 +481,26 @@ export const packingItems = pgTable('packing_items', {
 
 /* ────────────────────────────── 예약 / 링크 (2차) ───────────────────────────── */
 
-export const bookings = pgTable('bookings', {
-  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
-  tripId: uuid('trip_id')
-    .notNull()
-    .references(() => trips.id, { onDelete: 'cascade' }),
-  kind: bookingKind('kind').notNull(),
-  name: text('name').notNull(),
-  checkIn: timestamp('check_in', { withTimezone: true }),
-  checkOut: timestamp('check_out', { withTimezone: true }),
-  address: text('address'),
-  confirmNo: text('confirm_no'),
-  url: text('url'),
-  amount: money('amount'),
-  currency: char('currency', { length: 3 }),
-  payerUserId: uuid('payer_user_id').references(() => users.id),
-  expenseId: uuid('expense_id').references(() => expenses.id),
-  filePath: text('file_path'),
-  memo: text('memo'),
+export const bookings = pgTable(
+  'bookings',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    kind: bookingKind('kind').notNull(),
+    name: text('name').notNull(),
+    checkIn: timestamp('check_in', { withTimezone: true }),
+    checkOut: timestamp('check_out', { withTimezone: true }),
+    address: text('address'),
+    confirmNo: text('confirm_no'),
+    url: text('url'),
+    amount: money('amount'),
+    currency: char('currency', { length: 3 }),
+    payerUserId: uuid('payer_user_id').references(() => users.id),
+    expenseId: uuid('expense_id').references(() => expenses.id),
+    filePath: text('file_path'),
+    memo: text('memo'),
   /**
    * 이 예약을 적은 **일정 항목** (0022). 손으로 예약 탭에서 적은 것은 `null`.
    *
@@ -497,44 +513,68 @@ export const bookings = pgTable('bookings', {
    * `bookings_item_uniq` 가 "한 일정에 살아있는 예약 하나" 를 DB 에서 보장한다.
    */
   itemId: uuid('item_id').references(() => itineraryItems.id, { onDelete: 'set null' }),
-  createdBy: uuid('created_by')
-    .notNull()
-    .references(() => users.id),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  deletedAt: timestamp('deleted_at', { withTimezone: true }),
-});
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  /**
+   * 조건·이름을 마이그레이션 `0025` 와 똑같이 둔다.
+   * 일정·지출·예약 세 화면이 매 요청 `listBookings` 를 부르는데 `trip_id` 경로가
+   * 없었다. 정렬 키까지 넣어 `ORDER BY check_in, name` 도 인덱스로 끝낸다.
+   */
+  (t) => [
+    index('bookings_alive_idx')
+      .on(t.tripId, t.checkIn, t.name)
+      .where(sql`${t.deletedAt} IS NULL`),
+  ],
+);
 
-export const links = pgTable('links', {
-  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
-  tripId: uuid('trip_id')
-    .notNull()
-    .references(() => trips.id, { onDelete: 'cascade' }),
-  url: text('url').notNull(),
-  title: text('title'),
-  thumbUrl: text('thumb_url'),
-  kind: text('kind'),
-  itemId: uuid('item_id').references(() => itineraryItems.id, { onDelete: 'set null' }),
-  addedBy: uuid('added_by')
-    .notNull()
-    .references(() => users.id),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+export const links = pgTable(
+  'links',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    url: text('url').notNull(),
+    title: text('title'),
+    thumbUrl: text('thumb_url'),
+    kind: text('kind'),
+    itemId: uuid('item_id').references(() => itineraryItems.id, { onDelete: 'set null' }),
+    addedBy: uuid('added_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  // 이름을 마이그레이션 `0025` 와 똑같이 둔다. 소프트 삭제가 없어 부분 인덱스가 아니다.
+  (t) => [index('links_trip_idx').on(t.tripId, t.createdAt.desc())],
+);
 
 /* ────────────────────────────── 모임 차수 (2차) ───────────────────────────── */
 
-export const drinkSessions = pgTable('drink_sessions', {
-  id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
-  tripId: uuid('trip_id')
-    .notNull()
-    .references(() => trips.id, { onDelete: 'cascade' }),
-  label: text('label').notNull(),
-  sessionDate: date('session_date').notNull(),
-  startedAt: timestamp('started_at', { withTimezone: true }),
-  endedAt: timestamp('ended_at', { withTimezone: true }),
-  createdBy: uuid('created_by')
-    .notNull()
-    .references(() => users.id),
-});
+export const drinkSessions = pgTable(
+  'drink_sessions',
+  {
+    id: uuid('id').primaryKey().default(sql`gen_random_uuid()`),
+    tripId: uuid('trip_id')
+      .notNull()
+      .references(() => trips.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    sessionDate: date('session_date').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+  },
+  /**
+   * 이름을 마이그레이션 `0025` 와 똑같이 둔다. `listSessions` 가 `drink_rounds` 를
+   * **이 테이블을 거쳐** 조인하므로(`repo/drinks.ts:57`) 차수 조회도 여기에 달려 있다.
+   */
+  (t) => [index('drink_sessions_trip_idx').on(t.tripId, t.sessionDate)],
+);
 
 export const drinkRounds = pgTable(
   'drink_rounds',

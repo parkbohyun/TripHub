@@ -53,7 +53,7 @@ import { audit } from './audit';
  * `expenses.ts` 에도 한 벌 더 있었고 `bookings.ts` 는 아예 부르지 않았다).
  */
 import { assertTripMembers } from './trip-scope';
-import { displayNames, settlementInputs } from './trips';
+import { displayNames, tripCurrency } from './trips';
 import { assertUndoable } from './undo';
 
 /* ────────────────────────────── 모임통장 ───────────────────────────── */
@@ -409,33 +409,23 @@ export async function listDues(ctx: TripContext): Promise<DuesView[]> {
 
   if (rows.length === 0) return [];
 
-  const memberRows = await db
-    .select()
-    .from(duesMembers)
-    .where(
-      inArray(
-        duesMembers.duesId,
-        rows.map((r) => r.id),
-      ),
-    );
+  const duesIds = rows.map((r) => r.id);
 
   /**
-   * 반영된 줄 수를 **한 번에** 센다. 회비마다 세면 N+1 이고, NAS Postgres 는
+   * 둘 다 **회비 id 목록만** 입력으로 받으므로 함께 띄운다 (성능 검토 P6).
+   *
+   * 반영된 줄 수는 **한 번에** 센다. 회비마다 세면 N+1 이고, NAS Postgres 는
    * `max_connections=20` 이라 요청당 쿼리 수가 그대로 비용이다 (`listDues` 주석).
    */
-  const appliedRows = await db
-    .select({ duesId: contributions.duesId, count: count() })
-    .from(contributions)
-    .where(
-      and(
-        inArray(
-          contributions.duesId,
-          rows.map((r) => r.id),
-        ),
-        isNull(contributions.deletedAt),
-      ),
-    )
-    .groupBy(contributions.duesId);
+  const [memberRows, appliedRows] = await Promise.all([
+    db.select().from(duesMembers).where(inArray(duesMembers.duesId, duesIds)),
+
+    db
+      .select({ duesId: contributions.duesId, count: count() })
+      .from(contributions)
+      .where(and(inArray(contributions.duesId, duesIds), isNull(contributions.deletedAt)))
+      .groupBy(contributions.duesId),
+  ]);
   const appliedBy = new Map(appliedRows.map((r) => [r.duesId ?? '', Number(r.count)]));
 
   const byDues = new Map<string, DuesMemberView[]>();
@@ -559,7 +549,7 @@ export async function createDues(ctx: TripContext, input: CreateDuesInput): Prom
     diff: { title, amount: input.amount, targets: targets.length, source: account.source },
   });
 
-  const { baseCurrency } = await settlementInputs(ctx);
+  const baseCurrency = await tripCurrency(ctx.tripId);
   /**
    * 대상자에게 알린다 — **총무 본인은 제외한다.** 자기가 만든 것을 자기에게 알리는
    * 알림은 소음이다 (`addContribution` 과 같은 규칙).
@@ -899,7 +889,7 @@ async function notifyStatusChange(
   to: DuesPaymentStatus,
 ): Promise<void> {
   const names = await displayNames(ctx.tripId);
-  const { baseCurrency } = await settlementInputs(ctx);
+  const baseCurrency = await tripCurrency(ctx.tripId);
   const money = `${formatAmount(member.amount, baseCurrency)}원`;
   const url = `/t/${ctx.tripId}/settle`;
   const tag = `dues-${ctx.tripId}`;
@@ -1075,7 +1065,7 @@ export async function applyDuesToSettlement(
    */
   if (inserted.length > 0) {
     const names = await displayNames(ctx.tripId);
-    const { baseCurrency } = await settlementInputs(ctx);
+    const baseCurrency = await tripCurrency(ctx.tripId);
     pushFireAndForget(
       targets.map((t) => t.fromUser).filter((u) => u !== ctx.userId),
       {

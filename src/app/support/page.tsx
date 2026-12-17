@@ -2,8 +2,14 @@ import Link from 'next/link';
 import { TopBar } from '@/components/top-bar';
 import { Card, SectionTitle } from '@/components/ui';
 
-export const dynamic = 'force-dynamic';
-
+/**
+ * **정적으로 내보낸다** (성능 검토 P7). 이 화면은 세션도 쿼리도 읽지 않는 순수 마크업이다.
+ * 전에는 `force-dynamic` 이 붙어 있어 요청마다 다시 렌더됐다 — 스토어 심사 링크와
+ * 등재 정보가 이 경로를 가리키므로 외부에서 긁어 가는 트래픽까지 서버 렌더를 태웠다.
+ *
+ * 내용이 바뀌면 **재배포해야 반영된다.** 이 세 화면(about·privacy·support)은 코드에
+ * 적힌 문서라 어차피 배포로만 바뀐다.
+ */
 export const metadata = {
   title: '고객 지원 — TripHub',
   description: 'TripHub 문의 방법과 자주 묻는 질문 — 초대 링크, 정산 계산, 계정 삭제',

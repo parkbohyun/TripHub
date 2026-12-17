@@ -166,8 +166,21 @@ const nextConfig = {
          * `.well-known` 을 제외한다: Digital Asset Links 는 사용자별 응답이 아니고,
          * 크롬이 앱 실행마다 읽으므로 캐시가 허용돼야 한다. `no-store` 를 씌우면
          * TWA 검증 요청이 매번 서버까지 온다.
+         *
+         * ## 공개 문서 네 개도 제외한다 (성능 검토 P7)
+         *
+         * `about` · `privacy` · `support` · `offline` 은 **로그인과 무관한 고정 문서**다.
+         * 비공개 데이터가 한 글자도 없고, 스토어 심사와 앱 안 링크가 이 경로를 가리킨다.
+         * 여기에 `no-store` 를 씌우면 같은 문서를 매번 서버까지 와서 받아 간다.
+         *
+         * `sw.js` 도 뺀다. 서비스 워커는 브라우저가 알아서 24시간마다 갱신을 확인하므로
+         * `no-store` 가 없어도 업데이트가 막히지 않는다 — 지금은 방문마다 전체를 다시 받고 있다.
+         *
+         * **여기에 더할 때는 "로그인한 사람마다 내용이 달라지는가" 만 본다.**
+         * 하나라도 달라지면 넣으면 안 된다. 그게 이 규칙의 전부다.
          */
-        source: '/((?!_next/static|_next/image|icons|manifest|\\.well-known).*)',
+        source:
+          '/((?!_next/static|_next/image|icons|manifest|sw\\.js|offline|about|privacy|support|\\.well-known).*)',
         headers: [
           { key: 'Cache-Control', value: 'private, no-store, max-age=0, must-revalidate' },
         ],

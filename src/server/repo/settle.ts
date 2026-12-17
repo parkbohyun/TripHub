@@ -7,7 +7,7 @@ import type { TripContext } from '../auth';
 import { formatAmount } from '@/lib/money';
 import { pushFireAndForget } from '../push';
 import { audit } from './audit';
-import { displayNames, settlementInputs } from './trips';
+import { displayNames, settlementInputs, tripCurrency } from './trips';
 import { assertUndoable } from './undo';
 
 /**
@@ -70,17 +70,23 @@ export async function getSettlement(
    */
   payeeUserId?: string,
 ): Promise<SettlementView> {
-  const inputs = await settlementInputs(ctx);
+  /**
+   * 셋을 한꺼번에 띄운다 (성능 검토 P2). 서로를 기다릴 이유가 없다 —
+   * 전에는 `settlementInputs` → 스냅샷 → 보낸 돈을 하나씩 `await` 했다.
+   */
+  const [inputs, snapshot, contributionRows] = await Promise.all([
+    settlementInputs(ctx),
+    db.select().from(settlements).where(eq(settlements.tripId, ctx.tripId)).orderBy(settlements.createdAt),
+    listContributions(ctx),
+  ]);
+
   const summary = summarize({ ...inputs, ...(payeeUserId ? { payeeUserId } : {}) });
-
-  const snapshot = await db
-    .select()
-    .from(settlements)
-    .where(eq(settlements.tripId, ctx.tripId))
-    .orderBy(settlements.createdAt);
-
   const active = snapshot.filter((s) => s.status !== 'canceled');
 
+  /**
+   * 이것만 앞의 결과를 본다 — 살아있는 정산이 없으면 셀 것도 없고,
+   * 그때 쿼리를 아예 내지 않는 편이 낫다 (대부분의 여행이 여기에 해당한다).
+   */
   const [addedRow] = active.length
     ? await db.execute<{ n: string }>(raw`
         SELECT count(*)::text AS n FROM expenses
@@ -103,7 +109,7 @@ export async function getSettlement(
       confirmedAt: s.confirmedAt,
     })),
     addedAfterFinalize: Number(addedRow?.n ?? 0),
-    contributions: await listContributions(ctx),
+    contributions: contributionRows,
   };
 }
 
@@ -193,7 +199,7 @@ export async function addContribution(
   });
 
   const names = await displayNames(ctx.tripId);
-  const { baseCurrency } = await settlementInputs(ctx);
+  const baseCurrency = await tripCurrency(ctx.tripId);
   const money = `${formatAmount(input.amount, baseCurrency)}원`;
 
   /**
@@ -543,7 +549,7 @@ export async function markSent(ctx: TripContext, id: string, memo?: string): Pro
   });
 
   const names = await displayNames(ctx.tripId);
-  const { baseCurrency } = await settlementInputs(ctx);
+  const baseCurrency = await tripCurrency(ctx.tripId);
   const money = `${formatAmount(row.amount, baseCurrency)}원`;
 
   /**
@@ -621,7 +627,7 @@ export async function confirmReceived(ctx: TripContext, id: string): Promise<voi
   });
 
   const names = await displayNames(ctx.tripId);
-  const { baseCurrency } = await settlementInputs(ctx);
+  const baseCurrency = await tripCurrency(ctx.tripId);
   const reroute = await potNotifyTarget(ctx);
   pushFireAndForget(reroute(row.fromUser), {
     title: '입금이 확인됐어요',
