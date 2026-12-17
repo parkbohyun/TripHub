@@ -214,10 +214,15 @@ export function getTrip(ctx: TripContext): Promise<TripDetail> {
 }
 
 const getTripBy = cache(async (tripId: string, myRole: string): Promise<TripDetail> => {
-  const [trip] = await db.select().from(trips).where(eq(trips.id, tripId)).limit(1);
-  if (!trip) throw notFound('여행을 찾을 수 없습니다');
+  /**
+   * 셋을 한꺼번에 띄운다 (성능 검토 P6). `notFound` 는 세 결과를 받은 뒤에 던진다 —
+   * 없는 여행을 여는 것은 예외 경로라, 그 경우에 쿼리 두 개를 헛돌리는 대신
+   * **정상 경로의 왕복을 3회에서 1회로** 줄이는 쪽이 맞다.
+   */
+  const [tripRows, members, potRows] = await Promise.all([
+    db.select().from(trips).where(eq(trips.id, tripId)).limit(1),
 
-  const members = await db.execute<{
+    db.execute<{
     user_id: string;
     display_name: string;
     role: string;
@@ -231,17 +236,22 @@ const getTripBy = cache(async (tripId: string, myRole: string): Promise<TripDeta
        /* 모임통장의 장부상 계정은 멤버가 아니다 (0019) — 근거는 TripDetail.members 주석 */
        AND u.kind = 'person'
      ORDER BY m.left_at IS NOT NULL, m.joined_at
-  `);
+  `),
 
-  const [pot] = await db
-    .select({
-      ledgerUserId: tripPots.ledgerUserId,
-      ownerUserId: tripPots.ownerUserId,
-      label: tripPots.label,
-    })
-    .from(tripPots)
-    .where(eq(tripPots.tripId, tripId))
-    .limit(1);
+    db
+      .select({
+        ledgerUserId: tripPots.ledgerUserId,
+        ownerUserId: tripPots.ownerUserId,
+        label: tripPots.label,
+      })
+      .from(tripPots)
+      .where(eq(tripPots.tripId, tripId))
+      .limit(1),
+  ]);
+
+  const trip = tripRows[0];
+  if (!trip) throw notFound('여행을 찾을 수 없습니다');
+  const pot = potRows[0];
 
   return {
     id: trip.id,
@@ -478,15 +488,23 @@ export async function changeStamp(ctx: TripContext): Promise<{
   expenses: string | null;
   settlements: string | null;
   members: string | null;
-  counts: { items: number; expenses: number };
+  /** 회비·보낸 돈 (0016/0017) — 정산 화면의 숫자를 바꾸는 장부다 */
+  dues: string | null;
+  /** 예약·링크 (0022) — 일정·지출 화면이 함께 읽는다 */
+  bookings: string | null;
+  counts: { items: number; expenses: number; dues: number; bookings: number };
 }> {
   const [row] = await db.execute<{
     items_at: string | null;
     expenses_at: string | null;
     settlements_at: string | null;
     members_at: string | null;
+    dues_at: string | null;
+    bookings_at: string | null;
     items_n: string;
     expenses_n: string;
+    dues_n: string;
+    bookings_n: string;
   }>(raw`
     SELECT
       (SELECT max(updated_at)::text FROM itinerary_items WHERE trip_id = ${ctx.tripId}) AS items_at,
@@ -495,10 +513,44 @@ export async function changeStamp(ctx: TripContext): Promise<{
          FROM settlements WHERE trip_id = ${ctx.tripId}) AS settlements_at,
       (SELECT max(greatest(joined_at, coalesce(left_at, joined_at)))::text
          FROM trip_members WHERE trip_id = ${ctx.tripId}) AS members_at,
+      /*
+        회비와 보낸 돈을 **한 칸으로 합친다** (성능 검토 P5). 둘은 늘 같이 움직이고
+        (회비를 반영하면 contributions 행이 생긴다), 칸을 나눠도 클라이언트는
+        "뭐라도 바뀌었나" 만 본다 — 지문의 목적이 그것이다.
+
+        **컬럼 이름을 추측하지 말 것.** 처음 이 쿼리를 쓸 때 dues 에 updated_at 이
+        있다고 가정했는데 없다 (0016 에는 created_at · closed_at · deleted_at 뿐이다).
+        raw SQL 이라 typecheck 도 단위 테스트도 못 잡았고, 폴링이 조용히 500 이
+        되어 모든 여행 화면의 자동 갱신이 멈췄다. scripts/prepare-smoke.mjs 가 잡았다.
+
+        dues_members 를 포함하는 이유: "회비 냈다고 표시" 가 거기서 일어난다
+        (sent_at · paid_at). 그게 남들이 가장 보고 싶어 하는 변경인데, dues 만 보면
+        회비를 만든 순간 외에는 아무것도 안 바뀐 것으로 보인다.
+        greatest() 는 NULL 을 무시하므로 coalesce 를 따로 씌우지 않는다.
+      */
+      (SELECT greatest(
+                (SELECT max(greatest(created_at, closed_at)) FROM dues
+                  WHERE trip_id = ${ctx.tripId}),
+                (SELECT max(greatest(dm.sent_at, dm.paid_at))
+                   FROM dues_members dm JOIN dues d ON d.id = dm.dues_id
+                  WHERE d.trip_id = ${ctx.tripId}),
+                (SELECT max(created_at) FROM contributions
+                  WHERE trip_id = ${ctx.tripId})
+              )::text) AS dues_at,
+      (SELECT max(created_at)::text FROM bookings WHERE trip_id = ${ctx.tripId}) AS bookings_at,
       (SELECT count(*)::text FROM itinerary_items
         WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL) AS items_n,
       (SELECT count(*)::text FROM expenses
-        WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL) AS expenses_n
+        WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL) AS expenses_n,
+      /*
+        **개수도 함께 본다.** 시각만 보면 "지우기" 를 놓친다 — 소프트 삭제는
+        deleted_at 만 찍고 created_at/updated_at 을 건드리지 않는 경로가 있어서,
+        마지막 행을 지워도 max 값이 그대로다. 위 두 칸이 같은 이유로 이미 개수를 센다.
+      */
+      (SELECT count(*)::text FROM dues
+        WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL) AS dues_n,
+      (SELECT count(*)::text FROM bookings
+        WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL) AS bookings_n
   `);
 
   return {
@@ -506,9 +558,40 @@ export async function changeStamp(ctx: TripContext): Promise<{
     expenses: row?.expenses_at ?? null,
     settlements: row?.settlements_at ?? null,
     members: row?.members_at ?? null,
-    counts: { items: Number(row?.items_n ?? 0), expenses: Number(row?.expenses_n ?? 0) },
+    dues: row?.dues_at ?? null,
+    bookings: row?.bookings_at ?? null,
+    counts: {
+      items: Number(row?.items_n ?? 0),
+      expenses: Number(row?.expenses_n ?? 0),
+      dues: Number(row?.dues_n ?? 0),
+      bookings: Number(row?.bookings_n ?? 0),
+    },
   };
 }
+
+/**
+ * 이 여행의 기준 통화. **알림 문구에 금액 단위를 넣을 때만** 쓴다.
+ *
+ * ## 왜 따로 있는가 (성능 검토 P1)
+ *
+ * 전에는 이 한 글자를 얻으려고 `settlementInputs()` 를 불렀다. 그 함수는 지출·분담·
+ * 결제자·송금을 **전부** 읽는다 — 지출 200건·멤버 6명이면 1,600행이 왔다 간다.
+ * 구조분해로 `const { baseCurrency } = ...` 하면 그 사실이 호출부에서 보이지 않아서
+ * 여섯 곳이 그렇게 쓰고 있었고, **여섯 곳 전부 쓰기 경로**였다(송금 표시·입금 확인·
+ * 회비 생성). 사용자가 버튼을 누르고 기다리는 구간에서 정산 장부를 통째로 읽고 있었다.
+ *
+ * `cache()` 로 감싼다 — 한 요청에서 알림이 두 번 나갈 수 있다 (`markSent` 가
+ * 보낸 쪽·받은 쪽에 각각).
+ */
+export const tripCurrency = cache(async (tripId: string): Promise<string> => {
+  const [row] = await db
+    .select({ baseCurrency: trips.baseCurrency })
+    .from(trips)
+    .where(eq(trips.id, tripId))
+    .limit(1);
+  // 여행이 없으면 호출부가 이미 404 로 끝났을 것이다. 기본값은 `settlementInputs` 와 맞춘다.
+  return row?.baseCurrency ?? 'KRW';
+});
 
 /** 여행의 정산 입력 데이터를 한 번에 읽는다 (삭제된 지출은 SQL 단계에서 제외) */
 export async function settlementInputs(ctx: TripContext): Promise<{
@@ -539,48 +622,70 @@ export async function settlementInputs(ctx: TripContext): Promise<{
    */
   potUserId?: string;
 }> {
-  const [trip] = await db
-    .select({ roundingUnit: trips.roundingUnit, baseCurrency: trips.baseCurrency })
-    .from(trips)
-    .where(eq(trips.id, ctx.tripId))
-    .limit(1);
-
   /**
-   * **통장을 포함해서 읽는다.** `getTrip` 의 `members` 와 다른 목록이다 —
-   * 그쪽은 화면이 사람을 그리는 데 쓰고, 이쪽은 장부의 참여자 전원이다.
-   * 통장을 빼면 통장이 낸 돈·받은 돈이 아무 잔액에도 들어가지 않고
-   * `sum(순잔액)` 이 0 이 아니게 된다 — 그 상태에서 `minimalTransfers` 는
-   * 차액을 최대 채권자에게 몰아넣어 조용히 금액을 왜곡한다 (`0018` 주석).
+   * **일곱 개를 한꺼번에 띄운다.** 전부 `ctx.tripId` 만 입력으로 받으므로 서로를
+   * 기다릴 이유가 없다 (성능 검토 P1). 전에는 하나씩 `await` 해서 커넥션 하나를
+   * 일곱 배 긴 시간 동안 잡고 있었다 — 풀이 8개뿐이라 그 점유가 그대로 남의 대기다.
    */
-  const memberRows = await db
-    .select({ userId: tripMembers.userId })
-    .from(tripMembers)
-    .where(eq(tripMembers.tripId, ctx.tripId));
+  const [trip, memberRows, pot, expenseRows, payerRows, shareRows, transfers] = await Promise.all([
+    db
+      .select({ roundingUnit: trips.roundingUnit, baseCurrency: trips.baseCurrency })
+      .from(trips)
+      .where(eq(trips.id, ctx.tripId))
+      .limit(1)
+      .then((r) => r[0]),
 
-  const [pot] = await db
-    .select({ ledgerUserId: tripPots.ledgerUserId })
-    .from(tripPots)
-    .where(eq(tripPots.tripId, ctx.tripId))
-    .limit(1);
+    /**
+     * **통장을 포함해서 읽는다.** `getTrip` 의 `members` 와 다른 목록이다 —
+     * 그쪽은 화면이 사람을 그리는 데 쓰고, 이쪽은 장부의 참여자 전원이다.
+     * 통장을 빼면 통장이 낸 돈·받은 돈이 아무 잔액에도 들어가지 않고
+     * `sum(순잔액)` 이 0 이 아니게 된다 — 그 상태에서 `minimalTransfers` 는
+     * 차액을 최대 채권자에게 몰아넣어 조용히 금액을 왜곡한다 (`0018` 주석).
+     */
+    db.select({ userId: tripMembers.userId }).from(tripMembers).where(eq(tripMembers.tripId, ctx.tripId)),
 
-  const expenseRows = await db
-    .select({
-      id: expenses.id,
-      payerUserId: expenses.payerUserId,
-      amountBase: expenses.amountBase,
-    })
-    .from(expenses)
-    .where(and(eq(expenses.tripId, ctx.tripId), isNull(expenses.deletedAt)));
+    db
+      .select({ ledgerUserId: tripPots.ledgerUserId })
+      .from(tripPots)
+      .where(eq(tripPots.tripId, ctx.tripId))
+      .limit(1)
+      .then((r) => r[0]),
 
-  const payerRows = await db
-    .select({
-      expenseId: expensePayers.expenseId,
-      userId: expensePayers.userId,
-      paidAmount: expensePayers.paidAmount,
-    })
-    .from(expensePayers)
-    .innerJoin(expenses, eq(expenses.id, expensePayers.expenseId))
-    .where(and(eq(expenses.tripId, ctx.tripId), isNull(expenses.deletedAt)));
+    db
+      .select({
+        id: expenses.id,
+        payerUserId: expenses.payerUserId,
+        amountBase: expenses.amountBase,
+      })
+      .from(expenses)
+      .where(and(eq(expenses.tripId, ctx.tripId), isNull(expenses.deletedAt))),
+
+    db
+      .select({
+        expenseId: expensePayers.expenseId,
+        userId: expensePayers.userId,
+        paidAmount: expensePayers.paidAmount,
+      })
+      .from(expensePayers)
+      .innerJoin(expenses, eq(expenses.id, expensePayers.expenseId))
+      .where(and(eq(expenses.tripId, ctx.tripId), isNull(expenses.deletedAt))),
+
+    db
+      .select({ userId: expenseShares.userId, shareAmount: expenseShares.shareAmount })
+      .from(expenseShares)
+      .innerJoin(expenses, eq(expenses.id, expenseShares.expenseId))
+      .where(and(eq(expenses.tripId, ctx.tripId), isNull(expenses.deletedAt))),
+
+    db.execute<{ from_user: string; to_user: string; amount: string }>(raw`
+      SELECT from_user, to_user, amount::text
+        FROM settlements
+       WHERE trip_id = ${ctx.tripId} AND status = 'confirmed'
+      UNION ALL
+      SELECT from_user, to_user, amount::text
+        FROM contributions
+       WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL
+    `),
+  ]);
 
   const payersOf = new Map<string, { userId: string; paidAmount: number }[]>();
   for (const p of payerRows) {
@@ -588,22 +693,6 @@ export async function settlementInputs(ctx: TripContext): Promise<{
     list.push({ userId: p.userId, paidAmount: p.paidAmount });
     payersOf.set(p.expenseId, list);
   }
-
-  const shareRows = await db
-    .select({ userId: expenseShares.userId, shareAmount: expenseShares.shareAmount })
-    .from(expenseShares)
-    .innerJoin(expenses, eq(expenses.id, expenseShares.expenseId))
-    .where(and(eq(expenses.tripId, ctx.tripId), isNull(expenses.deletedAt)));
-
-  const transfers = await db.execute<{ from_user: string; to_user: string; amount: string }>(raw`
-    SELECT from_user, to_user, amount::text
-      FROM settlements
-     WHERE trip_id = ${ctx.tripId} AND status = 'confirmed'
-    UNION ALL
-    SELECT from_user, to_user, amount::text
-      FROM contributions
-     WHERE trip_id = ${ctx.tripId} AND deleted_at IS NULL
-  `);
 
   return {
     members: memberRows.map((m) => m.userId),

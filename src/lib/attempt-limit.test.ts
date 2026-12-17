@@ -87,4 +87,30 @@ describe('AttemptLimiter', () => {
     l.recordFail('ip', T + 140_000);
     expect(l.blockedForMs('ip', T + 140_000)).toBe(0);
   });
+
+  /**
+   * 다시 오지 않는 키(= IP 를 바꿔 가며 때리는 스캐너)가 표를 무한히 키우지 않는지.
+   * 조회로만 정리하는 설계는 "키가 다시 온다" 를 전제하는데 IP 는 그렇지 않다.
+   */
+  it('다시 오지 않는 키가 쌓여도 만료되면 정리된다', () => {
+    const l = new AttemptLimiter(OPTS);
+    for (let i = 0; i < 10_000; i++) l.recordFail(`ip-${i}`, T);
+    expect(l.size).toBe(10_000);
+
+    // 전부 만료된 뒤 새 키가 들어오면 그 시점에 한 번 훑는다
+    l.recordFail('late', T + 60_001);
+    expect(l.size).toBe(1);
+  });
+
+  it('정리가 아직 안 잠긴 항목을 지우지는 않는다', () => {
+    const l = new AttemptLimiter(OPTS);
+    for (let i = 0; i < 9_999; i++) l.recordFail(`old-${i}`, T);
+    // 임계치 직전에 **최근** 실패를 하나 넣어 청소를 유발한다
+    l.recordFail('fresh', T + 59_000);
+    l.recordFail('trigger', T + 60_001);
+
+    // 만료된 9,999개는 사라지고, 아직 유효한 둘은 남는다
+    expect(l.size).toBe(2);
+    expect(l.blockedForMs('fresh', T + 60_001)).toBe(0); // 1회 실패라 잠기진 않는다
+  });
 });

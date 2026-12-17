@@ -237,13 +237,8 @@ export const DEFAULT_PREFS: Prefs = {
   planLeadMinutes: 30,
 };
 
-export async function getPrefs(userId: string): Promise<Prefs> {
-  const [row] = await db
-    .select()
-    .from(notificationPrefs)
-    .where(eq(notificationPrefs.userId, userId))
-    .limit(1);
-  // 행이 없으면 전부 켜진 것으로 본다
+/** 행 하나를 `Prefs` 로. 행이 없으면 전부 켜진 것으로 본다 — 두 조회가 같은 규칙을 쓴다. */
+function toPrefs(row: typeof notificationPrefs.$inferSelect | undefined): Prefs {
   if (!row) return DEFAULT_PREFS;
   return {
     settle: row.settle,
@@ -254,6 +249,41 @@ export async function getPrefs(userId: string): Promise<Prefs> {
     booking: row.booking,
     planLeadMinutes: row.planLeadMinutes,
   };
+}
+
+/**
+ * **여러 사람의 설정을 한 번에** 읽는다 (성능 검토 P4).
+ *
+ * 전에는 알림 보낼 때마다 `for (const userId of targets) await getPrefs(userId)` 였다.
+ * 멤버 6명이면 쿼리 6개가 순차로 나갔고, 그게 지출·정산·회비 등 **거의 모든 쓰기 뒤에**
+ * 붙었다. `pushFireAndForget` 이라 응답을 막지는 않았지만 커넥션은 똑같이 썼다 —
+ * 풀이 8개인 환경에서 그건 사용자가 다음 화면을 여는 순간의 보이지 않는 경합이다.
+ *
+ * 없는 사람은 Map 에 안 들어간다. 읽는 쪽에서 `?? DEFAULT_PREFS` 하지 말고
+ * `prefsOf(map, id)` 를 쓴다 — 기본값 규칙이 세 군데로 흩어지면 반드시 어긋난다.
+ */
+export async function getPrefsFor(userIds: string[]): Promise<Map<string, Prefs>> {
+  if (userIds.length === 0) return new Map();
+  const rows = await db
+    .select()
+    .from(notificationPrefs)
+    .where(inArray(notificationPrefs.userId, userIds));
+  return new Map(rows.map((r) => [r.userId, toPrefs(r)]));
+}
+
+/** `getPrefsFor` 결과에서 한 명을 꺼낸다. 행이 없으면 기본값(전부 켜짐). */
+export function prefsOf(map: Map<string, Prefs>, userId: string): Prefs {
+  return map.get(userId) ?? DEFAULT_PREFS;
+}
+
+export async function getPrefs(userId: string): Promise<Prefs> {
+  const [row] = await db
+    .select()
+    .from(notificationPrefs)
+    .where(eq(notificationPrefs.userId, userId))
+    .limit(1);
+  // 행이 없으면 전부 켜진 것으로 본다 (`toPrefs` 가 그 규칙을 쥔다)
+  return toPrefs(row);
 }
 
 export async function savePrefs(userId: string, patch: Partial<Prefs>): Promise<Prefs> {
@@ -319,11 +349,9 @@ export function notifyTrip(input: {
       }
       if (targets.length === 0) return;
 
-      const allowed: string[] = [];
-      for (const userId of targets) {
-        const prefs = await getPrefs(userId);
-        if (prefs[input.category]) allowed.push(userId);
-      }
+      // 한 번에 읽는다 — 전에는 사람 수만큼 순차 조회였다 (성능 검토 P4)
+      const prefs = await getPrefsFor(targets);
+      const allowed = targets.filter((id) => prefsOf(prefs, id)[input.category]);
       if (allowed.length === 0) return;
 
       await pushToUsers(allowed, {
